@@ -1,0 +1,18 @@
+# ADR の一覧
+
+技術的な判断を 1 件 1 ファイルで記録する。書き方は [ADR-0001](0001-record-decisions-as-adrs.md) にある。
+
+| 番号 | 判断 | 状態 |
+| --- | --- | --- |
+| [0001](0001-record-decisions-as-adrs.md) | 技術判断を ADR として記録する | 採用 |
+| [0002](0002-rust-engine-react-ui-wasm-boundary.md) | エンジンは Rust、UI は React と TypeScript、境界は Wasm と JSON にする | 採用 |
+| [0003](0003-functional-core-and-dependency-direction.md) | 関数型コアと命令型シェルに分け、依存の向きをディレクトリで固定する | 採用 |
+| [0004](0004-domain-types-newtype-brand-result.md) | ドメインの知識を newtype、branded type、Result で表す | 採用 |
+| [0005](0005-determinism.md) | 同じ入力から同じ出力を得ることを、コードと CI の両方で守る | 採用 |
+| [0006](0006-rust-lint-and-format.md) | Rust は rustfmt、clippy、cargo-deny で検査する | 採用 |
+| [0007](0007-typescript-lint-and-format.md) | TypeScript は ESLint、Prettier、dependency-cruiser で検査し、TypeScript は 6 系に固定する | 採用 |
+| [0008](0008-test-strategy.md) | テストは層ごとに役割を決め、性質ベーステストと変異テストで強さを確かめる | 採用 |
+| [0009](0009-three-layer-test-names.md) | テストケースは「関数名、仕様、代表値と期待される挙動」の 3 層で書く | 採用 |
+| [0010](0010-dependency-updates-mergeable-on-green-ci.md) | 依存の更新は、CI が通ればマージしてよい状態にする | 採用 |
+| [0011](0011-wasm-build-and-type-generation.md) | Wasm は wasm-pack でビルドし、型は ts-rs で生成し、UI は Vite と pnpm で組む | 採用 |
+| [0012](0012-design-system-cloudscape.md) | デザインシステムは Cloudscape を使う | 採用。画面のプロトタイプで覆してよい |

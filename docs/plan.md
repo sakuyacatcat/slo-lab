@@ -1,0 +1,260 @@
+# SLO Lab 実装計画
+
+> 2026-12-26 時点。[design.md](design.md) 第 2 版と [ADR](adr/README.md) 0001 から 0012 を実装に移す順番。
+> この文書は計画だけである。実行は、運用者の明示的な開始の指示のあとに始める。
+
+## 何が変わるか
+
+空のリポジトリが、GitHub Pages で動く SLO Lab の MVP になる。Rust の workspace (7 crate)、React の UI、CI、Dependabot の設定が入る。使い捨てプロトタイプ `prototype/model_shape.py` は、同じ数字を Rust の正解データが持った時点で削除する。
+
+## 着手前に運用者がすること
+
+- [ ] Rust の toolchain を入れる。`rustc`、`cargo`、`wasm32-unknown-unknown`。現在この機械にはない。
+- [ ] GitHub で、main への merge に `ci-ok` の成功を必須にする。P2 のあとに設定する。
+- [ ] GitHub Pages を有効にする。P13 の前に設定する。
+
+## PR の一覧と着地の順番
+
+| id | 題 | 待つ相手 | レビュー待ち |
+| --- | --- | --- | --- |
+| P0 | `docs: design, ADRs, plan` | なし | |
+| P1 | `chore(rust): workspace, lint, architecture test` | P0 | |
+| P2 | `chore(web): toolchain, lint, dependency rules, canary` | P1 | |
+| P3 | `feat(wasm): JSON boundary end to end` | P2 | |
+| P4 | `chore(ci): Dependabot and scheduled checks` | P3 | |
+| P5 | `feat(model): Spec types, parse, templates` | P3 | |
+| P6 | `feat(kernel): transitions and properties` | P5 | |
+| P7 | `feat(check): breadth-first checker` | P6 | |
+| P8 | `feat(sim): discrete-event simulator` | P6 | |
+| P9 | `feat(assess): findings and engine API` | P7、P8 | |
+| P10 | `prototype(ui): layout alternatives` | P2 | 運用者が配置を選ぶ |
+| P11 | `feat(ui): Web template screen` | P9、P10 | 操作を変えるので merge 前にレビュー |
+| P12 | `feat(ui): batch template screen` | P11 | 同上 |
+| P13 | `chore(deploy): GitHub Pages` | P11 | 公開するので開始前に確認 |
+| P14 | `chore: delete throwaway prototypes` | P9、P11 | |
+
+```
+P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
+                   └─ P5 ─ P6 ─┬─ P7 ─┬─ P9 ─┬─ P11 ─┬─ P12
+                               └─ P8 ─┘      │       ├─ P13
+               P2 ─ P10 ─────────────────────┘       └─ P14
+```
+
+並行できる組は 3 つある。P4 と P5。P7 と P8。P10 と P5 から P9。それぞれ触るファイルが重ならない。
+
+| id | 触ってよい場所 |
+| --- | --- |
+| P0 | `docs/`、`prototype/` |
+| P1 | `Cargo.toml`、`rust-toolchain.toml`、`clippy.toml`、`deny.toml`、`rustfmt.toml`、`crates/*/Cargo.toml`、`crates/*/src/lib.rs`、`crates/wasm/tests/architecture.rs`、`canary/rust/`、`.github/workflows/ci.yml` |
+| P2 | `web/` (`src/engine`、`e2e` を除く)、`.github/workflows/ci.yml` の web job |
+| P3 | `crates/wasm/`、`fixtures/`、`web/src/engine/`、`web/src/generated/`、`web/e2e/`、`web/playwright.config.ts`、`.github/workflows/ci.yml` の e2e job |
+| P4 | `.github/dependabot.yml`、`.github/workflows/scheduled.yml` |
+| P5 | `crates/model/`、`crates/template/`、`crates/wasm/src/dto/`、`web/src/generated/`、`fixtures/spec/` |
+| P6 | `crates/kernel/` |
+| P7 | `crates/check/`、`fixtures/check/` |
+| P8 | `crates/sim/`、`fixtures/sim/` |
+| P9 | `crates/assess/`、`crates/wasm/src/`、`web/src/generated/`、`fixtures/assess/` |
+| P10 | `prototype/ui/` |
+| P11 | `web/src/domain/`、`web/src/ui/`、`web/src/app/`、`web/e2e/` |
+| P12 | 同上のうち batch の画面 |
+| P13 | `.github/workflows/pages.yml` |
+| P14 | `prototype/` |
+
+## 検証の約束
+
+どの PR も、単体、実物、性能の 3 つの箱がすべて埋まるまで検証済みとしない。
+
+- 単体。テストと lint。CI の必須チェックである。
+- 実物。実物の面を、決めた場面で動かし、合否の条件で判定する。
+- 性能。指標、測り方、trunk で先に測った基準値、失敗とする値を書く。下の失敗とする値は初期値で、推測である。各 PR で trunk の実測を見て確定する。性能の測定は PR の本文に結果を載せる。時間の測定は実行ごとに揺れるので、CI の必須チェックにはしない。
+
+期待値は要求から導く。正解データの数値のうち、構想メモと設計の判定表にあるものは、そのまま期待値にする。それ以外の数値は、プロトタイプの seed ごとの範囲に入ることを確かめてから、Rust の出力を正解データとして固定する。
+
+---
+
+## P0 `docs: design, ADRs, plan`
+
+- [ ] 待つ相手: なし
+- [ ] 触る場所: `docs/design.md`、`docs/adr/`、`docs/plan.md`、`prototype/model_shape.py`
+- [ ] 作るもの: いま未コミットの設計、ADR 12 本、計画、プロトタイプを 1 つの commit にする
+- [ ] 見える結果: `docs/adr/README.md` から 12 本の ADR に飛べる
+- [ ] 単体: `docs/` の中の相対リンクがすべて解決する
+- [ ] 実物: `python3 prototype/model_shape.py` が「OK: all assertions passed」で終わる
+- [ ] 性能: 指標はプロトタイプの実行時間。`time` で測る。基準は 8.4 秒。30 秒を超えたら失敗
+
+## P1 `chore(rust): workspace, lint, architecture test`
+
+- [ ] 待つ相手: P0、Rust の toolchain
+- [ ] 作るもの: 空の 7 crate と、ADR-0003、0005、0006 の検査一式
+- [ ] 見える結果: `cargo clippy` と `cargo deny check bans licenses sources` と `cargo test` が通る
+- [ ] 単体: アーキテクチャテストが、`cargo metadata` の依存の辺と ADR-0003 の表の一致を確かめる
+- [ ] 実物 1: `slo-kernel` の `Cargo.toml` に `slo-template` への依存を足す。アーキテクチャテストが落ちれば合格。足した行は戻す
+- [ ] 実物 2: `canary/rust/` に lint ごとの違反を 1 つずつ置く。`unwrap`、添字アクセス、`HashMap`、`f64::ln`、`Instant`。CI が、期待した lint 名がすべて報告されることを確かめる
+- [ ] 実物 3: `slo-kernel` に `serde` を足す。`cargo deny` が落ちれば合格。戻す
+- [ ] 性能: 指標は CI の rust job の所要時間。GitHub Actions の表示で測る。基準は空の workflow。キャッシュなしで 5 分を超えたら失敗
+- [ ] 未確認だった点を確かめる: 日本語の識別子を持つテスト `mod` が、警告なしで通る (ADR-0009)
+
+## P2 `chore(web): toolchain, lint, dependency rules, canary`
+
+- [ ] 待つ相手: P1
+- [ ] 作るもの: `web/` の骨組みと、ADR-0003、0007、0009 の検査一式。`Result` 型と、その 3 層のテスト 1 組を見本として置く
+- [ ] 見える結果: `pnpm lint`、`pnpm typecheck`、`pnpm depcruise`、`pnpm test`、`pnpm format:check` が通る
+- [ ] 単体: 見本のテストが 3 層の題名で表示される。fast-check の seed は固定
+- [ ] 実物 1: `web/canary/` のわざと破ったファイルに対して、CI が期待した規則名の報告を確かめる。型アサーション、`throw`、`Math.random`、`Date.now`、テストの階層と題名 5 件、依存の向き 2 件
+- [ ] 実物 2: canary のファイルを 1 つ直して違反を消す。canary の検査が「報告が足りない」で落ちれば合格。戻す
+- [ ] 性能: 指標は CI の web job の所要時間。キャッシュなしで 5 分を超えたら失敗
+- [ ] `ci-ok` job を足し、rust と web の両方の成功を条件にする。運用者が必須チェックに設定する
+
+## P3 `feat(wasm): JSON boundary end to end`
+
+- [ ] 待つ相手: P2
+- [ ] 作るもの: 受け取った JSON の文字列を parse して同じ内容を返す関数 1 つ。Rust から Wasm、Worker、画面まで通す
+- [ ] 見える結果: ビルドした画面を開くと、Worker ごしに Wasm が返した文字列が表示される
+- [ ] 単体: `fixtures/echo/` の入力と期待する出力を、Rust のネイティブのテストと、実物の Wasm を読み込んだ Vitest の両方が読み、どちらも一致する
+- [ ] 単体: `ts-rs` が型を `web/src/generated/` に書き出す。CI が再生成して `git diff --exit-code` を通す
+- [ ] 実物 1: Playwright が `vite build` の出力を `vite preview` で開き、表示された文字列が fixture の期待値と等しいことを確かめる
+- [ ] 実物 2: Rust の型の field 名を 1 つ変えて、生成した型を commit しない。CI の差分検査が落ちれば合格。戻す
+- [ ] 性能: 指標は Wasm の gzip 後の大きさ。`gzip -c | wc -c` で測る。100 kB を超えたら失敗
+- [ ] 未確認だった点を確かめる: newtype が branded type として出力される (ADR-0004)。`wasm-pack` の出力を Vite がプラグインなしで読む (ADR-0011)
+
+## P4 `chore(ci): Dependabot and scheduled checks`
+
+- [ ] 待つ相手: P3
+- [ ] 作るもの: `dependabot.yml` と、週 1 回の定期実行。中身は ADR-0010 のとおり
+- [ ] 見える結果: Dependabot が 4 つの対象を認識する。定期実行が手動でも起動できる
+- [ ] 単体: `dependabot.yml` が GitHub の検証を通る
+- [ ] 実物 1: 定期実行を手動で起動する。無作為な seed の性質テスト、変異テスト、脆弱性の照会の 3 つが走れば合格
+- [ ] 実物 2: `wasm-bindgen` の版を 1 つ前に下げた PR を手で作る。CI が赤か緑かにかかわらず、ADR-0010 の表のどのチェックが反応したかを記録する
+- [ ] 性能: 指標は定期実行の所要時間。30 分を超えたら失敗
+- [ ] 自動マージは設定しない。運用者が決める
+
+## P5 `feat(model): Spec types, parse, templates`
+
+- [ ] 待つ相手: P3
+- [ ] 作るもの: design.md の「型」の節の全部。値の型、`Spec`、検証エラー、`web()` と `batch()`、境界の型と parse
+- [ ] 見える結果: 不正な `Spec` の JSON を渡すと、誤りが項目の場所つきで全部返る
+- [ ] 単体: 値の型ごとに、境界値と同値分割の例示テスト。受理範囲の性質テスト。JSON の往復の性質テスト
+- [ ] 単体: 型の取り違えがコンパイルで止まることを doctest の `compile_fail` で確かめる。`Seconds` を `Rate` の引数に渡す、など
+- [ ] 単体: `batch()` は、checkpoint なしでも Item の数を Worker の数以上にする。checkpoint の間隔が Worker 1 台の担当分を超える入力は誤りとして返す
+- [ ] 単体: `Scenario` の障害が `FaultBounds` を超える `Spec` は parse で拒否する
+- [ ] 実物: 画面の開発者ツールから、誤りを 3 つ含む JSON を Worker に渡す。3 つとも返れば合格
+- [ ] 性能: 指標は既定の Web の `Spec` の parse 時間。release ビルドで 1,000 回の平均を測る。1 ms を超えたら失敗
+- [ ] 変異テスト: `slo-model` と `slo-template` で、除外リストにない生き残りが 0
+
+## P6 `feat(kernel): transitions and properties`
+
+- [ ] 待つ相手: P5
+- [ ] 作るもの: `State`、`Action` 9 種、`guard`、`apply`、3 つの性質の述語
+- [ ] 見える結果: 手順を 1 手ずつ適用して、状態と性質の真偽を読める
+- [ ] 単体: `guard` は `Action` ごとにデシジョンテーブルで、`apply` は状態遷移で例示テストを書く
+- [ ] 単体: 性質テスト。`guard` が通る手だけを無作為に並べても、attempt 数は `max_attempts` を超えない。結末は一度決まったら変わらない
+- [ ] 単体: design.md の判定表の反例 10 本を 1 手ずつ適用する。全手が `guard` を通り、最後の状態で該当する述語が偽になる
+- [ ] 実物: 該当なし。kernel は単独では外に出ない。P7 の実物で代える
+- [ ] 性能: 指標は `apply` 1 回の時間。release ビルドで 100 万回の平均。1 µs を超えたら失敗
+- [ ] 変異テスト: 生き残り 0
+
+## P7 `feat(check): breadth-first checker`
+
+- [ ] 待つ相手: P6
+- [ ] 作るもの: 幅優先探索、最短の反例、障害の辺を通らない `EF`
+- [ ] 見える結果: 構成を渡すと、性質ごとに `Holds` か、最短の反例つきの `Violated` が返る
+- [ ] 単体: design.md の判定表の 9 構成を `fixtures/check/` に置く。判定と反例の手数が一致する
+- [ ] 単体: 性質テスト。反例を再生すると違反の状態に着く。障害の上限を増やしても違反は消えない
+- [ ] 単体: 小さい範囲で、素朴な全探索の参照実装と判定が一致する
+- [ ] 単体: Item 1 個と 2 個の判定が、432 構成で一致する
+- [ ] 実物: Vitest から実物の Wasm に「retry あり、冪等なし」を渡す。`NoDuplicateEffect` の反例が 6 手で返れば合格
+- [ ] 性能: 指標は既定の Web の `Spec` の検査時間と状態数。release ビルドで測る。200 ms を超えたら失敗。状態数は記録する
+- [ ] 変異テスト: 生き残り 0
+
+## P8 `feat(sim): discrete-event simulator`
+
+- [ ] 待つ相手: P6
+- [ ] 作るもの: 乱数生成器、分布、離散イベントの driver、場面の実行。集計は kernel の `State` から読む
+- [ ] 見える結果: 場面と seed を渡すと、成功、あきらめ、重複、欠損、完了時刻、閾値以内の割合、仮定が破れた回数が返る
+- [ ] 単体: 乱数生成器は既知の出力列と一致する
+- [ ] 単体: 構想メモの値。App 1 台停止で成功率 100%。batch は 3 時間 35 分。checkpoint なしでも 3 時間 35 分
+- [ ] 単体: 待ち行列理論の閉じた式 (M/M/c) と p50、p99 が合う
+- [ ] 単体: 性質テスト。同じ入力と seed で出力が一致する。到着の件数は成功、あきらめ、未決の和に等しい
+- [ ] 単体: `fixtures/sim/` の同じ入力を、ネイティブと Wasm に通して、出力のバイト列が一致する
+- [ ] 単体: design.md の batch の表。checkpoint ありは最悪 5 時間 02 分。checkpoint なしは期限を超える。冪等なしは重複が出る。effect の前に ack は欠損が出る
+- [ ] 実物: Vitest から実物の Wasm に DB failover の場面を渡す。Store 1 台の構成でも最後まで走り、成功率が 45% から 55% なら合格
+- [ ] 性能: 指標は Web の既定の 6 場面を回復まで走らせる時間。release ビルドで測る。プロトタイプの 8 秒を基準とする。5 秒を超えたら失敗
+- [ ] 変異テスト: 生き残り 0
+- [ ] 未確認だった点を確かめる: `libm` と自前の乱数で、ネイティブと Wasm が一致する (ADR-0005)
+
+## P9 `feat(assess): findings and engine API`
+
+- [ ] 待つ相手: P7、P8
+- [ ] 作るもの: `Finding`、`IncidentAllowance`、回復の判定、`Sweep`、仮定の `Tested`。`simulate`、`check`、`assess` を Wasm から公開する
+- [ ] 見える結果: `Spec` を渡すと、要求ごとの `Finding` の列が返る
+- [ ] 単体: design.md の Availability の表。5 つの場面が `AtMost`、`Unlimited`、`DoesNotRecover`、`BaselineOverBudget` に分かれる
+- [ ] 単体: visibility timeout が処理時間より短い構成で、構造の `Finding` の仮定が `Broken` になり、Completion が NotMet になる
+- [ ] 単体: Latency は、成功率 1.2% の場面で NotMet になる
+- [ ] 単体: 性質テスト。simulator が安全性の違反を観測した構成は、checker でも違反になる
+- [ ] 単体: JSON に無限大と NaN が出ない
+- [ ] 実物: 画面の開発者ツールから既定の Web の `Spec` を渡す。返った `Finding` の列に、根拠が空のものが 1 つもなければ合格
+- [ ] 性能: 指標は、ブラウザの Worker で既定の Web の `Spec` を `assess` する時間と、Wasm の gzip 後の大きさ。Playwright で測る。3 秒、500 kB を超えたら失敗
+- [ ] 変異テスト: 生き残り 0
+
+## P10 `prototype(ui): layout alternatives`
+
+- [ ] 待つ相手: P2
+- [ ] 作るもの: Cloudscape を使った使い捨ての HTML。配置を 2 から 3 案、切り替えボタンの裏に並べる。データは手書きの `Finding` の JSON
+- [ ] 見える結果: 1 つのページで配置を切り替えて比べられる
+- [ ] 単体: 該当なし。使い捨てである
+- [ ] 実物: 各案のスクリーンショットを撮り、対策を 1 つ切り替える操作を各案で動かす
+- [ ] 性能: 該当なし
+- [ ] レビュー待ち: 運用者が配置を 1 つ選ぶ。Cloudscape の見た目が合わなければ、ADR-0012 を置き換える
+
+## P11 `feat(ui): Web template screen`
+
+- [ ] 待つ相手: P9、P10
+- [ ] 作るもの: Web テンプレートの入力、`Finding` の一覧、根拠の表示、URL での共有
+- [ ] 見える結果: 冪等性の切り替えを外すと、二重書き込み禁止が NotMet になり、反例の手順が開ける
+- [ ] 単体: `src/domain` の表示用の変換を 3 層のテストと性質テストで確かめる。変異テストは生き残り 0
+- [ ] 実物 1: Playwright で、冪等を外す。「二重書き込み禁止」の行が NotMet になり、開くと 6 手の手順が出れば合格
+- [ ] 実物 2: retry を 3 回にする。Availability の行に「回復しない」が出れば合格
+- [ ] 実物 3: URL を別のタブで開く。同じ入力と同じ `Finding` が出れば合格
+- [ ] 実物 4: axe の違反が 0。スクリーンショットが基準と一致する
+- [ ] 性能: 指標は、入力を変えてから `Finding` が描き替わるまでの時間。Playwright で 20 回測り、95 パーセンタイルを採る。3 秒を超えたら失敗
+- [ ] レビュー待ち: 操作を変えるので、merge の前に運用者が見る
+
+## P12 `feat(ui): batch template screen`
+
+- [ ] 待つ相手: P11
+- [ ] 作るもの: batch テンプレートの入力と、完了時刻の表示
+- [ ] 見える結果: checkpoint を外すと、Completion が NotMet になり、最悪の障害時刻が示される
+- [ ] 単体: P11 と同じ規則
+- [ ] 実物 1: checkpoint を外す。Completion が NotMet になれば合格
+- [ ] 実物 2: 冪等を外す。重複の件数が 1 以上で表示されれば合格
+- [ ] 実物 3: axe の違反が 0。スクリーンショットが基準と一致する
+- [ ] 性能: P11 と同じ指標と値
+- [ ] レビュー待ち: merge の前に運用者が見る
+
+## P13 `chore(deploy): GitHub Pages`
+
+- [ ] 待つ相手: P11、GitHub Pages の有効化
+- [ ] 作るもの: main への merge で Pages に配信する workflow
+- [ ] 見える結果: 公開の URL で SLO Lab が開く
+- [ ] 単体: workflow の構文検査
+- [ ] 実物: 公開の URL に対して、P11 の実物 1 を走らせる
+- [ ] 性能: 指標は、最初の表示までに転送する量。Playwright で測る。2 MB を超えたら失敗
+- [ ] レビュー待ち: 外に公開する。開始の前に運用者が確認する
+
+## P14 `chore: delete throwaway prototypes`
+
+- [ ] 待つ相手: P9、P11
+- [ ] 作るもの: `prototype/` の削除と、design.md の参照の付け替え
+- [ ] 見える結果: 設計の数字の出どころが `fixtures/` と Rust のテストになる
+- [ ] 単体: `docs/` に `prototype/` への参照が残っていない
+- [ ] 実物: design.md の各表の数字を、対応する fixture の名前で引ける
+- [ ] 性能: 該当なし
+
+---
+
+## 証明できていないこと
+
+- 設計の第 2 版には敵対レビューをかけていない。P5 に入る前にかけるかどうかは運用者が決める。
+- Rust 側の道具は 1 つも走らせていない。P1 と P3 の「未確認だった点を確かめる」が最初の検証になる。そこで覆れば、該当する ADR を置き換える。
+- 性能の失敗とする値はすべて推測である。
+- 変異テストの「生き残り 0」が実用的かは、P5 で分かる。無理なら ADR-0008 を置き換える。

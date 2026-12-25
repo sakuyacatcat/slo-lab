@@ -1,0 +1,367 @@
+# SLO Lab 設計
+
+> 2026-12-26 時点。[構想メモ](concept.md) を出発点にした MVP のモデルの設計。エンジンと UI のコードはまだない。
+>
+> 第 2 版である。2026-12-25 の敵対レビューで見つかった 7 系統の誤りを反映した。対応は「敵対レビューで直したこと」にある。
+>
+> 数字と判定はすべて使い捨てプロトタイプ [`prototype/model_shape.py`](../prototype/model_shape.py) の実行結果である。道具と構造の判断は [ADR](adr/README.md) に、実装の順番は [plan.md](plan.md) にある。
+
+## この設計が決めること
+
+SLO Lab の中心の体験を 1 つに絞る。設計者が対策を 1 つ変えると、ツールは影響を受ける要求を示し、その根拠を反例か数字で見せる。構想メモの「なぜこの構成が必要なのかを説明できる」は、この往復で実現する。
+
+対策は要求を 1 つ満たし、別の要求を悪くすることがある。retry は crash で失う仕事を救うが、DB failover のあとの混雑を長引かせる。ツールはこの両方を見せる。
+
+そのために次の 4 点を決めた。
+
+1. Web と batch は同じ 1 つのモデルで扱う。テンプレートごとの違いはパラメータに閉じ込める。
+2. プロトコルの意味は kernel が 1 か所で持つ。simulator と checker は、同じ kernel を動かす 2 つの driver である。
+3. 結果はすべて `Finding` にする。`Finding` は根拠と仮定を必ず持つ。仮定は、simulator で試せるものは試す。
+4. Availability SLO は「この障害を期間内に何回まで許容できるか」で答える。答えは数値ではなく、4 つの場合を持つ型にする。
+
+## 中心のモデル
+
+Web も batch も、同じ仕事をしている。仕事の単位 (Item) を処理役に届け、Store に効果 (effect) を 1 回だけ残し、届けた側に完了 (ack) を返す。届けた側は、待ちきれなければあきらめる。
+
+| モデルの役割 | Web テンプレート | Batch テンプレート |
+| --- | --- | --- |
+| Item | request | checkpoint 間隔ぶんの records |
+| Dispatcher | client と LB | Queue |
+| Pool | App の replicas | Workers |
+| Store | DB | Storage |
+| ack | response | Queue からの削除 |
+| 再送のきっかけ | client の timeout | visibility timeout |
+| あきらめ | 最後の timeout で client が失敗とみなす | 受信回数の上限で dead letter に送る |
+
+batch の「checkpoint から再開する」は、Item を小さくすることである。checkpoint なしは、Item が Worker 1 台の担当分と同じ大きさの場合にあたる。Item の数は Worker の数より少なくしない。checkpoint の間隔が並列の度合いを下げることはない。
+
+対策と要求の関係は、配送の意味論としてよく知られた 3 段階になる。
+
+| 構成 | 壊れる要求 | 理由 |
+| --- | --- | --- |
+| retry なし | 受理した仕事の完了 | 処理役が 1 台止まると、その Item は二度と完了しない |
+| retry あり、冪等なし | 二重書き込み禁止 | 再送された attempt が effect をもう 1 回残す。遅いだけの attempt への再送でも、effect と ack のあいだの crash のあとの再送でも起きる |
+| retry あり、冪等あり | なし | at-least-once の配送と冪等な effect で、効果は 1 回になる |
+
+## 型
+
+エンジンが読む仕様は `Spec` 1 つである。障害をいつ起こすか、どの負荷で測るかも `Spec` に入る。同じ `Spec` と seed からは同じ結果が出る。
+
+```rust
+struct Spec {
+	stage: Stage,
+	workload: Workload,
+	slos: Vec<Slo>,
+	faults: FaultBounds,      // checker が調べる障害の回数の上限
+	scenarios: Vec<Scenario>, // simulator が走らせる場面。どれも FaultBounds の範囲内
+}
+
+struct Stage { delivery: Delivery, pool: Pool, store: Store }
+
+struct Delivery { max_attempts: Attempts, redelivery: Redelivery, ack: AckOrder }
+enum Redelivery {
+	ClientRetry { timeout: Seconds }, // 送信から数える
+	Visibility { timeout: Seconds },  // 処理開始から数える。待ち行列の中では timeout しない
+}
+enum AckOrder {
+	// effect_at は、処理時間のうち出力が Store に届くまでの割合。
+	// 0 は処理しながら書き出す。1 は最後にまとめて commit する。
+	AfterEffect { effect_at: Ratio },
+	// 受け取った時点で ack する。effect は処理が終わったときに数える。
+	BeforeEffect,
+}
+
+struct Pool { replicas: Count, concurrency: Count, service: ServiceTime }
+enum ServiceTime { Exponential { mean: Seconds }, Fixed(Seconds) }
+
+struct Store { nodes: StoreNodes, idempotent_effect: bool }
+enum StoreNodes {
+	Single,
+	Standby { replication: Replication, failover: Seconds },
+}
+enum Replication { Sync, Async { lag: Seconds } }
+
+enum Workload {
+	Open { normal: Rate, peak: Rate },        // Web。到着が続く
+	Backlog { items: Count, start: Seconds }, // Batch。開始時刻に全量がある
+}
+
+enum Slo {
+	Availability { objective: Ratio, window: Seconds },
+	Latency { threshold: Seconds, objective: Ratio }, // 母集団は到着した全 Item。失敗は閾値超えに数える
+	Completion { deadline: Seconds },                  // 全 Item が成功して終わる時刻
+}
+
+struct FaultBounds { processor_crashes: Count, store_failures: Count }
+
+struct Scenario { load: Load, faults: Vec<TimedFault> }
+enum Load { Normal, Peak, Backlog }
+struct TimedFault { fault: Fault, at: FaultTime }
+enum Fault { ProcessorCrash, StoreFailure }
+enum FaultTime {
+	At(Seconds),
+	Sweep { points: Count }, // 障害なしの実行時間を等分した各時刻で 1 回ずつ試し、最悪を採る
+}
+```
+
+型で防ぐ誤りは次のとおり。
+
+- `StoreNodes::Single` は failover 時間を持てない。
+- `effect_at` は `AfterEffect` の中にしかない。読まれない設定を書けない。
+- `Seconds`、`Rate`、`Ratio`、`Count` は別の型にする。
+- 処理能力は入力にしない。`replicas * concurrency / mean` から計算する。
+- 障害の時刻は `Scenario` にしか書けない。`Spec` の外から渡す手段がない。
+
+テンプレートは、利用者の言葉から `Spec` への関数である。`web(WebInput) -> Spec` と `batch(BatchInput) -> Spec` の 2 つを持つ。「LB」「Worker」「records」「checkpoint 間隔」という言葉はこの層にだけある。既定の `Scenario` もテンプレートが作る。Web は通常負荷とピーク負荷のそれぞれで、障害なし、処理役 1 台の停止、Store の障害を走らせる。batch は障害なしと、処理役の停止の `Sweep` を走らせる。
+
+## エンジン
+
+### kernel
+
+kernel は状態遷移の関係を 1 つだけ定義する。
+
+```rust
+enum Action {
+	Dispatch(ItemId),          // 初回の送信、または再送
+	GiveUp(ItemId),            // 届けた側があきらめる。attempt を使い切ったあとだけ
+	Start(AttemptId, ProcId),  // 処理役が attempt を引き受ける
+	Effect(AttemptId),         // Store に効果を残す。Store が応答できるときだけ
+	Ack(AttemptId),
+	Crash(ProcId),             // 障害。その処理役が持つ attempt はすべて消える
+	Replicate(ItemId),         // Async のときだけ
+	StoreFail,                 // 障害。応答している node が失われる
+	StoreRecover,              // 残った node が応答を始める
+}
+
+fn guard(stage: &Stage, s: &State, a: Action, timing: Timing) -> bool;
+fn apply(stage: &Stage, s: &mut State, a: Action);
+
+enum Timing { Spurious, Timely }
+```
+
+`State` は次を持つ。
+
+- Item ごとの attempt 数と結末。結末は「成功」か「あきらめ」で、先に起きたほうで決まる。あきらめたあとに ack が届いても成功にはならない。
+- 生きている attempt。
+- Store の生きている node の数、応答できるかどうか、応答している node と複製の effect 数。
+- 処理役の生死と、残りの障害回数。
+
+Store の障害はこう扱う。`StoreFail` は応答中の node を失わせる。複製があれば複製の内容が引き継がれ、`StoreRecover` まで応答できない。複製がなければ内容はすべて失われ、二度と応答しない。失われた node は、検査の範囲内では戻らない。処理役と同じ扱いである。
+
+検証する性質も kernel が持つ。simulator と checker は同じ述語を読む。
+
+| 性質 | 定義 | timing | 調べ方 |
+| --- | --- | --- | --- |
+| `NoDuplicateEffect` | どの Item も、応答中の node の effect 数が 1 以下 | `Spurious` | 不変条件 |
+| `NoLostAckedWork` | 結末が成功の Item はどれも、応答中の node に effect が残っているか、まだ effect していない生きた attempt を持つ | `Spurious` | 不変条件 |
+| `AlwaysCompletable` | 障害を含めて到達できるどの状態からも、それ以上の障害なしで、全 Item が成功し effect が残っている状態へ行ける | `Timely` | 逆向きの到達性 |
+
+`Timing` は timeout の扱いを決める。`Spurious` は、attempt がまだ生きていても再送やあきらめが起きうる世界である。`Timely` は、その Item の attempt がすべて消えたときだけ再送やあきらめが起きる世界である。`Spurious` の振る舞いは `Timely` の振る舞いを含む。
+
+安全性は `Spurious` で調べる。含む側で成り立てば、含まれる側でも成り立つからである。
+
+`AlwaysCompletable` は `Timely` で調べる。`Spurious` では timeout が attempt を使い切ってから 1 回の crash で全滅させられるので、どんな有限の `max_attempts` でも違反になり、構成の良し悪しを区別できない。その代わり、この性質の判定は「timeout は attempt が失われたときだけ起きる」という仮定つきになる。この仮定が実際の時間のもとで成り立つかは、simulator が試す。
+
+`AlwaysCompletable` は CTL の `AG EF done` である。`AG` は障害の辺を通り、`EF` は通らない。障害が助けになって完了する経路を数えない。公平性を仮定した「いつか必ず完了する」は MVP に入れない。
+
+### checker driver
+
+checker は、初期状態から `guard` が通る `Action` をすべて試す幅優先探索である。障害の回数は `FaultBounds` で打ち切る。違反を見つけたら、初期状態からの最短の `Action` 列を反例として返す。調べる Item は 1 個である。
+
+### simulator driver
+
+simulator は離散イベント方式である。到着、待ち行列、処理時間、timer、障害の時刻を持つ。プロトコルの状態は自分では書き換えない。`Spurious` の `guard` を確認してから `apply` を呼ぶだけである。`guard` が通らない手は取らない。Store が応答しないあいだ、effect を待つ attempt は処理役の枠を持ったまま待つ。
+
+成功した件数も、あきらめた件数も、kernel の `State` から読む。simulator は独自の集計を持たない。
+
+このため、simulator が通る状態はすべて、checker が `Spurious` で調べる状態に含まれる。安全性について、simulator は checker と食い違わない。`AlwaysCompletable` は `Timely` で調べているので、この包含は成り立たない。その差を埋めるのが、次の節の「試した仮定」である。
+
+simulator は、timeout が生きている attempt に対して起きた回数を数える。これが 0 でなければ、`Timely` の仮定はその場面で破れている。
+
+1 回の実行の長さは固定しない。障害ありの実行と障害なしの実行を同じ seed で走らせ、失敗の差が 30 秒続けて 0 になるまで延ばす。上限まで延ばしても差が消えなければ「回復しない」と報告する。
+
+## 結果の型
+
+```rust
+struct Finding {
+	requirement: Requirement,
+	verdict: Verdict,              // Met | NotMet
+	evidence: NonEmpty<Evidence>,  // 根拠は 1 つ以上
+	assumptions: Vec<Assumption>,
+}
+
+enum Evidence {
+	Computed { value: f64 },
+	Simulated { estimate: Estimate, scenario: Scenario, seeds: u32 }, // Estimate は mean, min, max
+	Checked(CheckOutcome),
+}
+
+enum CheckOutcome {
+	Holds { bounds: FaultBounds, states: u64 },
+	Violated { bounds: FaultBounds, trace: Vec<Action> },
+}
+
+struct Assumption { kind: AssumptionKind, tested: Tested }
+enum Tested {
+	NotTested,
+	Held,
+	Broken { times: u64, scenario: Scenario },
+}
+```
+
+要求と根拠の対応は次のとおり。1 つの `Finding` が、根拠の示す範囲を超えた主張をしない。
+
+| 要求 | 根拠 | Met の条件 |
+| --- | --- | --- |
+| 二重書き込み禁止 | `Checked(NoDuplicateEffect)` | 違反なし |
+| データ消失なし | `Checked(NoLostAckedWork)` | 違反なし |
+| 受理した仕事を障害で失わない構造 | `Checked(AlwaysCompletable)` と、試した仮定 | 違反なし。仮定が破れた場面は `Broken` として並べる |
+| 処理能力 | `Computed` | 障害後の処理能力がピーク負荷以上 |
+| Availability | `Simulated`。場面ごとの `IncidentAllowance` | 下の節 |
+| Latency | `Simulated`。全 Item のうち閾値以内に成功した割合 | 全場面で目標以上 |
+| Completion | `Simulated`。`Sweep` の最悪の完了時刻 | 全 Item が成功し、最悪でも期限以内 |
+
+Web では、あきらめた request は Availability が数える。batch では、あきらめた Item が 1 つでもあれば Completion は NotMet になる。`AlwaysCompletable` が成り立つ構成でも、時間の設定が悪ければ Item は失われる。そのとき Completion は simulator の根拠で NotMet になり、構造の `Finding` は仮定が `Broken` と表示される。
+
+## Availability SLO の答え方
+
+構想メモは「推定可用性 99.97%」を出す想定だった。これには障害の頻度が要る。利用者はその値を知らないので、当て推量を入力することになる。MVP は向きを逆にし、障害 1 回の損失でエラーバジェットを割る。
+
+答えは次の型である。割り算の結果をそのまま返さない。
+
+```rust
+enum IncidentAllowance {
+	BaselineOverBudget { bad_ratio: Ratio }, // 障害なしで予算を超える
+	DoesNotRecover { observed: Seconds },    // 障害のあと、混雑が解けない
+	Unlimited,                               // この障害は Item を失わない
+	AtMost(u32),                             // 期間内にこの回数まで
+}
+```
+
+200 req/s、30 日、99.95% のバジェットは 259,200 requests である。Web の既定の構成 (App 3 台、retry 2 回、DB は同期複製) での結果は次のとおり。
+
+| 場面 | 答え | 根拠 |
+| --- | --- | --- |
+| DB failover 30 秒 | `AtMost(5)` | 損失は平均 48,179 requests。5 seeds で 45,235 から 53,878。回復まで 228 から 272 秒 |
+| App 1 台停止 | `Unlimited` | 損失 0。retry が処理中の request を救う |
+| DB failover 30 秒、retry 3 回 | `DoesNotRecover` | 600 秒観測しても失敗が続く |
+| ピーク 500 req/s | `BaselineOverBudget` | 処理能力 450 req/s を超えている。障害なしの 240 秒の観測で 95% が失敗 |
+| DB failover 30 秒、retry なし | `AtMost(24)` | 損失は平均 10,346 requests。回復まで 53 秒 |
+
+retry は損失を 4 倍以上にする。failover のあいだ、timeout した request が再送され、待ち行列が 2 倍の速さで伸びるからである。列は「処理能力 − 再送を含む負荷」の速さでしか減らない。retry 2 回なら 450 − 400 = 50 件/秒で、12,000 件の列が消えるまで 240 秒かかる。観測した回復時間と合う。retry 3 回なら 600 件/秒が 450 件/秒を上回り、列は減らない。この「回復の条件」は `Computed` の根拠として `Finding` に添える。
+
+`AtMost` は、障害と障害のあいだに構成が元に戻るという仮定のもとでの値である。この仮定は `assumptions` に載せる。
+
+時間ベースのエラーバジェット (30 日、99.95% で 21.60 分) は `Computed` として別に出す。
+
+## Wasm と UI の境界
+
+- エンジンの公開関数は `simulate`、`check`、`assess` の 3 つである。どれも `Spec` と seed だけから結果が決まる。
+- 境界は JSON で渡す。Wasm 側は入口で `Spec` に parse し、内側では再検証しない。parse は、`Scenario` の障害が `FaultBounds` を超えないことも確かめる。
+- UI は Web Worker でエンジンを呼ぶ。UI の状態は `Spec` 1 つで、画面は `Spec` と `Finding` の列から描く。
+- GitHub Pages にはサーバーがない。`Spec` を URL に入れて設計を共有する。
+- 画面の配置はここでは決めない。HTML の使い捨てプロトタイプを並べて決める。
+
+## MVP の範囲
+
+構想メモ 9 章の各行は、次の要素に対応する。
+
+| 構想メモの行 | この設計での要素 |
+| --- | --- |
+| Web アプリ (LB + App + DB) | `web(WebInput) -> Spec` |
+| バッチ (Queue + Worker + Storage) | `batch(BatchInput) -> Spec` |
+| 固定負荷、ピーク負荷 | `Workload::Open { normal, peak }` と `Workload::Backlog` |
+| Crash、Timeout、Retry | `Action::Crash`、`Redelivery`、`max_attempts`、`Action::GiveUp` |
+| Availability、Latency、Completion | `Slo` の 3 つの variant |
+| 離散イベントシミュレーション | simulator driver |
+| BFS の有限状態モデル検査 | checker driver |
+| 冪等性、データ消失、障害耐性 | `NoDuplicateEffect`、`NoLostAckedWork`、`AlwaysCompletable` |
+| Rust、Wasm、GitHub Pages | エンジンは Rust の workspace で、crate の構成は ADR-0003 にある |
+| React、TypeScript | UI。型は Rust から生成する |
+
+MVP に入れないものと理由は次のとおり。
+
+- コスト推定、構成の比較表、自動最適化。まず 1 つの構成を正しく評価する。
+- 障害頻度からの推定可用性、「99% の日で完了」のような確率の SLO。障害の頻度の入力が要る。
+- 時間付きモデル検査、確率的モデル検査、公平性つきの Liveness。
+- 止まった node の復帰、load shedding、timeout した処理の取り消し。
+- 複数 stage の構成、AZ、network partition、autoscaling。`Stage` は 1 つに固定する。
+- YAML。`Spec` の JSON を先に固める。
+- Lean による証明。kernel の不変条件を Lean で述べるのは、kernel が固まってからにする。
+
+## プロトタイプが示したこと
+
+再実行するコマンドは `python3 prototype/model_shape.py` である。約 8 秒で終わり、assert がすべて通る。
+
+**Web と batch は 1 つの kernel で扱える。** kernel は timeout の数え方、処理時間の分布、workload の種類を読まない。
+
+**checker は対策ごとに期待どおりの判定と最短の反例を返す。** Item 1 個、処理役 2 台、crash 1 回まで。Item 2 個でも 9 件すべて同じ判定だった。
+
+| 構成 | 違反 | 最短の反例 |
+| --- | --- | --- |
+| retry なし | `AlwaysCompletable` | dispatch、start、crash |
+| retry あり、冪等なし | `NoDuplicateEffect` | dispatch、dispatch、start、effect、start、effect |
+| retry あり、冪等あり | なし | |
+| replica 1 台 | `AlwaysCompletable` | crash |
+| Store 1 台、Store 障害 1 回 | `NoLostAckedWork` | dispatch、start、effect、ack、store_fail |
+| 同上 | `AlwaysCompletable` | store_fail |
+| Store 非同期複製、Store 障害 1 回 | `NoLostAckedWork` | dispatch、start、effect、ack、store_fail |
+| 同上 | `AlwaysCompletable` | dispatch、start、effect、store_fail |
+| Store 同期複製、Store 障害 1 回 | なし | |
+| Store 同期複製、Store 障害 2 回 | `NoLostAckedWork` | dispatch、start、effect、ack、store_fail、store_recover、store_fail |
+| 同上 | `AlwaysCompletable` | store_fail、store_recover、store_fail |
+| effect の前に ack | `NoLostAckedWork`、`AlwaysCompletable` | dispatch、start、ack、crash |
+
+**simulator は構想メモの数字を再現する。**
+
+| 構想メモの値 | プロトタイプ | 根拠の種類 |
+| --- | --- | --- |
+| App 1 台停止時の処理能力 300 req/s | 300 req/s | `Computed` |
+| 障害中の成功率 100.00% (200 req/s) | 100.00%。300 ms 以内も 100.00% | `Simulated`、1 seed |
+| 推定処理時間 3 時間 35 分 | 3 時間 35 分。checkpoint なしでも同じ | `Simulated`、処理時間は固定 |
+| 許容停止 21.60 分、消費 46.3%、残り 11.60 分 | 同じ | `Computed` |
+
+**batch の判定は、障害の時刻を 8 通り試した最悪で決まる。**
+
+| 構成 | 最悪の完了 | 06:00 の期限 | 重複 | 欠損 |
+| --- | --- | --- | --- | --- |
+| 1,000 records ごとに checkpoint | 5 時間 02 分 | Met | 0 | 0 |
+| checkpoint なし | 6 時間 58 分 | NotMet | 0 | 0 |
+| 冪等なし | 5 時間 02 分 | Met | 1 Item | 0 |
+| effect の前に ack、checkpoint なし | | | 0 | 1 Item |
+
+**simulator と checker は、安全性について同じ向きを指す。** 冪等なしの構成で、simulator は crash による重複を数えた。effect の前に ack する構成で、simulator は crash による欠損を数えた。どちらも checker が違反と判定する構成である。
+
+## 敵対レビューで直したこと
+
+| 系統 | 誤り | 直し方 | 直ったことの確認 |
+| --- | --- | --- | --- |
+| 1 | 複製のない Store が失われても「データ消失なし」。待機 1 台が何回の障害にも耐える。simulator が落ちる | Store を node の数で持つ。失われた node は戻らない。simulator は `guard` が通らない手を取らず、待つ | Store 1 台の障害で `NoLostAckedWork` が違反。同期複製は障害 2 回で違反。simulator は最後まで走り、成功率 49.87% |
+| 2 | checker が「完了できる」と言う構成で simulator が Item を失う。あきらめが kernel の外にある | `GiveUp` を kernel の `Action` にした。成功の件数は kernel から読む。`AlwaysCompletable` の仮定を simulator が試す | failover の場面で、simulator の失敗 10,583 件と kernel のあきらめ 10,583 件が一致。visibility timeout が処理時間より短い構成は、checker が Holds、仮定が 4 回 `Broken`、Completion は NotMet |
+| 3 | 許容回数が観測時間で変わる。損失 0 で割り算ができない。障害なしで予算が燃える場合を表せない | 回復するまで測る。答えを `IncidentAllowance` にした | 上の Availability の表。5 つの場面が 4 つの variant に分かれた |
+| 4 | 同じ `Spec` と seed で合否が逆になる | 障害の時刻と負荷を `Scenario` として `Spec` に入れた。時刻が分からない障害は `Sweep` で最悪を採る | 同じ入力と seed の 2 回の実行で出力が一致。batch の判定は 8 つの時刻の最悪で決まる |
+| 5 | checkpoint なしが並列も失う。batch の simulator が crash による重複を見せない | Item の数を Worker の数以上に保つ。effect と ack のあいだに時間を置く | checkpoint なしでも障害なしなら 3 時間 35 分。冪等なしで重複 1 Item |
+| 6 | Latency を成功した request だけで測る | 母集団を到着した全 Item にした | 成功率 1.20% の場面で、300 ms 以内は全体の 1.20%。NotMet |
+| 7 | 性質の定義が実装と違う。timing の説明が誤り。反例が最短でない | 定義を述語どおりに書いた。`EF` は障害の辺を通らない | 非同期複製の `AlwaysCompletable` の反例が 5 手から 4 手になった |
+
+敵対者の再現スクリプトのうち、新しいプロトタイプでそのまま動いたものは、すべて直った側の出力を返した。内部の構造を直接読むスクリプトは、構造が変わったので動かなかった。その系統は上の表の確認で代えた。
+
+## まだ証明していないこと
+
+- 第 2 版には敵対レビューをかけていない。
+- Rust と Wasm での速度は測っていない。
+- Item 1 個の検査で十分だという主張は、証明していない。第 2 版の kernel では、432 の構成で Item 2 個と判定が一致した。
+- checker の状態数は `max_attempts` と処理役の数で増える。敵対者の報告では、第 1 版で Item 2 個、処理役 3 台、`max_attempts` 5 が 200 万状態を超えた。第 2 版では測っていない。処理役の対称性を使う削減は入れていない。
+- p99 レイテンシは処理時間の分布の仮定に強く依存する。
+- LB は「全 replica で共有する 1 本の待ち行列」として近似している。
+- 「回復しない」という判定は、処理役が期限切れの仕事を捨てないという仮定に依存する。
+- `effect_at` は 1 つの時刻で「出力が見え始める」と「出力が揃う」の両方を表す。書き出しの途中で止まった出力の量は数えない。
+- Item の数が Worker の数の倍数でないと、最後の周回で空く Worker が出る。5 Items、Worker 3 台では 4 時間 12 分になる。
+
+## 判断を仰ぎたい点
+
+実行では決められない、プロダクトの判断が 3 つある。
+
+1. Availability を「許容できる障害回数」で答える方針でよいか。構想メモの「推定可用性」からの変更である。
+2. `AckOrder` を利用者が触れる項目にするか。batch の「欠損なし」を見せる唯一の項目である。
+3. Lean をいつ、どこに使うか。この設計は MVP の外に置いた。
