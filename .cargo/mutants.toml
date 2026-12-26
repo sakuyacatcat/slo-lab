@@ -1,0 +1,3 @@
+# 除外する変異は、理由を書いて exclude_re に足す (ADR-0008)。
+# canary/rust は workspace の default-members にないので、対象にならない。
+additional_cargo_args = ["--locked"]

@@ -3,3 +3,4 @@ target/
 node_modules/
 .playwright-browsers/
 .wasm-pack-cache/
+mutants.out*/
