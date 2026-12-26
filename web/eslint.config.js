@@ -1,8 +1,9 @@
+import { join } from "node:path";
 import vitest from "@vitest/eslint-plugin";
-import { defineConfig, globalIgnores } from "eslint/config";
+import { defineConfig, globalIgnores, includeIgnoreFile } from "eslint/config";
 import tseslint from "typescript-eslint";
 
-const visibleImport = [
+const everywhere = [
   {
     selector: "ImportExpression > :not(Literal).source",
     message:
@@ -13,6 +14,33 @@ const visibleImport = [
       "NewExpression[callee.name='URL']:has(MetaProperty) > :first-child:not(Literal[value=/^[.][^.]/])",
     message:
       "new URL(…, import.meta.url) は「./」で始まる文字列だけを指す。別のディレクトリを指すと、依存の向きを調べられない。",
+  },
+  {
+    selector:
+      "CallExpression[callee.object.type='MetaProperty'] > :first-child:not(Literal[value=/^([.][.][/])+fixtures[/]/])",
+    message:
+      "import.meta.glob は fixtures/ の中だけを指す。src の中を指すと、依存の向きを調べられない。",
+  },
+  {
+    selector:
+      "TSTypeReference[typeName.name='MessageEvent'] > TSTypeParameterInstantiation > :not(TSStringKeyword)",
+    message:
+      "Worker とやり取りするのは文字列だけである。ほかの型を書くと、JSON を検査なしで型に読み替えることになる。",
+  },
+];
+
+const jsonParseOnly = [
+  {
+    selector:
+      "TSAsExpression:not([expression.callee.object.name='JSON'][expression.callee.property.name='parse'])",
+    message: "型アサーションは JSON.parse の結果にだけ付ける。",
+  },
+];
+
+const playwrightVariants = [
+  {
+    selector: "MemberExpression[property.name=/^(only|skip|fixme|fail)$/]",
+    message: "e2e のテストは、飛ばさず、絞り込まずに、すべて走らせる。",
   },
 ];
 
@@ -72,6 +100,7 @@ const threeLayers = [
 ];
 
 export default defineConfig(
+  includeIgnoreFile(join(import.meta.dirname, ".gitignore")),
   globalIgnores(["canary/", "eslint.config.js", ".dependency-cruiser.cjs"]),
   {
     files: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
@@ -93,7 +122,24 @@ export default defineConfig(
         { assertionStyle: "never" },
       ],
       "@typescript-eslint/switch-exhaustiveness-check": "error",
-      "no-restricted-syntax": ["error", ...visibleImport],
+      "no-restricted-syntax": ["error", ...everywhere],
+    },
+  },
+  {
+    // JSON.parse の結果を型に読み替えてよいのは、このファイルだけである (ADR-0004)。
+    files: ["src/engine/parse.ts"],
+    rules: {
+      "@typescript-eslint/consistent-type-assertions": [
+        "error",
+        { assertionStyle: "as" },
+      ],
+      "no-restricted-syntax": ["error", ...everywhere, ...jsonParseOnly],
+    },
+  },
+  {
+    files: ["e2e/**"],
+    rules: {
+      "no-restricted-syntax": ["error", ...everywhere, ...playwrightVariants],
     },
   },
   {
@@ -109,7 +155,7 @@ export default defineConfig(
         { object: "Math", property: "random" },
         { object: "Date", property: "now" },
       ],
-      "no-restricted-syntax": ["error", ...visibleImport, ...pureCore],
+      "no-restricted-syntax": ["error", ...everywhere, ...pureCore],
       "no-undef": "error",
     },
   },
@@ -118,7 +164,7 @@ export default defineConfig(
     plugins: { vitest },
     settings: { vitest: { vitestImports: ["@fast-check/vitest"] } },
     rules: {
-      "no-restricted-syntax": ["error", ...visibleImport, ...threeLayers],
+      "no-restricted-syntax": ["error", ...everywhere, ...threeLayers],
       "vitest/max-nested-describe": ["error", { max: 2 }],
       "vitest/require-top-level-describe": "error",
       "vitest/valid-title": [
@@ -132,7 +178,7 @@ export default defineConfig(
     rules: {
       "no-restricted-syntax": [
         "error",
-        ...visibleImport,
+        ...everywhere,
         ...pureCore,
         ...threeLayers,
       ],

@@ -1,3 +1,5 @@
 target/
 .cargo-home/
 node_modules/
+.playwright-browsers/
+.wasm-pack-cache/

@@ -3,7 +3,7 @@
 const mayImport = {
   generated: ["^src/generated/"],
   domain: ["^src/(domain|generated)/"],
-  engine: ["^src/(engine|domain|generated)/"],
+  engine: ["^src/(engine|domain|generated)/", "^wasm/"],
   ui: [
     "^src/(ui|domain|generated)/",
     "node_modules/(react|@cloudscape-design/components)/",
@@ -24,7 +24,18 @@ module.exports = {
       name: "outside-src-undeclared",
       severity: "error",
       from: { path: "^src/" },
-      to: { pathNot: "^src/", dependencyTypesNot: ["npm", "npm-dev", "core"] },
+      to: {
+        pathNot: "^(src|wasm)/",
+        dependencyTypesNot: ["npm", "npm-dev", "core"],
+      },
+    },
+    {
+      name: "not-in-table-e2e",
+      severity: "error",
+      from: { path: "^e2e/" },
+      to: {
+        pathNot: ["^e2e/", "^../fixtures/", "node_modules/@playwright/test/"],
+      },
     },
     {
       name: "test-tools-outside-tests",
