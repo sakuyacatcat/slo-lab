@@ -25,11 +25,8 @@ jobs:
           curl -fsSLO "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/${name}.tar.gz"
           echo "${CARGO_DENY_SHA256}  ${name}.tar.gz" | sha256sum --check
           tar -xzf "${name}.tar.gz" -C "$HOME/.cargo/bin" --strip-components=1 "${name}/cargo-deny"
-      - run: cargo fmt --all --check
-      - run: cargo clippy --all-targets --locked -- -D warnings
-      - run: cargo test --locked
-      - run: cargo deny check bans licenses sources
-      - run: python3 canary/rust/check.py
+      # 検査の一覧は Makefile にだけ書く。--keep-going で、1 つ落ちても残りを走らせる。
+      - run: make --keep-going rust
 
   # ほかのすべてのジョブを needs に並べる。
   # always() がないと、失敗したときに skipped になり、必須チェックを通ってしまう。
