@@ -46,8 +46,8 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 | --- | --- |
 | P0 | `docs/`、`prototype/` |
 | P1 | `Cargo.toml`、`Cargo.lock`、`rust-toolchain.toml`、`clippy.toml`、`deny.toml`、`.gitignore`、`crates/*/Cargo.toml`、`crates/*/src/lib.rs`、`crates/wasm/tests/architecture.rs`、`canary/rust/`、`Makefile`、`.github/workflows/ci.yml`、`docs/adr/`、`docs/plan.md` |
-| P2 | `web/` (`src/engine`、`e2e` を除く)、`Makefile`、`.github/workflows/ci.yml` の web job |
-| P3 | `crates/wasm/`、`fixtures/`、`web/src/engine/`、`web/src/generated/`、`web/e2e/`、`web/playwright.config.ts`、`.github/workflows/ci.yml` の e2e job |
+| P2 | `web/` (`src/engine`、`e2e` を除く)、`.node-version`、`.gitignore`、`Makefile`、`.github/workflows/ci.yml` の web job、`docs/adr/`、`docs/plan.md` |
+| P3 | `crates/wasm/`、`fixtures/`、`web/src/engine/`、`web/src/generated/`、`web/e2e/`、`web/playwright.config.ts`、`web/.dependency-cruiser.cjs`、`web/eslint.config.js`、`web/tsconfig.json`、`web/package.json`、`Makefile`、`.github/workflows/ci.yml` の e2e job |
 | P4 | `.github/dependabot.yml`、`.github/workflows/scheduled.yml` |
 | P5 | `crates/model/`、`crates/template/`、`crates/wasm/src/dto/`、`web/src/generated/`、`fixtures/spec/` |
 | P6 | `crates/kernel/` |
@@ -100,14 +100,16 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 
 ## P2 `chore(web): toolchain, lint, dependency rules, canary`
 
-- [ ] 待つ相手: P1
-- [ ] 作るもの: `web/` の骨組みと、ADR-0003、0007、0009 の検査一式。`Result` 型と、その 3 層のテスト 1 組を見本として置く
-- [ ] 見える結果: `make web` が通る。中身は lint、型検査、依存の向き、テスト、整形、canary の検査である。`check` に `web` を足す。CI の web job は `make --keep-going web` を呼ぶ (ADR-0016)
-- [ ] 単体: 見本のテストが 3 層の題名で表示される。fast-check の seed は固定
-- [ ] 実物 1: `web/canary/` のわざと破ったファイルに対して、CI が期待した規則名の報告を確かめる。型アサーション、`throw`、`Math.random`、`Date.now`、テストの階層と題名 5 件、依存の向き 2 件
-- [ ] 実物 2: canary のファイルを 1 つ直して違反を消す。canary の検査が「報告が足りない」で落ちれば合格。戻す
-- [ ] 性能: 指標は CI の web job の所要時間。キャッシュなしで 5 分を超えたら失敗
-- [ ] `ci-ok` の条件に web job を足す
+- [x] 待つ相手: P1
+- [x] 作るもの: `web/` の骨組みと、ADR-0003、0007、0009、0017、0018 の検査一式。`Result` 型と、その 3 層のテスト 1 組を見本として置く。パッケージ管理は npm である
+- [x] 見える結果: `make web` が通る。中身は整形、lint、型検査、依存の向き、テスト、canary の 6 つの検査である。`check` は `rust` と `web` を走らせる。CI の web job は `make --keep-going web` を呼ぶ (ADR-0016)
+- [x] 単体: 見本のテストが 3 層の題名で表示される。fast-check の seed は固定
+- [x] 実物 1: `web/canary/` が、守らせる規則を 1 つずつ破る。canary の検査は 56 件の違反を報告する。本物の設定から規則を 1 つ消すと、消した規則の名前を出して落ちる
+- [x] 実物 2: canary のファイルを 1 つ直して違反を消す。canary の検査が「報告されない」で落ちれば合格。戻す
+- [x] 実物 3: `web/src` に、型アサーション、`domain` から `ui` への import、宣言していないパッケージの import、`describe` の外の `it`、行内の `eslint-disable`、整形の崩れを 1 つずつ入れる。どれも対応する検査が落ちれば合格。戻す
+- [x] 実物 4: GitHub の上で web job が通り、`ci-ok` が成功する。commit `44ba11e` の実行で、`web`、`rust`、`ci-ok` の 3 つが成功した
+- [x] 性能: 指標は CI の web job の所要時間。キャッシュなしで 5 分を超えたら失敗。commit `44ba11e` の実行は 17 秒だった
+- [x] `ci-ok` の条件に web job を足す
 
 ## P3 `feat(wasm): JSON boundary end to end`
 

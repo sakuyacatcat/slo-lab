@@ -1,0 +1,56 @@
+depcruise src/app/cycle-a.ts no-circular ./cycle-b
+depcruise src/app/test-tools.spec.ts test-tools-outside-tests vitest
+depcruise src/app/undeclared-package.ts outside-src-undeclared acorn
+depcruise src/domain/imports.ts not-in-table-domain ../app/target
+depcruise src/domain/imports.ts not-in-table-domain ../engine/target
+depcruise src/domain/imports.ts not-in-table-domain ../ui/target
+depcruise src/domain/imports.ts not-in-table-domain fast-check
+depcruise src/engine/imports.ts not-in-table-engine ../app/target
+depcruise src/engine/imports.ts not-in-table-engine ../ui/target
+depcruise src/engine/imports.ts not-in-table-engine fast-check
+depcruise src/generated/imports.ts not-in-table-generated ../app/target
+depcruise src/generated/imports.ts not-in-table-generated ../domain/target
+depcruise src/generated/imports.ts not-in-table-generated ../engine/target
+depcruise src/generated/imports.ts not-in-table-generated ../ui/target
+depcruise src/generated/imports.ts not-in-table-generated fast-check
+depcruise src/ui/imports.ts not-in-table-ui ../app/target
+depcruise src/ui/imports.ts not-in-table-ui ../engine/target
+depcruise src/ui/imports.ts not-in-table-ui fast-check
+depcruise src/utils/target.ts directory-not-in-table
+eslint src/app/any.ts @typescript-eslint/no-explicit-any
+eslint src/app/any.ts @typescript-eslint/no-unsafe-argument
+eslint src/app/any.ts @typescript-eslint/no-unsafe-assignment
+eslint src/app/any.ts @typescript-eslint/no-unsafe-call
+eslint src/app/any.ts @typescript-eslint/no-unsafe-member-access
+eslint src/app/any.ts @typescript-eslint/no-unsafe-return
+eslint src/app/computed-import.ts no-restricted-syntax
+eslint src/app/inline-disable.ts '// eslint-disable-next-line @typescript-eslint/no-explicit-any' has no effect because you have 'noInlineConfig' setting in your config.
+eslint src/app/non-null-assertion.ts @typescript-eslint/no-non-null-assertion
+eslint src/app/one-layer.test.ts no-restricted-syntax
+eslint src/app/renamed.test.ts no-restricted-syntax
+eslint src/app/switch-not-exhaustive.ts @typescript-eslint/switch-exhaustiveness-check
+eslint src/app/three-describes.test.ts vitest/max-nested-describe
+eslint src/app/title-computed.test.ts no-restricted-syntax
+eslint src/app/title-function.test.ts no-restricted-syntax
+eslint src/app/title-property.test.ts no-restricted-syntax
+eslint src/app/title-shape.test.ts vitest/valid-title
+eslint src/app/title-shape.test.ts vitest/valid-title
+eslint src/app/top-level.test.ts no-restricted-syntax
+eslint src/app/top-level.test.ts vitest/require-top-level-describe
+eslint src/app/ts-expect-error.ts @typescript-eslint/ban-ts-comment
+eslint src/app/type-assertion.ts @typescript-eslint/consistent-type-assertions
+eslint src/app/variant.test.ts no-restricted-syntax
+eslint src/domain/date-now.ts no-restricted-properties
+eslint src/domain/global.ts no-undef
+eslint src/domain/global.ts no-undef
+eslint src/domain/import-meta.ts no-restricted-syntax
+eslint src/domain/math-alias.ts no-restricted-syntax
+eslint src/domain/math-random.ts no-restricted-properties
+eslint src/domain/new-date.ts no-restricted-syntax
+eslint src/domain/throw.test.ts no-restricted-syntax
+eslint src/domain/throw.ts no-restricted-syntax
+eslint src/ui/new-url.ts no-restricted-syntax
+tsc src/app/exact-optional-property-types.ts TS2375
+tsc src/app/no-unchecked-indexed-access.ts TS2322
+tsc src/app/strict.ts TS2322
+tsc src/app/verbatim-module-syntax.ts TS1484
