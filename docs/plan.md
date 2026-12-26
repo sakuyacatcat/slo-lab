@@ -155,7 +155,8 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 - [x] 実物 1: 必須の項目を 1 つ欠いた下書きで `create` を呼ぶ。issue はできず、誤りが項目の名前つきで出れば合格。偽の `gh` で確かめた。`gh` は 1 回も呼ばれなかった
 - [ ] 実物 2: 実在の 1 件 (64 ビットの整数を境界でどう渡すか) を skill で登録する。同じ下書きでもう 1 回 `create` を呼び、`same-title` で失敗すれば合格
 - [x] 性能: 指標は `make issue` の所要時間。10 秒を超えたら失敗。3 回測って 2.7 秒だった
-- [ ] 運用者がすること: skill を `.claude/skills/issue/` にコピーする。`gh issue create` を禁じる設定を足すかを決める
+- [x] 運用者がすること: skill を `.claude/skills/issue/` にコピーする
+- [ ] 運用者がすること: `gh issue create` を禁じる設定を足すかを決める
 - [ ] ラベル `decision`、`task`、`feature`、`investigation`、`check-gap` をリポジトリに作る
 - [ ] merge のあとに確かめる: 画面の issue の新規作成に 6 つの form が出て、誤りの表示がない
 - [ ] merge のあとに確かめる: 画面から 1 件作り、本文が道具の組み立てる形と一致する
