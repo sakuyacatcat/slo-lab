@@ -1,0 +1,73 @@
+# 生成物。issue/kinds.json を直し、make issue-forms-write で作り直す。
+name: "不具合"
+description: "期待と違う動きを 1 件書く。"
+title: "不具合: "
+labels:
+  - "bug"
+body:
+  - type: "textarea"
+    id: "observed"
+    attributes:
+      label: "起きたこと"
+      description: "実際の出力やエラーの文面をそのまま貼る。"
+    validations:
+      required: true
+  - type: "textarea"
+    id: "expected"
+    attributes:
+      label: "期待したこと"
+      description: "どうなるはずだったかと、その根拠 (ADR、設計、計画) を書く。"
+    validations:
+      required: true
+  - type: "textarea"
+    id: "repro"
+    attributes:
+      label: "再現の手順"
+      description: "ほかの人がそのまま打てるコマンドを順に書く。"
+    validations:
+      required: true
+  - type: "input"
+    id: "where"
+    attributes:
+      label: "どの版で起きたか"
+      description: "commit の番号と、手元か CI かを書く。"
+    validations:
+      required: true
+  - type: "dropdown"
+    id: "core"
+    attributes:
+      label: "関数型コアに触るか"
+      description: "関数型コアは、`crates/` のうち `wasm` 以外と、`web/src/domain` である (ADR-0003)。触るなら、下の 3 つの条件が必須になる。条件には、あるべき姿を書く。"
+      options:
+        - "関数型コアに触る"
+        - "触らない"
+    validations:
+      required: true
+  - type: "textarea"
+    id: "pre"
+    attributes:
+      label: "事前条件"
+      description: "入力ごとに 1 行、「- 」で始めて書く。型の名前、受理する範囲、断る値を書く。断るはずの値が通ったなら、その行に「破れた」と添える。"
+    validations:
+      required: false
+  - type: "textarea"
+    id: "invariant"
+    attributes:
+      label: "不変条件"
+      description: "いつも成り立つはずの性質を、1 行に 1 つ、「- 」で始めて書く。どの型が守るかを添える。破れたものに「破れた」と添える。"
+    validations:
+      required: false
+  - type: "textarea"
+    id: "post"
+    attributes:
+      label: "事後条件"
+      description: "「- 」で始めて書く。返す型と、その値について保証することを書く。破れたものに「破れた」と添える。"
+    validations:
+      required: false
+  - type: "textarea"
+    id: "cause"
+    attributes:
+      label: "原因の見立て"
+      description: "「実行して確認」「推定」「見当」のどれかを付ける。"
+    validations:
+      required: false

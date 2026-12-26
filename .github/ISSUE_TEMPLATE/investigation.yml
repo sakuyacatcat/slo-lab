@@ -1,0 +1,42 @@
+# 生成物。issue/kinds.json を直し、make issue-forms-write で作り直す。
+name: "調査"
+description: "走らせるか読めば答えが出る問いを 1 件書く。"
+title: "調べる: "
+labels:
+  - "investigation"
+body:
+  - type: "textarea"
+    id: "question"
+    attributes:
+      label: "何を知りたいか"
+      description: "はい・いいえか、数で答えられる問いにする。"
+    validations:
+      required: true
+  - type: "textarea"
+    id: "decides"
+    attributes:
+      label: "分かると何が決まるか"
+      description: "結果によって変わる判断、ADR、計画の段階を書く。"
+    validations:
+      required: true
+  - type: "textarea"
+    id: "method"
+    attributes:
+      label: "どう調べるか"
+      description: "走らせるコマンドか、読む文書を書く。"
+    validations:
+      required: true
+  - type: "textarea"
+    id: "stop"
+    attributes:
+      label: "どこでやめるか"
+      description: "かける時間の上限か、やめる条件を書く。"
+    validations:
+      required: true
+  - type: "textarea"
+    id: "known"
+    attributes:
+      label: "分かっていること"
+      description: "事実ごとに「実行して確認」「文書で確認」「未確認」のどれかを付ける。"
+    validations:
+      required: false

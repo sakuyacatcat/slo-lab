@@ -1,0 +1,58 @@
+# 生成物。issue/kinds.json を直し、make issue-forms-write で作り直す。
+name: "未決の判断"
+description: "決めないと先に進めないことを 1 件書く。決まったら ADR にする。"
+title: "決める: "
+labels:
+  - "decision"
+body:
+  - type: "textarea"
+    id: "question"
+    attributes:
+      label: "何を決めるか"
+      description: "答えが 1 つに決まる問いの形で書く。"
+    validations:
+      required: true
+  - type: "textarea"
+    id: "blocks"
+    attributes:
+      label: "決めないと何が止まるか"
+      description: "待っている計画の段階、PR、作業を名前で書く。"
+    validations:
+      required: true
+  - type: "textarea"
+    id: "options"
+    attributes:
+      label: "選択肢"
+      description: "1 行に 1 つ、「- 」で始めて 2 つ以上書く。それぞれの得失を添える。"
+    validations:
+      required: true
+  - type: "textarea"
+    id: "known"
+    attributes:
+      label: "分かっていること"
+      description: "事実ごとに「実行して確認」「文書で確認」「未確認」のどれかを付ける。"
+    validations:
+      required: false
+  - type: "dropdown"
+    id: "settled_by"
+    attributes:
+      label: "何で決まるか"
+      description: "yesnull123- a: b# c'q' \"d\" \\2 行\n\tと tab\u0085 \u2028 \ufeff"
+      options:
+        - "yes"
+        - "null"
+        - "123"
+        - "- a: b"
+        - "# c"
+        - "'q' \"d\" \\"
+        - "2 行\n\tと tab"
+        - "\u0085 \u2028 \ufeff"
+    validations:
+      required: true
+  - type: "textarea"
+    id: "done"
+    attributes:
+      label: "決まったと言える条件"
+      description: "どの文書に何が書かれたら閉じるかを書く。"
+    validations:
+      required: true

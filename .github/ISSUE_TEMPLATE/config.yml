@@ -1,0 +1,2 @@
+# 生成物。issue/kinds.json を直し、make issue-forms-write で作り直す。
+blank_issues_enabled: false

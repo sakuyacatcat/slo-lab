@@ -32,6 +32,9 @@
 | P12 | `feat(ui): batch template screen` | P11 | 同上 |
 | P13 | `chore(deploy): GitHub Pages` | P11 | 公開するので開始前に確認 |
 | P14 | `chore: delete throwaway prototypes` | P9、P11 | |
+| H1 | `chore(issue): forms, draft check, interview skill` | P4 | skill のコピーは運用者がする |
+
+H1 は製品の段階の外にある。P4 のあとなら、いつ入れてもよい。P5 以降とは触るファイルが重ならない。
 
 ```
 P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
@@ -59,6 +62,7 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 | P12 | 同上のうち batch の画面 |
 | P13 | `.github/workflows/pages.yml` |
 | P14 | `prototype/` |
+| H1 | `issue/`、`.github/ISSUE_TEMPLATE/`、`.claude/skills/issue/`、`Makefile`、`.github/workflows/ci.yml` の issue job、`docs/adr/`、`docs/plan.md` |
 
 ## 検証の約束
 
@@ -135,10 +139,29 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 - [x] 実物 2: `wasm-bindgen` の版を 1 つ前に下げたプルリクエストを手で作る。CI の 4 つの job は、人の手を入れずに全部成功した。wasm-pack が対応する CLI を自分でビルドした。結果を記録して閉じた
 - [x] 実物 3: GitHub の上で、この workflow がプルリクエストから走って通る。commit `1071ea9` の実行で成功した
 - [x] 性能: 指標は定期実行の所要時間。30 分を超えたら失敗。commit `1071ea9` の実行は 50 秒だった
-- [ ] merge のあとに確かめる: Dependabot が 4 つの対象を認識する
-- [ ] merge のあとに確かめる: 定期実行を手動で起動できる。`fail` を付けて起動すると issue が立つ
+- [x] merge のあとに確かめる: Dependabot が 4 つの対象を認識する。`cargo`、`npm`、`github_actions`、`rust_toolchain` の確認が走って成功した。プルリクエストは 0 本だった。npm は公開から 3 日たたない版を 1 つ除外し、TypeScript はメジャー更新を無視し、残りは最新だった
+- [x] merge のあとに確かめる: 定期実行を手動で起動できる。`fail` を付けて起動すると issue が立つ。main の上の起動は 49 秒で成功した。`fail` を付けた起動は issue #7 を作り、2 回目は同じ issue にコメントを足した
 - [x] 自動マージは設定しない。運用者が決める
 - [x] TypeScript の変異テスト (StrykerJS) は入れない。理由は ADR-0020 にある
+
+## H1 `chore(issue): forms, draft check, interview skill`
+
+- [x] 待つ相手: P4
+- [x] 作るもの: 定義の表 `issue/kinds.json`、道具 `issue/tool.py`、生成した issue forms、canary、聞き取りの skill。判断は ADR-0021 にある
+- [ ] 見える結果: エージェントに issue の登録を頼むと、足りない必須の項目だけを聞かれ、下書きを見せられ、承認すると issue ができる
+- [x] 単体: `make issue` が通る。`make check` と CI の `issue` job に入り、`ci-ok` が待つ。CI の `issue` job は 6 秒で成功した
+- [x] 単体: canary が、表の壊し方 16 通り、下書きの壊し方 25 通り、`create` の壊し方 3 通りをすべて報告する。正しい下書きの例 6 件が、決めた本文になる
+- [x] 単体: `.github/ISSUE_TEMPLATE/` を手で 1 行変えると、`issue-forms` が落ちる
+- [x] 単体: 関数型コアに触る `feature` と `bug` は、事前条件、不変条件、事後条件がないと検査を通らない。触らないものは、なくても通る
+- [x] 実物 1: 必須の項目を 1 つ欠いた下書きで `create` を呼ぶ。issue はできず、誤りが項目の名前つきで出れば合格。偽の `gh` で確かめた。`gh` は 1 回も呼ばれなかった
+- [ ] 実物 2: 実在の 1 件 (64 ビットの整数を境界でどう渡すか) を skill で登録する。同じ下書きでもう 1 回 `create` を呼び、`same-title` で失敗すれば合格
+- [x] 性能: 指標は `make issue` の所要時間。10 秒を超えたら失敗。3 回測って 3.1 秒だった
+- [x] 運用者がすること: skill を `.claude/skills/issue/` にコピーする
+- [ ] 運用者がすること: `gh issue create` を禁じる設定を足すかを決める
+- [x] ラベル `decision`、`task`、`feature`、`investigation`、`check-gap` をリポジトリに作る。説明は表の種類の説明にした。表が名前を挙げるラベルは 6 つともある
+- [ ] merge のあとに確かめる: 画面の issue の新規作成に 6 つの form が出て、誤りの表示がない
+- [ ] merge のあとに確かめる: 画面から 1 件作り、本文が道具の組み立てる形と一致する
+- [x] ADR-0016 の状態に、領域 `issue` を足したことを書く
 
 ## P5 `feat(model): Spec types, parse, templates`
 

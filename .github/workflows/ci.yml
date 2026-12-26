@@ -86,11 +86,17 @@ jobs:
         working-directory: web
       - run: make --keep-going e2e
 
+  issue:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: make --keep-going issue
+
   # ほかのすべてのジョブを needs に並べる。
   # always() がないと、失敗したときに skipped になり、必須チェックを通ってしまう。
   ci-ok:
     if: always()
-    needs: [rust, web, e2e]
+    needs: [rust, web, e2e, issue]
     runs-on: ubuntu-24.04
     steps:
       - env:

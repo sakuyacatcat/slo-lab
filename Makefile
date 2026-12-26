@@ -4,6 +4,7 @@
 	rust rust-fmt rust-lint rust-test rust-deny rust-canary \
 	web web-gen web-gen-write web-fmt web-lint web-typecheck web-arch web-test web-canary \
 	e2e e2e-test \
+	issue issue-forms issue-forms-write issue-canary \
 	scheduled scheduled-pbt scheduled-rust-mutants scheduled-rust-advisories scheduled-web-audit
 
 export WASM_PACK_CACHE ?= $(CURDIR)/.wasm-pack-cache
@@ -14,7 +15,7 @@ WASM := web/wasm/slo_wasm_bg.wasm
 help: ## この一覧を出す
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9-]+:.*## / {printf "  %-26s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-check: rust web e2e ## すべての検査を走らせる
+check: rust web e2e issue ## すべての検査を走らせる
 
 rust: rust-fmt rust-lint rust-test rust-deny rust-canary ## Rust の検査をすべて走らせる。CI の rust job はこれを呼ぶ
 
@@ -78,6 +79,21 @@ e2e: e2e-test ## ビルドした画面の検査をすべて走らせる。CI の
 e2e-test: $(WASM) ## 画面をビルドしてブラウザで開き、表示を確かめる
 	cd web && node_modules/.bin/vite build
 	cd web && node_modules/.bin/playwright test --config playwright.config.ts
+
+issue: issue-forms issue-canary ## issue の道具の検査をすべて走らせる。CI の issue job はこれを呼ぶ
+
+issue-forms: ## 定義の表から作り直した issue forms が、.github/ISSUE_TEMPLATE と一致することを確かめる
+	rm -rf target/issue-forms
+	python3 issue/tool.py forms target/issue-forms
+	@diff -r target/issue-forms .github/ISSUE_TEMPLATE \
+		|| { echo 'NG: .github/ISSUE_TEMPLATE が issue/kinds.json と違う。make issue-forms-write で書き直して commit する'; exit 1; }
+
+issue-forms-write: ## .github/ISSUE_TEMPLATE を定義の表から書き直す。検査ではない
+	rm -rf .github/ISSUE_TEMPLATE
+	python3 issue/tool.py forms .github/ISSUE_TEMPLATE
+
+issue-canary: ## わざと壊した表と下書きの誤りが、すべて報告されることを確かめる
+	python3 issue/canary/check.py
 
 # 時刻、乱数、外部のデータベースで結果が変わる検査と、時間のかかる検査。check には入れない (ADR-0005)。
 

@@ -1,0 +1,42 @@
+題: 不具合: 固定した toolchain でだけ出る警告が、手元では見えない
+ラベル: bug
+
+### 起きたこと
+
+CI の `rust` job に `unused dependency` の警告が 8 件出た。手元の `make rust` は警告 0 件だった。
+
+### 期待したこと
+
+手元と CI で同じ結果になる (ADR-0016)。
+
+### 再現の手順
+
+```
+rustup toolchain install
+make rust
+```
+固定した 1.101.0 と、代わりに使った 1.97.1 で結果を比べる。
+
+### どの版で起きたか
+
+PR #2 の最初の push。手元は 1.97.1、CI は 1.101.0
+
+### 関数型コアに触るか
+
+触らない
+
+### 事前条件
+
+_No response_
+
+### 不変条件
+
+_No response_
+
+### 事後条件
+
+_No response_
+
+### 原因の見立て
+
+実行して確認。手元の toolchain が `rust-toolchain.toml` の版と違っていた。

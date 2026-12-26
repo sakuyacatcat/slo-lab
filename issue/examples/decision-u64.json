@@ -1,0 +1,12 @@
+{
+  "kind": "decision",
+  "title": "64 ビットの整数を境界でどう渡すか",
+  "fields": {
+    "question": "Rust の `u64` と `i64` を、Wasm の境界の JSON でどの形で渡すか。",
+    "blocks": "計画の P5 (`feat(model): Spec types, parse, templates`)。`Spec` と結果の型に 64 ビットの整数がある。",
+    "options": "- 境界の型では `u32` までに限り、収まらない値は検証で拒否する。型と実際が一致する。上限が決まる\n- 文字列で渡し、TypeScript 側で `bigint` に直す。上限がない。parse が 1 段増える\n- `ts-rs` の出力を `number` に書き換える。2^53 を超えると黙って丸まる",
+    "known": "- 文書で確認。`ts-rs` は `u64` と `i64` を `bigint` として出す (ADR-0019)\n- 実行して確認。`JSON.parse` は `number` を返す。P3 で `u32` を使って避けた (ADR-0019)\n- 未確認。設計の値が `u32` に収まるか。`design.md` の `states: u64` と `times: u64` を調べる",
+    "settled_by": "試作で決まる",
+    "done": "ADR に選んだ形と捨てた案が書かれ、計画の P5 の「先に決める」に印が付く。"
+  }
+}

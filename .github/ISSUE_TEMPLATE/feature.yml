@@ -1,0 +1,73 @@
+# 生成物。issue/kinds.json を直し、make issue-forms-write で作り直す。
+name: "機能"
+description: "計画の段階に入っていない、道具の動きの追加や変更を 1 件書く。"
+title: "機能: "
+labels:
+  - "feature"
+body:
+  - type: "textarea"
+    id: "problem"
+    attributes:
+      label: "誰が何に困っているか"
+      description: "使う人と、今できないことを書く。"
+    validations:
+      required: true
+  - type: "textarea"
+    id: "behavior"
+    attributes:
+      label: "どう動けばよいか"
+      description: "画面や出力で見える動きを書く。作り方は書かない。"
+    validations:
+      required: true
+  - type: "textarea"
+    id: "acceptance"
+    attributes:
+      label: "受け入れの条件"
+      description: "1 行に 1 つ、「- 」で始めて書く。入力と、期待する結果の組にする。"
+    validations:
+      required: true
+  - type: "dropdown"
+    id: "core"
+    attributes:
+      label: "関数型コアに触るか"
+      description: "関数型コアは、`crates/` のうち `wasm` 以外と、`web/src/domain` である (ADR-0003)。触るなら、下の 3 つの条件が必須になる。"
+      options:
+        - "関数型コアに触る"
+        - "触らない"
+    validations:
+      required: true
+  - type: "textarea"
+    id: "pre"
+    attributes:
+      label: "事前条件"
+      description: "入力ごとに 1 行、「- 」で始めて書く。型の名前、単位、受理する範囲、断る値を書く。断る値は、型で作れなくするか、検証つきの関数が `Result` の誤りで返すかを書く (ADR-0004)。すでにある型は名前で書く。"
+    validations:
+      required: false
+  - type: "textarea"
+    id: "invariant"
+    attributes:
+      label: "不変条件"
+      description: "操作の前後でいつも成り立つ性質を、1 行に 1 つ、「- 」で始めて書く。どの型が守るかを添える。"
+    validations:
+      required: false
+  - type: "textarea"
+    id: "post"
+    attributes:
+      label: "事後条件"
+      description: "「- 」で始めて書く。成功したときに返す型と、その値について保証することを書く。失敗は種類ごとに、返す誤りの型を書く。"
+    validations:
+      required: false
+  - type: "textarea"
+    id: "not_doing"
+    attributes:
+      label: "やらないこと"
+      description: "隣にあるが、この issue には入れない動きを書く。"
+    validations:
+      required: false
+  - type: "input"
+    id: "relates"
+    attributes:
+      label: "関係する設計と計画"
+      description: "design.md の節、ADR、計画の段階を書く。"
+    validations:
+      required: false
