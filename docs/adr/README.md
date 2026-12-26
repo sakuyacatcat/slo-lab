@@ -25,3 +25,4 @@
 | [0019](0019-wasm-boundary-build-and-checks.md) | Wasm の境界は wasm-pack で作り、型の生成、境界のテスト、画面のテストで守る | 採用 |
 | [0020](0020-scheduled-checks-and-dependabot.md) | 決定的にできない検査は週 1 回の定期実行に置き、依存の更新は Dependabot に任せる | 採用 |
 | [0021](0021-issue-harness.md) | issue の項目は 1 つの表で定義し、forms の生成、下書きの検査、聞き取りをそこから引く | 採用 |
+| [0022](0022-boundary-integers-and-state-limit.md) | 境界の整数は u32 までにし、checker に状態数の上限を持たせる | 採用 |
