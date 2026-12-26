@@ -1,0 +1,41 @@
+clippy::as_conversions
+clippy::dbg_macro
+clippy::disallowed_methods f64::acos
+clippy::disallowed_methods f64::acosh
+clippy::disallowed_methods f64::asin
+clippy::disallowed_methods f64::asinh
+clippy::disallowed_methods f64::atan
+clippy::disallowed_methods f64::atan2
+clippy::disallowed_methods f64::atanh
+clippy::disallowed_methods f64::cbrt
+clippy::disallowed_methods f64::cos
+clippy::disallowed_methods f64::cosh
+clippy::disallowed_methods f64::exp
+clippy::disallowed_methods f64::exp2
+clippy::disallowed_methods f64::exp_m1
+clippy::disallowed_methods f64::hypot
+clippy::disallowed_methods f64::ln
+clippy::disallowed_methods f64::ln_1p
+clippy::disallowed_methods f64::log
+clippy::disallowed_methods f64::log10
+clippy::disallowed_methods f64::log2
+clippy::disallowed_methods f64::powf
+clippy::disallowed_methods f64::powi
+clippy::disallowed_methods f64::sin
+clippy::disallowed_methods f64::sin_cos
+clippy::disallowed_methods f64::sinh
+clippy::disallowed_methods f64::tan
+clippy::disallowed_methods f64::tanh
+clippy::disallowed_types std::collections::HashMap
+clippy::disallowed_types std::collections::HashSet
+clippy::disallowed_types std::time::Instant
+clippy::disallowed_types std::time::SystemTime
+clippy::expect_used
+clippy::indexing_slicing
+clippy::panic
+clippy::print_stderr
+clippy::print_stdout
+clippy::todo
+clippy::unimplemented
+clippy::unreachable
+clippy::unwrap_used

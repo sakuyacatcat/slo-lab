@@ -1,0 +1,12 @@
+[bans]
+multiple-versions = "deny"
+multiple-versions-include-dev = true
+
+[licenses]
+include-dev = true
+private = { ignore = true }
+allow = ["Apache-2.0", "MIT"]
+
+[sources]
+unknown-git = "deny"
+unknown-registry = "deny"
