@@ -1,6 +1,6 @@
 # ADR-0006: Rust は rustfmt、clippy、cargo-deny で検査する
 
-- 状態: 採用。clippy の呼び方は ADR-0014 で、外部の crate を足す手順は ADR-0015 で改めた。検査を呼ぶ入口は ADR-0016 で make にした
+- 状態: 採用。clippy の呼び方は ADR-0014 で、外部の crate を足す手順は ADR-0015 で改めた。検査を呼ぶ入口は ADR-0016 で make にした。`deny.toml` の 2 つの例外は ADR-0019 にある
 - 日付: 2026-12-25
 
 ## 背景

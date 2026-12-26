@@ -1,4 +1,4 @@
-// src のわざと規則を破ったファイルに本物の設定で道具をかけ、報告が expected.txt と一致することを確かめる。
+// src と e2e のわざと規則を破ったファイルに本物の設定で道具をかけ、報告が expected.txt と一致することを確かめる。
 //
 // Run: node web/canary/check.js
 
@@ -11,7 +11,13 @@ const bin = join(here, "../node_modules/.bin");
 
 const tools = [
   {
-    command: ["eslint", "--config=../eslint.config.js", "--format=json", "src"],
+    command: [
+      "eslint",
+      "--config=../eslint.config.js",
+      "--format=json",
+      "src",
+      "e2e",
+    ],
     reports: (stdout) =>
       JSON.parse(stdout).flatMap(({ filePath, messages }) =>
         messages.map(
@@ -26,6 +32,7 @@ const tools = [
       "--config=../.dependency-cruiser.cjs",
       "--output-type=json",
       "src",
+      "e2e",
     ],
     reports: (stdout) =>
       JSON.parse(stdout)
