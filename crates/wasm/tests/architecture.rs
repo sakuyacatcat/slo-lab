@@ -1,46 +1,10 @@
 #[cfg(test)]
-mod workspace_edges {
-    use std::collections::{BTreeMap, BTreeSet};
+mod cargo_metadata {
     use std::process::Command;
 
     use serde_json::Value;
 
-    type Edges = BTreeMap<String, BTreeSet<String>>;
-
-    /// ADR-0003 の表。crate と、依存してよい workspace 内の crate。
-    const ALLOWED: &[(&str, &[&str])] = &[
-        ("slo-model", &[]),
-        ("slo-template", &["slo-model"]),
-        ("slo-kernel", &["slo-model"]),
-        ("slo-check", &["slo-model", "slo-kernel"]),
-        ("slo-sim", &["slo-model", "slo-kernel"]),
-        ("slo-assess", &["slo-model", "slo-check", "slo-sim"]),
-        (
-            "slo-wasm",
-            &[
-                "slo-model",
-                "slo-template",
-                "slo-kernel",
-                "slo-check",
-                "slo-sim",
-                "slo-assess",
-            ],
-        ),
-        ("slo-canary", &[]),
-    ];
-
-    fn allowed_edges() -> Edges {
-        ALLOWED
-            .iter()
-            .map(|(name, deps)| {
-                let deps = deps.iter().map(ToString::to_string).collect();
-                (name.to_string(), deps)
-            })
-            .collect()
-    }
-
-    /// `dev-dependencies` と `build-dependencies` も辺に数える。
-    fn workspace_edges() -> Edges {
+    pub fn cargo_metadata() -> Value {
         let output = Command::new(env!("CARGO"))
             .args(["metadata", "--no-deps", "--format-version=1"])
             .output()
@@ -50,33 +14,118 @@ mod workspace_edges {
             "cargo metadata failed: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let metadata: Value = serde_json::from_slice(&output.stdout).expect("metadata is JSON");
-        array(&metadata, "packages")
-            .iter()
-            .map(|package| {
-                let deps = array(package, "dependencies")
-                    .iter()
-                    .filter(|dependency| dependency.get("path").is_some())
-                    .map(name)
-                    .collect();
-                (name(package), deps)
-            })
-            .collect()
+        serde_json::from_slice(&output.stdout).expect("metadata is JSON")
     }
 
-    fn array<'a>(value: &'a Value, key: &str) -> &'a [Value] {
+    pub fn array<'a>(value: &'a Value, key: &str) -> &'a [Value] {
         value
             .get(key)
             .and_then(Value::as_array)
             .unwrap_or_else(|| panic!("cargo metadata has no array `{key}`"))
     }
 
-    fn name(value: &Value) -> String {
+    pub fn string<'a>(value: &'a Value, key: &str) -> &'a str {
         value
-            .get("name")
+            .get(key)
             .and_then(Value::as_str)
-            .expect("cargo metadata has a name")
-            .to_owned()
+            .unwrap_or_else(|| panic!("cargo metadata has no string `{key}`"))
+    }
+}
+
+#[cfg(test)]
+mod workspace_edges {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use serde_json::Value;
+
+    use crate::cargo_metadata::{array, cargo_metadata, string};
+
+    type Edges = BTreeMap<String, BTreeSet<String>>;
+
+    struct Row {
+        name: &'static str,
+        internal: &'static [&'static str],
+        external: &'static [&'static str],
+    }
+
+    /// ADR-0003 の表。crate と、依存してよい workspace 内の crate と外部の crate。
+    const ALLOWED: &[Row] = &[
+        Row {
+            name: "slo-model",
+            internal: &[],
+            external: &[],
+        },
+        Row {
+            name: "slo-template",
+            internal: &["slo-model"],
+            external: &[],
+        },
+        Row {
+            name: "slo-kernel",
+            internal: &["slo-model"],
+            external: &[],
+        },
+        Row {
+            name: "slo-check",
+            internal: &["slo-model", "slo-kernel"],
+            external: &[],
+        },
+        Row {
+            name: "slo-sim",
+            internal: &["slo-model", "slo-kernel"],
+            external: &["libm"],
+        },
+        Row {
+            name: "slo-assess",
+            internal: &["slo-model", "slo-check", "slo-sim"],
+            external: &[],
+        },
+        Row {
+            name: "slo-wasm",
+            internal: &[
+                "slo-model",
+                "slo-template",
+                "slo-kernel",
+                "slo-check",
+                "slo-sim",
+                "slo-assess",
+            ],
+            external: &["serde", "serde_json", "wasm-bindgen", "ts-rs"],
+        },
+        Row {
+            name: "slo-canary",
+            internal: &[],
+            external: &[],
+        },
+    ];
+
+    fn allowed_edges(column: fn(&Row) -> &'static [&'static str]) -> Edges {
+        ALLOWED
+            .iter()
+            .map(|row| {
+                let deps = column(row).iter().map(ToString::to_string).collect();
+                (row.name.to_owned(), deps)
+            })
+            .collect()
+    }
+
+    /// `dev-dependencies` と `build-dependencies` も辺に数える。
+    fn workspace_edges(counts: fn(&Value) -> bool) -> Edges {
+        array(&cargo_metadata(), "packages")
+            .iter()
+            .map(|package| {
+                let deps = array(package, "dependencies")
+                    .iter()
+                    .filter(|dependency| counts(dependency))
+                    .map(|dependency| string(dependency, "name").to_owned())
+                    .collect();
+                (string(package, "name").to_owned(), deps)
+            })
+            .collect()
+    }
+
+    fn is_internal(dependency: &Value) -> bool {
+        dependency.get("path").is_some()
     }
 
     /// `left` にあって `right` にない crate と辺。
@@ -97,17 +146,106 @@ mod workspace_edges {
     }
 
     mod 依存の辺は_adr_0003_の表と一致する {
-        use super::{allowed_edges, only_in, workspace_edges};
+        use super::{allowed_edges, is_internal, only_in, workspace_edges};
 
         #[test]
         fn デシジョンテーブル_全crateの組_なら_表にある組だけに辺がある() {
-            let actual = workspace_edges();
-            let allowed = allowed_edges();
+            let actual = workspace_edges(is_internal);
+            let allowed = allowed_edges(|row| row.internal);
             let unexpected = only_in(&actual, &allowed);
             let missing = only_in(&allowed, &actual);
             assert!(
                 unexpected.is_empty() && missing.is_empty(),
                 "表にない: {unexpected:?}\n表にあるのに存在しない: {missing:?}"
+            );
+        }
+    }
+
+    mod 外部の_crate_への依存は_adr_0003_の表にあるものだけである {
+        use super::{allowed_edges, is_internal, only_in, workspace_edges};
+
+        #[test]
+        fn デシジョンテーブル_全crateと外部のcrateの組_なら_表にない組に辺がない() {
+            let actual = workspace_edges(|dependency| !is_internal(dependency));
+            let unexpected = only_in(&actual, &allowed_edges(|row| row.external));
+            assert!(
+                unexpected.is_empty(),
+                "表にない外部の crate: {unexpected:?}"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod inherits_workspace_lints {
+    /// `cargo metadata` は `[lints]` を出さないので、manifest の文字列を調べる。
+    fn inherits_workspace_lints(manifest: &str) -> bool {
+        manifest.contains("\n[lints]\nworkspace = true\n")
+    }
+
+    mod すべての_member_は_workspace_の_lint_を継承する {
+        use std::fs;
+
+        use super::inherits_workspace_lints;
+        use crate::cargo_metadata::{array, cargo_metadata, string};
+
+        #[test]
+        fn 同値分割_全memberのmanifest_なら_lintsのworkspaceがtrue() {
+            let metadata = cargo_metadata();
+            let missing: Vec<_> = array(&metadata, "packages")
+                .iter()
+                .filter(|package| {
+                    let manifest = fs::read_to_string(string(package, "manifest_path"));
+                    !inherits_workspace_lints(&manifest.expect("manifest is readable"))
+                })
+                .map(|package| string(package, "name"))
+                .collect();
+            assert!(
+                missing.is_empty(),
+                "Cargo.toml に `[lints]` と `workspace = true` の 2 行がない: {missing:?}"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod clippy_configs {
+    use std::collections::BTreeSet;
+    use std::path::{Path, PathBuf};
+
+    use crate::cargo_metadata::{array, cargo_metadata, string};
+
+    /// clippy は crate のディレクトリから親へ順に探し、最初に見つけた設定だけを読む。
+    fn clippy_configs(root: &Path) -> BTreeSet<PathBuf> {
+        array(&cargo_metadata(), "packages")
+            .iter()
+            .flat_map(|package| {
+                Path::new(string(package, "manifest_path"))
+                    .ancestors()
+                    .skip(1)
+                    .take_while(|dir| Some(*dir) != root.parent())
+                    .flat_map(|dir| [dir.join("clippy.toml"), dir.join(".clippy.toml")])
+                    .collect::<Vec<_>>()
+            })
+            .filter(|path| path.exists())
+            .collect()
+    }
+
+    mod clippy_の設定は_workspace_の_root_にだけある {
+        use std::path::Path;
+
+        use super::clippy_configs;
+        use crate::cargo_metadata::{cargo_metadata, string};
+
+        #[test]
+        fn 同値分割_全memberからrootまでのディレクトリ_なら_rootのclippy_tomlだけがある() {
+            let metadata = cargo_metadata();
+            let root = Path::new(string(&metadata, "workspace_root"));
+            let mut stray = clippy_configs(root);
+            stray.remove(&root.join("clippy.toml"));
+            assert!(
+                stray.is_empty(),
+                "root の clippy.toml を隠す設定: {stray:?}"
             );
         }
     }

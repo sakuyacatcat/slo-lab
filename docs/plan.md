@@ -9,8 +9,8 @@
 
 ## 着手前に運用者がすること
 
-- [ ] Rust の toolchain を入れる。`rustc`、`cargo`、`wasm32-unknown-unknown`。現在この機械にはない。
-- [ ] GitHub で、main への merge に `ci-ok` の成功を必須にする。P2 のあとに設定する。
+- [ ] `rustup` と、`cargo-deny`、`wasm-pack`、`cargo-mutants` を入れる。入れ方は ADR-0013 にある。そのあとリポジトリの中で `rustup toolchain install` を実行する。
+- [ ] GitHub で、main への merge に `ci-ok` の成功を必須にする。P1 のあとに設定する。
 - [ ] GitHub Pages を有効にする。P13 の前に設定する。
 
 ## PR の一覧と着地の順番
@@ -45,7 +45,7 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 | id | 触ってよい場所 |
 | --- | --- |
 | P0 | `docs/`、`prototype/` |
-| P1 | `Cargo.toml`、`rust-toolchain.toml`、`clippy.toml`、`deny.toml`、`rustfmt.toml`、`crates/*/Cargo.toml`、`crates/*/src/lib.rs`、`crates/wasm/tests/architecture.rs`、`canary/rust/`、`.github/workflows/ci.yml` |
+| P1 | `Cargo.toml`、`Cargo.lock`、`rust-toolchain.toml`、`clippy.toml`、`deny.toml`、`.gitignore`、`crates/*/Cargo.toml`、`crates/*/src/lib.rs`、`crates/wasm/tests/architecture.rs`、`canary/rust/`、`.github/workflows/ci.yml`、`docs/adr/`、`docs/plan.md` |
 | P2 | `web/` (`src/engine`、`e2e` を除く)、`.github/workflows/ci.yml` の web job |
 | P3 | `crates/wasm/`、`fixtures/`、`web/src/engine/`、`web/src/generated/`、`web/e2e/`、`web/playwright.config.ts`、`.github/workflows/ci.yml` の e2e job |
 | P4 | `.github/dependabot.yml`、`.github/workflows/scheduled.yml` |
@@ -84,15 +84,19 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 
 ## P1 `chore(rust): workspace, lint, architecture test`
 
-- [ ] 待つ相手: P0、Rust の toolchain
-- [ ] 作るもの: 空の 7 crate と、ADR-0003、0005、0006 の検査一式
-- [ ] 見える結果: `cargo clippy` と `cargo deny check bans licenses sources` と `cargo test` が通る
-- [ ] 単体: アーキテクチャテストが、`cargo metadata` の依存の辺と ADR-0003 の表の一致を確かめる
-- [ ] 実物 1: `slo-kernel` の `Cargo.toml` に `slo-template` への依存を足す。アーキテクチャテストが落ちれば合格。足した行は戻す
-- [ ] 実物 2: `canary/rust/` に lint ごとの違反を 1 つずつ置く。`unwrap`、添字アクセス、`HashMap`、`f64::ln`、`Instant`。CI が、期待した lint 名がすべて報告されることを確かめる
-- [ ] 実物 3: `slo-kernel` に `serde` を足す。`cargo deny` が落ちれば合格。戻す
+- [x] 待つ相手: P0。Rust の toolchain は、`rustup` が入るまで Nix から一時的に取り出した 1.97.1 で代えた
+- [x] 作るもの: 空の 7 crate と、ADR-0003、0005、0006、0014、0015 の検査一式
+- [x] 見える結果: `cargo fmt --all --check`、`cargo clippy --all-targets --locked -- -D warnings`、`cargo test --locked`、`cargo deny check bans licenses sources`、`python3 canary/rust/check.py` が通る
+- [x] 単体: アーキテクチャテストが、workspace 内の辺、外部の crate、lint の継承、clippy の設定の場所の 4 つを確かめる
+- [x] 実物 1: `slo-kernel` の `Cargo.toml` に `slo-template` への依存を足す。アーキテクチャテストが落ちれば合格。足した行は戻す
+- [x] 実物 2: `canary/rust/` が、守らせる規則 41 件を 1 つずつ破る。lint の設定から 1 件を外すと、canary の検査が外した規則の名前を出して落ちる
+- [x] 実物 3: `slo-kernel` に `serde` を足す。`cargo deny` が落ちれば合格。戻す
+- [x] 実物 4: `slo-kernel` に一覧にない外部の crate を足す、lint の継承を消す、`clippy.toml` を置く。どれもアーキテクチャテストが落ちれば合格。戻す
+- [ ] 実物 5: GitHub の上で workflow が通り、`ci-ok` が成功する
 - [ ] 性能: 指標は CI の rust job の所要時間。GitHub Actions の表示で測る。基準は空の workflow。キャッシュなしで 5 分を超えたら失敗
-- [ ] 未確認だった点を確かめる: 日本語の識別子を持つテスト `mod` が、警告なしで通る (ADR-0009)
+- [x] 未確認だった点を確かめる: 日本語の識別子を持つテスト `mod` が、警告なしで通る (ADR-0009)
+- [ ] 未確認だった点を確かめる: 固定した Rust 1.101.0 と cargo-deny 0.22.3 で、上の検査が同じ結果になる。CI で分かる
+- [x] `ci-ok` job を作る。ほかの job がすべて成功したときだけ成功する
 
 ## P2 `chore(web): toolchain, lint, dependency rules, canary`
 
@@ -103,7 +107,7 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 - [ ] 実物 1: `web/canary/` のわざと破ったファイルに対して、CI が期待した規則名の報告を確かめる。型アサーション、`throw`、`Math.random`、`Date.now`、テストの階層と題名 5 件、依存の向き 2 件
 - [ ] 実物 2: canary のファイルを 1 つ直して違反を消す。canary の検査が「報告が足りない」で落ちれば合格。戻す
 - [ ] 性能: 指標は CI の web job の所要時間。キャッシュなしで 5 分を超えたら失敗
-- [ ] `ci-ok` job を足し、rust と web の両方の成功を条件にする。運用者が必須チェックに設定する
+- [ ] `ci-ok` の条件に web job を足す
 
 ## P3 `feat(wasm): JSON boundary end to end`
 
