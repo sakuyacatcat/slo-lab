@@ -1,6 +1,6 @@
 # ADR-0016: 検査のコマンドは Makefile に 1 か所で書き、CI は make を呼ぶ
 
-- 状態: 採用。領域 `e2e` と、検査ではない target `web-gen-write` は ADR-0019 で足した。領域 `scheduled` は ADR-0020 で足した。`make check` には入らない
+- 状態: 採用。領域 `e2e` と、検査ではない target `web-gen-write` は ADR-0019 で足した。領域 `scheduled` は ADR-0020 で足した。`make check` には入らない。領域 `issue` と、検査ではない target `issue-forms-write` は ADR-0021 で足した
 - 日付: 2026-12-26
 
 ## 背景
