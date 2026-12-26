@@ -22,7 +22,7 @@ GitHub には issue forms がある。`.github/ISSUE_TEMPLATE/` に YAML を置�
 ### 定義の表
 
 - issue の種類と項目は、`issue/kinds.json` の 1 つの表に書く。ほかの場所には書かない。
-- 種類は 6 つにする。`decision` (未決の判断)、`task` (作業)、`bug` (不具合)、`feature` (機能)、`investigation` (調査)、`check-gap` (検査の穴) である。
+- 種類は 6 つにする。`decision` (未決の判断)、`task` (計画外の作業)、`bug` (不具合)、`feature` (機能の追加)、`investigation` (調べる問い)、`check-gap` (検査の穴) である。
 - 種類を分けるのは、必須の項目が違うときだけにする。ラベルが違うだけの種類は作らない。
 - 種類は、名前、説明、題の接頭辞、ラベル、項目の並びを持つ。
 - 項目は、id、型、見出し、説明、必須かどうかを持つ。型は `textarea`、`input`、`dropdown` の 3 つである。`dropdown` は選択肢を持つ。
@@ -108,6 +108,7 @@ GitHub には issue forms がある。`.github/ISSUE_TEMPLATE/` に YAML を置�
 | `bad-id` | 種類か項目の id に、英数字、`-`、`_` 以外がある。種類の id は form のファイル名になる |
 | `duplicate-kind`、`duplicate-id` | 種類か、種類の中の項目の id が重なる |
 | `reserved-kind` | 種類の id が `config` である。`config.yml` を上書きする |
+| `short-name` | 種類の名前が 3 文字に満たない。GitHub はその form を選択肢に出さない |
 | `no-label`、`duplicate-label` | 種類にラベルがない。同じラベルが 2 回ある |
 | `unknown-type` | 型が 3 つのどれでもない |
 | `options-mismatch`、`duplicate-option` | `dropdown` に選択肢がない。ほかの型に選択肢がある。同じ選択肢が 2 回ある |
@@ -184,7 +185,7 @@ Python 3.10.22、3.11.18、3.15.2、Ruby 2.6.10 (Psych 3.1.0、libyaml 0.2.1)、
 - 文書で確認。issue forms の文書は、リポジトリにないラベルは付かないと書いている。`gh label list` には `bug` があり、残りの 5 つはなかった。5 つを `gh label create` で作った。表が名前を挙げるラベルは、6 つともリポジトリにある。
 - 文書で確認。項目の id に使える文字は、英数字、`-`、`_` である。form の中で重複できない。
 - 実行して確認。`make issue` は通り、3.1 秒かかる。canary は 3 つの版の Python で同じ結果を出す。
-- 実行して確認。canary は 44 通りの壊し方をすべて報告する。表が 16 通り、下書きが 25 通り、`create` が 3 通りである。6 件の例は、`show` の出力も、`create` が `gh` に渡す題、ラベル、本文も、保存した出力と一致する。
+- 実行して確認。canary は 45 通りの壊し方をすべて報告する。表が 17 通り、下書きが 25 通り、`create` が 3 通りである。6 件の例は、`show` の出力も、`create` が `gh` に渡す題、ラベル、本文も、保存した出力と一致する。
 - 実行して確認。生成した 6 つの form と `config.yml` を Ruby の Psych で読み戻すと、元のデータと一致した。
 - 実行して確認。YAML が特別に扱う書き方 (`yes`、`null`、`123`、`- a: b`、`# c`、引用符、改行) と、改行とみなす文字 (U+0085、U+2028、U+FEFF) を選択肢に入れた form も、読み戻すと一致した。この出力を canary が保存して比べる。
 - 実行して確認。試作では、逃がす前に U+0085 を含む文字列が、読み戻すと空白に変わった。道具から逃がす処理を外すと、canary が落ちた。
@@ -195,7 +196,10 @@ Python 3.10.22、3.11.18、3.15.2、Ruby 2.6.10 (Psych 3.1.0、libyaml 0.2.1)、
 - 実行して確認。コアに触る下書きから事前条件を消すと、`missing-required feature.pre` が出た。3 つとも消すと 3 つ出た。コアに触らない下書きは、3 つがなくても通った。
 - 実行して確認。条件つきの必須を 4 通り壊した。条件を見ない、触らなくても必須にする、表の条件の誤りを見ない、form の上で必須にする、である。どれも `make issue` が落ちた。
 - 実行して確認。この変更のプルリクエストで、CI の `issue` job が 6 秒で成功した。契約の項目を足す前の版で、canary は 36 通りと 6 件を報告した。警告は 0 件だった。`ci-ok` は 4 つの job を待って成功した。
-- 未確認。GitHub が、生成した YAML を form として受け付けるか。既定のブランチに入らないと画面に出ない。merge のあとに確かめる。
+- 実行して確認。main に入ったあと、GitHub の画面で 7 つのファイルを開いた。`bug`、`check-gap`、`decision` は form として表示され、項目の並びと必須の印が表と一致した。`config.yml` に誤りの表示はなく、白紙の issue には「Maintainers only」と出た。
+- 実行して確認。`task`、`feature`、`investigation` は、GitHub が「Name is too short (minimum is 3 characters)」と表示し、選択肢に出さなかった。名前は「作業」「機能」「調査」の 2 文字だった。YAML としては正しいので、読み戻しの確認では見つからなかった。名前を 3 文字以上に変え、`short-name` の検査を足した。main にあった表にこの検査をかけると、GitHub が弾いた 3 つをそのまま報告した。検査を外すと canary が落ちた。
+- 未確認。名前を直した 3 つの form を、GitHub が受け付けるか。直した版が main に入ったあとに確かめる。
+- 未確認。GitHub の API の `isBlankIssuesEnabled` は `true` を返す。画面は白紙の issue を「Maintainers only」としている。食い違いの理由は調べていない。
 - 未確認。画面から作った issue の本文が、道具の組み立てる本文と同じ形か。merge のあとに、画面から 1 件作って比べる。違えば、道具の組み立て方を合わせる。
 - 未確認。本物の `gh` で `create` が issue を作ること。同じ題で 2 回呼ぶと 2 回目が失敗すること。ラベルがないときに `gh` がどう失敗するか。最初の 1 件を登録するときに確かめる。
 - 未確認。`gh` を道具のあるフォルダで走らせること。canary は見ていない。
