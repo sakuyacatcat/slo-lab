@@ -1,0 +1,11 @@
+{
+  "kind": "feature",
+  "title": "form の本文の形を確かめる試し",
+  "fields": {
+    "problem": "試しの issue である。画面の form が作る本文を、道具が作る本文と比べる。",
+    "behavior": "比べたら、すぐ閉じる。",
+    "acceptance": "- 見出しの並びが一致する\n- 空の項目の書き方が一致する",
+    "core": "触らない",
+    "relates": "ADR-0021"
+  }
+}

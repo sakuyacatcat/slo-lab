@@ -176,13 +176,13 @@ def draft_errors(table, draft):
 
 
 def render(table, draft):
-    """検査を通った下書きを、題、ラベル、本文にする。本文は form が作る形に合わせる。"""
+    """検査を通った下書きを、題、ラベル、本文にする。本文は form が作るものと 1 バイトも違わない。"""
     kind = next(k for k in table["kinds"] if k["id"] == draft["kind"])
     sections = []
     for field in kind["fields"]:
         value = draft["fields"].get(field["id"], "").strip() or "_No response_"
         sections.append(f"### {field['label']}\n\n{value}")
-    return kind["title_prefix"] + draft["title"].strip(), kind["labels"], "\n\n".join(sections) + "\n"
+    return kind["title_prefix"] + draft["title"].strip(), kind["labels"], "\n\n".join(sections)
 
 
 def main(argv):
@@ -213,7 +213,7 @@ def main(argv):
         return 1
     title, labels, body = render(table, draft)
     if argv[1] == "show":
-        print(f"題: {title}\nラベル: {', '.join(labels)}\n\n{body}", end="")
+        print(f"題: {title}\nラベル: {', '.join(labels)}\n\n{body}")
         return 0
 
     # gh は、いる場所からリポジトリを決める。

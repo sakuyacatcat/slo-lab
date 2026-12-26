@@ -143,7 +143,7 @@ def sent(calls):
     for args, body in calls:
         if args[:2] == ["issue", "create"]:
             labels = [value for flag, value in zip(args, args[1:]) if flag == "--label"]
-            text += f"題: {args[args.index('--title') + 1]}\nラベル: {', '.join(labels)}\n\n{body}"
+            text += f"題: {args[args.index('--title') + 1]}\nラベル: {', '.join(labels)}\n\n{body}\n"
     return text
 
 
@@ -191,6 +191,11 @@ def main():
         # 接頭辞のない同じ題の issue があっても、別の issue として作る。
         code, _, calls = run("create", draft, open_titles=[json.loads(draft)["title"]])
         problems += difference(f"create {name}", (code, sent(calls)), stored)
+
+    # form-body.md は、GitHub の画面の form が form-body.json と同じ値から作った本文である。
+    _, _, calls = run("create", (HERE / "form-body.json").read_text())
+    if [body for args, body in calls if args[:2] == ["issue", "create"]] != [(HERE / "form-body.md").read_text()]:
+        problems.append("create が gh に渡す本文が、画面の form が作った form-body.md と違う")
 
     awkward = changed(TABLE, lambda t: t["kinds"][0]["fields"][4].update(description="".join(AWKWARD), options=AWKWARD))
     problems += difference("forms 扱いにくい文字", (0, generated(awkward)["decision.yml"]), HERE / "awkward.yml")
