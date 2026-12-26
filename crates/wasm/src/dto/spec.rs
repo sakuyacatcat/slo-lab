@@ -1,0 +1,133 @@
+//! field の名前は、誤りの場所が使う名前と同じにする。変えると、画面が場所から項目を引けない。
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+pub struct Spec {
+    pub stage: Stage,
+    pub workload: Workload,
+    pub slos: Vec<Slo>,
+    pub faults: FaultBounds,
+    pub scenarios: Vec<Scenario>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+pub struct Stage {
+    pub delivery: Delivery,
+    pub pool: Pool,
+    pub store: Store,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+pub struct Delivery {
+    pub max_attempts: u32,
+    pub redelivery: Redelivery,
+    pub ack: AckOrder,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Redelivery {
+    ClientRetry { timeout: f64 },
+    Visibility { timeout: f64 },
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum AckOrder {
+    AfterEffect { effect_at: f64 },
+    BeforeEffect,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+pub struct Pool {
+    pub replicas: u32,
+    pub concurrency: u32,
+    pub service: ServiceTime,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ServiceTime {
+    Exponential { mean: f64 },
+    Fixed { time: f64 },
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+pub struct Store {
+    pub nodes: StoreNodes,
+    pub idempotent_effect: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum StoreNodes {
+    Single,
+    Standby {
+        replication: Replication,
+        failover: f64,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Replication {
+    Sync,
+    Async { lag: f64 },
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Workload {
+    Open { normal: f64, peak: f64 },
+    Backlog { items: u32, start: f64 },
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Slo {
+    Availability { objective: f64, window: f64 },
+    Latency { threshold: f64, objective: f64 },
+    Completion { deadline: f64 },
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+pub struct FaultBounds {
+    pub processor_crashes: u32,
+    pub store_failures: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+pub struct Scenario {
+    pub load: Load,
+    pub faults: Vec<TimedFault>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum Load {
+    Normal,
+    Peak,
+    Backlog,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+pub struct TimedFault {
+    pub fault: Fault,
+    pub at: FaultTime,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum Fault {
+    ProcessorCrash,
+    StoreFailure,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum FaultTime {
+    At { time: f64 },
+    Sweep { points: u32 },
+}

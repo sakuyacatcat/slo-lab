@@ -1,0 +1,49 @@
+use serde::Serialize;
+use ts_rs::TS;
+
+use super::{Fault, Spec};
+
+/// `web/src/domain/result.ts` の `Result` と同じ形。
+#[derive(Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SpecResponse {
+    Ok { value: Spec },
+    Err { error: ParseError },
+}
+
+#[derive(Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ParseError {
+    InvalidJson,
+    WrongShape,
+    Invalid { errors: Vec<SpecError> },
+}
+
+#[derive(Serialize, TS)]
+pub struct SpecError {
+    /// 項目の場所。`scenarios[2].faults[0].at` の形をしている。
+    pub path: String,
+    pub violation: Violation,
+}
+
+#[derive(Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Violation {
+    OutOfRange { expected: ValueType },
+    Zero,
+    PeakBelowNormal,
+    WorkloadMismatch,
+    FaultsExceedBounds { fault: Fault },
+    NoScenario,
+}
+
+/// 値を断った型。
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ValueType {
+    Seconds,
+    Rate,
+    Ratio,
+    Count,
+    Attempts,
+}

@@ -46,39 +46,47 @@ mod workspace_edges {
         name: &'static str,
         internal: &'static [&'static str],
         external: &'static [&'static str],
+        external_in_tests: &'static [&'static str],
     }
 
     /// ADR-0003 の表。crate と、依存してよい workspace 内の crate と外部の crate。
+    /// 最後の列は、`dev-dependencies` にだけ書いてよい外部の crate (ADR-0023)。
     const ALLOWED: &[Row] = &[
         Row {
             name: "slo-model",
             internal: &[],
             external: &[],
+            external_in_tests: &["proptest"],
         },
         Row {
             name: "slo-template",
             internal: &["slo-model"],
             external: &[],
+            external_in_tests: &["proptest"],
         },
         Row {
             name: "slo-kernel",
             internal: &["slo-model"],
             external: &[],
+            external_in_tests: &[],
         },
         Row {
             name: "slo-check",
             internal: &["slo-model", "slo-kernel"],
             external: &[],
+            external_in_tests: &[],
         },
         Row {
             name: "slo-sim",
             internal: &["slo-model", "slo-kernel"],
             external: &["libm"],
+            external_in_tests: &[],
         },
         Row {
             name: "slo-assess",
             internal: &["slo-model", "slo-check", "slo-sim"],
             external: &[],
+            external_in_tests: &[],
         },
         Row {
             name: "slo-wasm",
@@ -91,19 +99,21 @@ mod workspace_edges {
                 "slo-assess",
             ],
             external: &["serde", "serde_json", "wasm-bindgen", "ts-rs"],
+            external_in_tests: &["proptest"],
         },
         Row {
             name: "slo-canary",
             internal: &[],
             external: &[],
+            external_in_tests: &[],
         },
     ];
 
-    fn allowed_edges(column: fn(&Row) -> &'static [&'static str]) -> Edges {
+    fn allowed_edges(columns: fn(&Row) -> Vec<&'static str>) -> Edges {
         ALLOWED
             .iter()
             .map(|row| {
-                let deps = column(row).iter().map(ToString::to_string).collect();
+                let deps = columns(row).iter().map(ToString::to_string).collect();
                 (row.name.to_owned(), deps)
             })
             .collect()
@@ -126,6 +136,10 @@ mod workspace_edges {
 
     fn is_internal(dependency: &Value) -> bool {
         dependency.get("path").is_some()
+    }
+
+    fn is_dev(dependency: &Value) -> bool {
+        dependency.get("kind").and_then(Value::as_str) == Some("dev")
     }
 
     /// `left` にあって `right` にない crate と辺。
@@ -151,21 +165,34 @@ mod workspace_edges {
         #[test]
         fn デシジョンテーブル_全crateの組_なら_表にない組に辺がない() {
             let actual = workspace_edges(is_internal);
-            let unexpected = only_in(&actual, &allowed_edges(|row| row.internal));
+            let unexpected = only_in(&actual, &allowed_edges(|row| row.internal.to_vec()));
             assert!(unexpected.is_empty(), "表にない: {unexpected:?}");
         }
     }
 
     mod 外部の_crate_への依存は_adr_0003_の表にあるものだけである {
-        use super::{allowed_edges, is_internal, only_in, workspace_edges};
+        use super::{allowed_edges, is_dev, is_internal, only_in, workspace_edges};
 
         #[test]
         fn デシジョンテーブル_全crateと外部のcrateの組_なら_表にない組に辺がない() {
-            let actual = workspace_edges(|dependency| !is_internal(dependency));
-            let unexpected = only_in(&actual, &allowed_edges(|row| row.external));
+            let actual =
+                workspace_edges(|dependency| !is_internal(dependency) && !is_dev(dependency));
+            let unexpected = only_in(&actual, &allowed_edges(|row| row.external.to_vec()));
             assert!(
                 unexpected.is_empty(),
                 "表にない外部の crate: {unexpected:?}"
+            );
+        }
+
+        #[test]
+        fn デシジョンテーブル_全crateとテスト用の外部のcrateの組_なら_表にない組に辺がない() {
+            let actual =
+                workspace_edges(|dependency| !is_internal(dependency) && is_dev(dependency));
+            let allowed = allowed_edges(|row| [row.external, row.external_in_tests].concat());
+            let unexpected = only_in(&actual, &allowed);
+            assert!(
+                unexpected.is_empty(),
+                "表にないテスト用の外部の crate: {unexpected:?}"
             );
         }
     }
@@ -242,6 +269,81 @@ mod clippy_configs {
                 stray.is_empty(),
                 "root の clippy.toml を隠す設定: {stray:?}"
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod wide_integers {
+    use std::fs;
+    use std::path::Path;
+
+    const WIDE: [&str; 6] = ["u64", "i64", "u128", "i128", "usize", "isize"];
+
+    /// 32 ビットより広い整数の名前がある行。`NonZeroUsize` のように、名前の一部でも数える。
+    fn wide_integers(source: &str) -> Vec<&str> {
+        source
+            .lines()
+            .filter(|line| {
+                let line = line.to_lowercase();
+                WIDE.iter().any(|wide| line.contains(wide))
+            })
+            .map(str::trim)
+            .collect()
+    }
+
+    fn sources(dir: &Path) -> Vec<(String, String)> {
+        fs::read_dir(dir)
+            .expect("source directory is readable")
+            .map(|entry| entry.expect("source is readable").path())
+            .flat_map(|path| {
+                if path.is_dir() {
+                    sources(&path)
+                } else {
+                    let source = fs::read_to_string(&path).expect("source is readable");
+                    vec![(path.display().to_string(), source)]
+                }
+            })
+            .collect()
+    }
+
+    /// `ts-rs` は `usize` を `number` と書くので、生成した型を見ても分からない (ADR-0022)。
+    mod 境界の型を置く_crate_に_32_ビットより広い整数がない {
+        use std::path::Path;
+
+        use super::{sources, wide_integers};
+
+        #[test]
+        fn デシジョンテーブル_整数の型_なら_32_ビットより広い型の行だけを返す() {
+            for (line, wide) in [
+                ("pub count: u32,", false),
+                ("pub count: i32,", false),
+                ("pub count: u64,", true),
+                ("pub count: i64,", true),
+                ("pub count: u128,", true),
+                ("pub count: i128,", true),
+                ("pub count: usize,", true),
+                ("pub count: isize,", true),
+                ("pub count: Option<NonZeroUsize>,", true),
+                (r#"#[ts(type = "number")] pub count: u64,"#, true),
+            ] {
+                assert_eq!(!wide_integers(line).is_empty(), wide, "{line}");
+            }
+        }
+
+        #[test]
+        fn 同値分割_slo_wasm_の全ソース_なら_1行もない() {
+            let sources = sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
+            assert!(!sources.is_empty(), "src is empty");
+            let found: Vec<_> = sources
+                .iter()
+                .flat_map(|(path, source)| {
+                    wide_integers(source)
+                        .into_iter()
+                        .map(move |line| format!("{path}: {line}"))
+                })
+                .collect();
+            assert!(found.is_empty(), "境界の整数は u32 までにする: {found:#?}");
         }
     }
 }

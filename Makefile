@@ -1,11 +1,11 @@
 .DEFAULT_GOAL := help
 .NOTPARALLEL:
 .PHONY: help check \
-	rust rust-fmt rust-lint rust-test rust-deny rust-canary \
+	rust rust-fmt rust-lint rust-test rust-deny rust-canary fixtures-write \
 	web web-gen web-gen-write web-fmt web-lint web-typecheck web-arch web-test web-canary \
 	e2e e2e-test \
 	issue issue-forms issue-forms-write issue-canary \
-	scheduled scheduled-pbt scheduled-rust-mutants scheduled-rust-advisories scheduled-web-audit
+	scheduled scheduled-pbt scheduled-rust-pbt scheduled-rust-mutants scheduled-rust-advisories scheduled-web-audit
 
 export WASM_PACK_CACHE ?= $(CURDIR)/.wasm-pack-cache
 export PLAYWRIGHT_BROWSERS_PATH ?= $(CURDIR)/.playwright-browsers
@@ -27,6 +27,9 @@ rust-lint: ## clippy をかける。警告も失敗にする
 
 rust-test: ## テストを走らせる
 	cargo test --locked
+
+fixtures-write: ## fixtures/spec の既定の構成を、テンプレートから書き直す。検査ではない
+	WRITE_FIXTURES=1 cargo test --locked --package slo-wasm --test parse_spec -- テンプレートの既定の構成
 
 rust-deny: ## 依存の版の重複、ライセンス、取得元を確かめる
 	cargo deny check bans licenses sources
@@ -97,12 +100,17 @@ issue-canary: ## わざと壊した表と下書きの誤りが、すべて報告
 
 # 時刻、乱数、外部のデータベースで結果が変わる検査と、時間のかかる検査。check には入れない (ADR-0005)。
 
-scheduled: scheduled-pbt scheduled-rust-mutants scheduled-rust-advisories scheduled-web-audit ## 定期実行の検査をすべて走らせる。scheduled の workflow はこれを呼ぶ
+scheduled: scheduled-pbt scheduled-rust-pbt scheduled-rust-mutants scheduled-rust-advisories scheduled-web-audit ## 定期実行の検査をすべて走らせる。scheduled の workflow はこれを呼ぶ
 
 # 落ちた seed は VITE_FC_SEED で渡すと再現できる。
 scheduled-pbt: ## web の性質テストを、実行ごとに変わる seed で、回数を増やして走らせる
 	cd web && VITE_FC_SEED=$${VITE_FC_SEED:-$$(date +%s)} VITE_FC_NUM_RUNS=10000 \
 		node_modules/.bin/vitest run --config vitest.config.ts $$(grep -rl '@fast-check/vitest' src)
+
+# 落ちた seed は PROPTEST_RNG_SEED で渡すと再現できる。
+scheduled-rust-pbt: ## Rust の性質テストを、実行ごとに変わる seed で、回数を増やして走らせる
+	@seed=$${PROPTEST_RNG_SEED:-$$(date +%s)}; echo "PROPTEST_RNG_SEED=$$seed"; \
+		PROPTEST_RNG_SEED=$$seed PROPTEST_CASES=10000 cargo test --locked --tests
 
 scheduled-rust-mutants: ## Rust のコードを 1 か所ずつ壊し、どれもテストが落ちることを確かめる
 	cargo mutants

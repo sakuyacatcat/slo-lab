@@ -16,7 +16,7 @@ SLO を起点に、システムの構成を設計して検証する道具であ�
 2026-12-26 時点である。
 
 - 入っているのは土台である。検査、CI、依存の更新、issue の登録の仕組みがそろった。計画の P0 から P4 と H1 にあたる。H1 は、merge のあとの確認が残っている。
-- エンジンの中身はまだない。Rust から Wasm、Worker、画面までを 1 本通す `echo` だけが動く。モデルの型は計画の P5 から入る。
+- エンジンは、構成の仕様 `Spec` の型と検証まで入った。JSON の `Spec` を渡すと、誤りを場所つきで全部返す。URL の `#spec=` の後ろに JSON を置くと、画面がその応答を表示する。計算の中身 (検査とシミュレーション) は、計画の P6 から入る。
 - **GitHub Pages には、まだ配信していない。** Pages は有効にしておらず、配信する workflow もない。計画の P13 で入れる。下の「動かす仕組み」は、手元と CI で動いている形と、Pages に載せたときの形を分けて書く。
 
 ## 開発の仕組み
@@ -56,11 +56,11 @@ make check
 
 | 領域 | 確かめること | 道具 |
 | --- | --- | --- |
-| `rust` | 整形、lint、テスト、依存の版とライセンスと取得元、canary | rustfmt、clippy、cargo-deny、アーキテクチャテスト |
+| `rust` | 整形、lint、テスト、依存の版とライセンスと取得元、canary | rustfmt、clippy、proptest、cargo-deny、アーキテクチャテスト |
 | `web` | 生成した型のずれ、整形、lint、型、依存の向き、テスト、canary | Prettier、ESLint、TypeScript、dependency-cruiser、Vitest、fast-check |
 | `e2e` | ビルドした画面をブラウザで開いたときの表示 | Vite、Playwright |
 | `issue` | issue forms のずれ、下書きの検査の canary | Python の標準ライブラリ |
-| `scheduled` | 実行ごとに seed が変わる性質テスト、変異テスト、公表された脆弱性 | fast-check、cargo-mutants、cargo-deny、npm audit |
+| `scheduled` | 実行ごとに seed が変わる性質テスト、変異テスト、公表された脆弱性 | fast-check、proptest、cargo-mutants、cargo-deny、npm audit |
 
 `scheduled` は `make check` に入らない。時刻や外部のデータベースで結果が変わるからである ([ADR-0020](docs/adr/0020-scheduled-checks-and-dependabot.md))。
 
@@ -71,7 +71,7 @@ lint や検査の規則は、設定を書いただけでは効いているか分
 | 場所 | 中身 |
 | --- | --- |
 | `canary/rust/` | Rust の lint を破るコード。41 件 |
-| `web/canary/` | TypeScript の lint、型、依存の向きを破るコード。67 件 |
+| `web/canary/` | TypeScript の lint、型、依存の向きを破るコード。68 件 |
 | `issue/canary/` | 壊した定義の表と下書き。45 通り |
 
 ### コアとシェルを分け、依存の向きを固定する
@@ -150,7 +150,7 @@ flowchart LR
 - 画面のスレッドは計算をしない。要求を JSON の文字列にして Worker に送る。
 - Worker は Wasm を 1 回だけ初期化し、要求を Wasm に渡して、応答の文字列を返す。
 - Wasm の境界を通るのは文字列だけである。型は Rust から生成するので、両側で同じ形になる。
-- いまコアは空である。`slo-wasm` の `echo` が、要求を検証して返すだけである。
+- いまコアにあるのは、`Spec` の型と検証 (`slo-model`) と、テンプレート (`slo-template`) である。`slo-wasm` の `parse_spec` が、JSON を検証前の形に写して検証に渡す。
 
 ビルドは 2 段である。`wasm-pack` が `crates/wasm` を `web/wasm/` に出し、Vite が `web/dist/` にまとめる。成果物は 4 つのファイルである。
 

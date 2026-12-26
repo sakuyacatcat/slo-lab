@@ -1,0 +1,433 @@
+//! コアの型との変換。項目を写すだけにする。
+
+use slo_model as model;
+use slo_model::unvalidated as raw;
+
+use super::{
+    AckOrder, Delivery, Fault, FaultBounds, FaultTime, Load, Pool, Redelivery, Replication,
+    Scenario, ServiceTime, Slo, Spec, SpecError, Stage, Store, StoreNodes, TimedFault, ValueType,
+    Violation, Workload,
+};
+
+impl From<Spec> for raw::Spec {
+    fn from(spec: Spec) -> raw::Spec {
+        raw::Spec {
+            stage: spec.stage.into(),
+            workload: spec.workload.into(),
+            slos: spec.slos.into_iter().map(Into::into).collect(),
+            faults: spec.faults.into(),
+            scenarios: spec.scenarios.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<Stage> for raw::Stage {
+    fn from(stage: Stage) -> raw::Stage {
+        raw::Stage {
+            delivery: stage.delivery.into(),
+            pool: stage.pool.into(),
+            store: stage.store.into(),
+        }
+    }
+}
+
+impl From<Delivery> for raw::Delivery {
+    fn from(delivery: Delivery) -> raw::Delivery {
+        raw::Delivery {
+            max_attempts: delivery.max_attempts,
+            redelivery: delivery.redelivery.into(),
+            ack: delivery.ack.into(),
+        }
+    }
+}
+
+impl From<Redelivery> for raw::Redelivery {
+    fn from(redelivery: Redelivery) -> raw::Redelivery {
+        match redelivery {
+            Redelivery::ClientRetry { timeout } => raw::Redelivery::ClientRetry { timeout },
+            Redelivery::Visibility { timeout } => raw::Redelivery::Visibility { timeout },
+        }
+    }
+}
+
+impl From<AckOrder> for raw::AckOrder {
+    fn from(ack: AckOrder) -> raw::AckOrder {
+        match ack {
+            AckOrder::AfterEffect { effect_at } => raw::AckOrder::AfterEffect { effect_at },
+            AckOrder::BeforeEffect => raw::AckOrder::BeforeEffect,
+        }
+    }
+}
+
+impl From<Pool> for raw::Pool {
+    fn from(pool: Pool) -> raw::Pool {
+        raw::Pool {
+            replicas: pool.replicas,
+            concurrency: pool.concurrency,
+            service: pool.service.into(),
+        }
+    }
+}
+
+impl From<ServiceTime> for raw::ServiceTime {
+    fn from(service: ServiceTime) -> raw::ServiceTime {
+        match service {
+            ServiceTime::Exponential { mean } => raw::ServiceTime::Exponential { mean },
+            ServiceTime::Fixed { time } => raw::ServiceTime::Fixed(time),
+        }
+    }
+}
+
+impl From<Store> for raw::Store {
+    fn from(store: Store) -> raw::Store {
+        raw::Store {
+            nodes: store.nodes.into(),
+            idempotent_effect: store.idempotent_effect,
+        }
+    }
+}
+
+impl From<StoreNodes> for raw::StoreNodes {
+    fn from(nodes: StoreNodes) -> raw::StoreNodes {
+        match nodes {
+            StoreNodes::Single => raw::StoreNodes::Single,
+            StoreNodes::Standby {
+                replication,
+                failover,
+            } => raw::StoreNodes::Standby {
+                replication: replication.into(),
+                failover,
+            },
+        }
+    }
+}
+
+impl From<Replication> for raw::Replication {
+    fn from(replication: Replication) -> raw::Replication {
+        match replication {
+            Replication::Sync => raw::Replication::Sync,
+            Replication::Async { lag } => raw::Replication::Async { lag },
+        }
+    }
+}
+
+impl From<Workload> for raw::Workload {
+    fn from(workload: Workload) -> raw::Workload {
+        match workload {
+            Workload::Open { normal, peak } => raw::Workload::Open { normal, peak },
+            Workload::Backlog { items, start } => raw::Workload::Backlog { items, start },
+        }
+    }
+}
+
+impl From<Slo> for raw::Slo {
+    fn from(slo: Slo) -> raw::Slo {
+        match slo {
+            Slo::Availability { objective, window } => raw::Slo::Availability { objective, window },
+            Slo::Latency {
+                threshold,
+                objective,
+            } => raw::Slo::Latency {
+                threshold,
+                objective,
+            },
+            Slo::Completion { deadline } => raw::Slo::Completion { deadline },
+        }
+    }
+}
+
+impl From<FaultBounds> for raw::FaultBounds {
+    fn from(bounds: FaultBounds) -> raw::FaultBounds {
+        raw::FaultBounds {
+            processor_crashes: bounds.processor_crashes,
+            store_failures: bounds.store_failures,
+        }
+    }
+}
+
+impl From<Scenario> for raw::Scenario {
+    fn from(scenario: Scenario) -> raw::Scenario {
+        raw::Scenario {
+            load: scenario.load.into(),
+            faults: scenario.faults.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<Load> for model::Load {
+    fn from(load: Load) -> model::Load {
+        match load {
+            Load::Normal => model::Load::Normal,
+            Load::Peak => model::Load::Peak,
+            Load::Backlog => model::Load::Backlog,
+        }
+    }
+}
+
+impl From<TimedFault> for raw::TimedFault {
+    fn from(timed: TimedFault) -> raw::TimedFault {
+        raw::TimedFault {
+            fault: timed.fault.into(),
+            at: timed.at.into(),
+        }
+    }
+}
+
+impl From<Fault> for model::Fault {
+    fn from(fault: Fault) -> model::Fault {
+        match fault {
+            Fault::ProcessorCrash => model::Fault::ProcessorCrash,
+            Fault::StoreFailure => model::Fault::StoreFailure,
+        }
+    }
+}
+
+impl From<FaultTime> for raw::FaultTime {
+    fn from(at: FaultTime) -> raw::FaultTime {
+        match at {
+            FaultTime::At { time } => raw::FaultTime::At(time),
+            FaultTime::Sweep { points } => raw::FaultTime::Sweep { points },
+        }
+    }
+}
+
+impl From<&model::Spec> for Spec {
+    fn from(spec: &model::Spec) -> Spec {
+        Spec {
+            stage: spec.stage().into(),
+            workload: spec.workload().into(),
+            slos: spec.slos().iter().copied().map(Into::into).collect(),
+            faults: spec.faults().into(),
+            scenarios: spec.scenarios().iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<model::Stage> for Stage {
+    fn from(stage: model::Stage) -> Stage {
+        Stage {
+            delivery: stage.delivery().into(),
+            pool: stage.pool().into(),
+            store: stage.store().into(),
+        }
+    }
+}
+
+impl From<model::Delivery> for Delivery {
+    fn from(delivery: model::Delivery) -> Delivery {
+        Delivery {
+            max_attempts: delivery.max_attempts().get(),
+            redelivery: delivery.redelivery().into(),
+            ack: delivery.ack().into(),
+        }
+    }
+}
+
+impl From<model::Redelivery> for Redelivery {
+    fn from(redelivery: model::Redelivery) -> Redelivery {
+        match redelivery {
+            model::Redelivery::ClientRetry { timeout } => Redelivery::ClientRetry {
+                timeout: timeout.get(),
+            },
+            model::Redelivery::Visibility { timeout } => Redelivery::Visibility {
+                timeout: timeout.get(),
+            },
+        }
+    }
+}
+
+impl From<model::AckOrder> for AckOrder {
+    fn from(ack: model::AckOrder) -> AckOrder {
+        match ack {
+            model::AckOrder::AfterEffect { effect_at } => AckOrder::AfterEffect {
+                effect_at: effect_at.get(),
+            },
+            model::AckOrder::BeforeEffect => AckOrder::BeforeEffect,
+        }
+    }
+}
+
+impl From<model::Pool> for Pool {
+    fn from(pool: model::Pool) -> Pool {
+        Pool {
+            replicas: pool.replicas().get(),
+            concurrency: pool.concurrency().get(),
+            service: pool.service().into(),
+        }
+    }
+}
+
+impl From<model::ServiceTime> for ServiceTime {
+    fn from(service: model::ServiceTime) -> ServiceTime {
+        match service {
+            model::ServiceTime::Exponential { mean } => {
+                ServiceTime::Exponential { mean: mean.get() }
+            }
+            model::ServiceTime::Fixed(time) => ServiceTime::Fixed { time: time.get() },
+        }
+    }
+}
+
+impl From<model::Store> for Store {
+    fn from(store: model::Store) -> Store {
+        Store {
+            nodes: store.nodes().into(),
+            idempotent_effect: store.idempotent_effect(),
+        }
+    }
+}
+
+impl From<model::StoreNodes> for StoreNodes {
+    fn from(nodes: model::StoreNodes) -> StoreNodes {
+        match nodes {
+            model::StoreNodes::Single => StoreNodes::Single,
+            model::StoreNodes::Standby {
+                replication,
+                failover,
+            } => StoreNodes::Standby {
+                replication: replication.into(),
+                failover: failover.get(),
+            },
+        }
+    }
+}
+
+impl From<model::Replication> for Replication {
+    fn from(replication: model::Replication) -> Replication {
+        match replication {
+            model::Replication::Sync => Replication::Sync,
+            model::Replication::Async { lag } => Replication::Async { lag: lag.get() },
+        }
+    }
+}
+
+impl From<model::Workload> for Workload {
+    fn from(workload: model::Workload) -> Workload {
+        match workload {
+            model::Workload::Open { normal, peak } => Workload::Open {
+                normal: normal.get(),
+                peak: peak.get(),
+            },
+            model::Workload::Backlog { items, start } => Workload::Backlog {
+                items: items.get(),
+                start: start.get(),
+            },
+        }
+    }
+}
+
+impl From<model::Slo> for Slo {
+    fn from(slo: model::Slo) -> Slo {
+        match slo {
+            model::Slo::Availability { objective, window } => Slo::Availability {
+                objective: objective.get(),
+                window: window.get(),
+            },
+            model::Slo::Latency {
+                threshold,
+                objective,
+            } => Slo::Latency {
+                threshold: threshold.get(),
+                objective: objective.get(),
+            },
+            model::Slo::Completion { deadline } => Slo::Completion {
+                deadline: deadline.get(),
+            },
+        }
+    }
+}
+
+impl From<model::FaultBounds> for FaultBounds {
+    fn from(bounds: model::FaultBounds) -> FaultBounds {
+        FaultBounds {
+            processor_crashes: bounds.processor_crashes().get(),
+            store_failures: bounds.store_failures().get(),
+        }
+    }
+}
+
+impl From<&model::Scenario> for Scenario {
+    fn from(scenario: &model::Scenario) -> Scenario {
+        Scenario {
+            load: scenario.load().into(),
+            faults: scenario.faults().iter().copied().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<model::Load> for Load {
+    fn from(load: model::Load) -> Load {
+        match load {
+            model::Load::Normal => Load::Normal,
+            model::Load::Peak => Load::Peak,
+            model::Load::Backlog => Load::Backlog,
+        }
+    }
+}
+
+impl From<model::TimedFault> for TimedFault {
+    fn from(timed: model::TimedFault) -> TimedFault {
+        TimedFault {
+            fault: timed.fault().into(),
+            at: timed.at().into(),
+        }
+    }
+}
+
+impl From<model::Fault> for Fault {
+    fn from(fault: model::Fault) -> Fault {
+        match fault {
+            model::Fault::ProcessorCrash => Fault::ProcessorCrash,
+            model::Fault::StoreFailure => Fault::StoreFailure,
+        }
+    }
+}
+
+impl From<model::FaultTime> for FaultTime {
+    fn from(at: model::FaultTime) -> FaultTime {
+        match at {
+            model::FaultTime::At(time) => FaultTime::At { time: time.get() },
+            model::FaultTime::Sweep { points } => FaultTime::Sweep {
+                points: points.get(),
+            },
+        }
+    }
+}
+
+impl From<model::SpecError> for SpecError {
+    fn from(error: model::SpecError) -> SpecError {
+        SpecError {
+            path: error.path.to_string(),
+            violation: error.violation.into(),
+        }
+    }
+}
+
+impl From<model::Violation> for Violation {
+    fn from(violation: model::Violation) -> Violation {
+        match violation {
+            model::Violation::Value(expected) => Violation::OutOfRange {
+                expected: expected.into(),
+            },
+            model::Violation::Zero => Violation::Zero,
+            model::Violation::PeakBelowNormal => Violation::PeakBelowNormal,
+            model::Violation::WorkloadMismatch => Violation::WorkloadMismatch,
+            model::Violation::FaultsExceedBounds(fault) => Violation::FaultsExceedBounds {
+                fault: fault.into(),
+            },
+            model::Violation::NoScenario => Violation::NoScenario,
+        }
+    }
+}
+
+impl From<model::OutOfRange> for ValueType {
+    fn from(out_of_range: model::OutOfRange) -> ValueType {
+        match out_of_range {
+            model::OutOfRange::Seconds => ValueType::Seconds,
+            model::OutOfRange::Rate => ValueType::Rate,
+            model::OutOfRange::Ratio => ValueType::Ratio,
+            model::OutOfRange::Count => ValueType::Count,
+            model::OutOfRange::Attempts => ValueType::Attempts,
+        }
+    }
+}
