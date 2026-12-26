@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 .NOTPARALLEL:
 .PHONY: help check \
-	rust rust-fmt rust-lint rust-test rust-deny rust-canary \
+	rust rust-fmt rust-lint rust-test rust-deny rust-canary fixtures-write \
 	web web-gen web-gen-write web-fmt web-lint web-typecheck web-arch web-test web-canary \
 	e2e e2e-test \
 	issue issue-forms issue-forms-write issue-canary \
@@ -27,6 +27,9 @@ rust-lint: ## clippy をかける。警告も失敗にする
 
 rust-test: ## テストを走らせる
 	cargo test --locked
+
+fixtures-write: ## fixtures/spec の既定の構成を、テンプレートから書き直す。検査ではない
+	WRITE_FIXTURES=1 cargo test --locked --package slo-wasm --test parse_spec -- テンプレートの既定の構成
 
 rust-deny: ## 依存の版の重複、ライセンス、取得元を確かめる
 	cargo deny check bans licenses sources

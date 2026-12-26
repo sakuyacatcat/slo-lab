@@ -99,7 +99,7 @@ mod workspace_edges {
                 "slo-assess",
             ],
             external: &["serde", "serde_json", "wasm-bindgen", "ts-rs"],
-            external_in_tests: &[],
+            external_in_tests: &["proptest"],
         },
         Row {
             name: "slo-canary",
@@ -269,6 +269,81 @@ mod clippy_configs {
                 stray.is_empty(),
                 "root の clippy.toml を隠す設定: {stray:?}"
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod wide_integers {
+    use std::fs;
+    use std::path::Path;
+
+    const WIDE: [&str; 6] = ["u64", "i64", "u128", "i128", "usize", "isize"];
+
+    /// 32 ビットより広い整数の名前がある行。`NonZeroUsize` のように、名前の一部でも数える。
+    fn wide_integers(source: &str) -> Vec<&str> {
+        source
+            .lines()
+            .filter(|line| {
+                let line = line.to_lowercase();
+                WIDE.iter().any(|wide| line.contains(wide))
+            })
+            .map(str::trim)
+            .collect()
+    }
+
+    fn sources(dir: &Path) -> Vec<(String, String)> {
+        fs::read_dir(dir)
+            .expect("source directory is readable")
+            .map(|entry| entry.expect("source is readable").path())
+            .flat_map(|path| {
+                if path.is_dir() {
+                    sources(&path)
+                } else {
+                    let source = fs::read_to_string(&path).expect("source is readable");
+                    vec![(path.display().to_string(), source)]
+                }
+            })
+            .collect()
+    }
+
+    /// `ts-rs` は `usize` を `number` と書くので、生成した型を見ても分からない (ADR-0022)。
+    mod 境界の型を置く_crate_に_32_ビットより広い整数がない {
+        use std::path::Path;
+
+        use super::{sources, wide_integers};
+
+        #[test]
+        fn デシジョンテーブル_整数の型_なら_32_ビットより広い型の行だけを返す() {
+            for (line, wide) in [
+                ("pub count: u32,", false),
+                ("pub count: i32,", false),
+                ("pub count: u64,", true),
+                ("pub count: i64,", true),
+                ("pub count: u128,", true),
+                ("pub count: i128,", true),
+                ("pub count: usize,", true),
+                ("pub count: isize,", true),
+                ("pub count: Option<NonZeroUsize>,", true),
+                (r#"#[ts(type = "number")] pub count: u64,"#, true),
+            ] {
+                assert_eq!(!wide_integers(line).is_empty(), wide, "{line}");
+            }
+        }
+
+        #[test]
+        fn 同値分割_slo_wasm_の全ソース_なら_1行もない() {
+            let sources = sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
+            assert!(!sources.is_empty(), "src is empty");
+            let found: Vec<_> = sources
+                .iter()
+                .flat_map(|(path, source)| {
+                    wide_integers(source)
+                        .into_iter()
+                        .map(move |line| format!("{path}: {line}"))
+                })
+                .collect();
+            assert!(found.is_empty(), "境界の整数は u32 までにする: {found:#?}");
         }
     }
 }
