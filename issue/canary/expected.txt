@@ -1,0 +1,44 @@
+create gh issue list が失敗する: gh issue list
+create gh issue list が失敗する: gh-failed issue list
+create 同じ題の issue がある: gh issue list
+create 同じ題の issue がある: same-title https://example.invalid/issues/2
+create 必須の項目がない: missing-required decision.blocks
+下書き 1 行の項目に改行: multiline-input task.waits_for
+下書き 81 文字の題: long-title title
+下書き JSON でない: not-json draft 1:10
+下書き fields が配列: not-an-object fields
+下書き 任意の項目が埋め草: placeholder decision.known
+下書き 値が配列: not-text decision.question
+下書き 埋め草の題: placeholder title
+下書き 必須の項目がない: missing-required decision.blocks
+下書き 必須の項目が埋め草: placeholder decision.done
+下書き 必須の項目が空白だけ: missing-required decision.done
+下書き 接頭辞つきの題: prefixed-title title
+下書き 知らない種類: unknown-kind idea
+下書き 知らない鍵: unknown-key assignee
+下書き 知らない項目: unknown-field decision.priority
+下書き 種類と題と fields: missing-title title
+下書き 種類と題と fields: not-an-object fields
+下書き 種類と題と fields: unknown-kind idea
+下書き 空の題: missing-title title
+下書き 複数行の題: multiline-title title
+下書き 選択肢が 1 つ: too-few-items decision.options
+下書き 選択肢にない値: not-an-option decision.settled_by
+下書き 配列: not-an-object draft
+下書き 題と項目の 4 か所: long-title title
+下書き 題と項目の 4 か所: missing-required decision.blocks
+下書き 題と項目の 4 か所: placeholder decision.done
+下書き 題と項目の 4 か所: prefixed-title title
+表 2 か所: no-label task
+表 2 か所: unknown-type decision.question
+表 config という種類: reserved-kind config
+表 id に空白: bad-id decision.q uestion
+表 id の重複: duplicate-id decision.blocks
+表 ラベルのない種類: no-label task
+表 ラベルの重複: duplicate-label task
+表 知らない型: unknown-type decision.question
+表 種類の id に斜線: bad-id a/b
+表 種類の重複: duplicate-kind task
+表 選択肢のある textarea: options-mismatch decision.question
+表 選択肢のない dropdown: options-mismatch decision.settled_by
+表 選択肢の重複: duplicate-option decision.settled_by

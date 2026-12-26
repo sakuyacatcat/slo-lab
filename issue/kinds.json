@@ -1,0 +1,300 @@
+{
+  "kinds": [
+    {
+      "id": "decision",
+      "name": "未決の判断",
+      "description": "決めないと先に進めないことを 1 件書く。決まったら ADR にする。",
+      "title_prefix": "決める: ",
+      "labels": [
+        "decision"
+      ],
+      "fields": [
+        {
+          "id": "question",
+          "type": "textarea",
+          "label": "何を決めるか",
+          "description": "答えが 1 つに決まる問いの形で書く。",
+          "required": true
+        },
+        {
+          "id": "blocks",
+          "type": "textarea",
+          "label": "決めないと何が止まるか",
+          "description": "待っている計画の段階、PR、作業を名前で書く。",
+          "required": true
+        },
+        {
+          "id": "options",
+          "type": "textarea",
+          "label": "選択肢",
+          "description": "1 行に 1 つ、「- 」で始めて 2 つ以上書く。それぞれの得失を添える。",
+          "required": true,
+          "min_items": 2
+        },
+        {
+          "id": "known",
+          "type": "textarea",
+          "label": "分かっていること",
+          "description": "事実ごとに「実行して確認」「文書で確認」「未確認」のどれかを付ける。",
+          "required": false
+        },
+        {
+          "id": "settled_by",
+          "type": "dropdown",
+          "label": "何で決まるか",
+          "description": "走らせれば決まるなら試作で決める。好みや製品の判断は運用者が決める。",
+          "options": [
+            "試作で決まる",
+            "運用者が決める"
+          ],
+          "required": true
+        },
+        {
+          "id": "done",
+          "type": "textarea",
+          "label": "決まったと言える条件",
+          "description": "どの文書に何が書かれたら閉じるかを書く。",
+          "required": true
+        }
+      ]
+    },
+    {
+      "id": "task",
+      "name": "作業",
+      "description": "計画の段階に入っていない作業を 1 件書く。",
+      "title_prefix": "作業: ",
+      "labels": [
+        "task"
+      ],
+      "fields": [
+        {
+          "id": "goal",
+          "type": "textarea",
+          "label": "何のためか",
+          "description": "この作業で誰の何が良くなるかを書く。",
+          "required": true
+        },
+        {
+          "id": "result",
+          "type": "textarea",
+          "label": "見える結果",
+          "description": "終わったときに、誰が何を見て分かるかを書く。",
+          "required": true
+        },
+        {
+          "id": "check",
+          "type": "textarea",
+          "label": "どう確かめるか",
+          "description": "走らせるコマンドか、見る画面と、合格の条件を書く。",
+          "required": true
+        },
+        {
+          "id": "scope",
+          "type": "textarea",
+          "label": "触る場所",
+          "description": "ファイルかディレクトリを書く。",
+          "required": false
+        },
+        {
+          "id": "not_doing",
+          "type": "textarea",
+          "label": "やらないこと",
+          "description": "隣にあるが、この issue には入れない作業を書く。",
+          "required": false
+        },
+        {
+          "id": "waits_for",
+          "type": "input",
+          "label": "待つ相手",
+          "description": "先に終わっている必要がある issue、PR、計画の段階を書く。",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "bug",
+      "name": "不具合",
+      "description": "期待と違う動きを 1 件書く。",
+      "title_prefix": "不具合: ",
+      "labels": [
+        "bug"
+      ],
+      "fields": [
+        {
+          "id": "observed",
+          "type": "textarea",
+          "label": "起きたこと",
+          "description": "実際の出力やエラーの文面をそのまま貼る。",
+          "required": true
+        },
+        {
+          "id": "expected",
+          "type": "textarea",
+          "label": "期待したこと",
+          "description": "どうなるはずだったかと、その根拠 (ADR、設計、計画) を書く。",
+          "required": true
+        },
+        {
+          "id": "repro",
+          "type": "textarea",
+          "label": "再現の手順",
+          "description": "ほかの人がそのまま打てるコマンドを順に書く。",
+          "required": true
+        },
+        {
+          "id": "where",
+          "type": "input",
+          "label": "どの版で起きたか",
+          "description": "commit の番号と、手元か CI かを書く。",
+          "required": true
+        },
+        {
+          "id": "cause",
+          "type": "textarea",
+          "label": "原因の見立て",
+          "description": "「実行して確認」「推定」「見当」のどれかを付ける。",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "feature",
+      "name": "機能",
+      "description": "計画の段階に入っていない、道具の動きの追加や変更を 1 件書く。",
+      "title_prefix": "機能: ",
+      "labels": [
+        "feature"
+      ],
+      "fields": [
+        {
+          "id": "problem",
+          "type": "textarea",
+          "label": "誰が何に困っているか",
+          "description": "使う人と、今できないことを書く。",
+          "required": true
+        },
+        {
+          "id": "behavior",
+          "type": "textarea",
+          "label": "どう動けばよいか",
+          "description": "画面や出力で見える動きを書く。作り方は書かない。",
+          "required": true
+        },
+        {
+          "id": "acceptance",
+          "type": "textarea",
+          "label": "受け入れの条件",
+          "description": "1 行に 1 つ、「- 」で始めて書く。入力と、期待する結果の組にする。",
+          "required": true,
+          "min_items": 1
+        },
+        {
+          "id": "not_doing",
+          "type": "textarea",
+          "label": "やらないこと",
+          "description": "隣にあるが、この issue には入れない動きを書く。",
+          "required": false
+        },
+        {
+          "id": "relates",
+          "type": "input",
+          "label": "関係する設計と計画",
+          "description": "design.md の節、ADR、計画の段階を書く。",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "investigation",
+      "name": "調査",
+      "description": "走らせるか読めば答えが出る問いを 1 件書く。",
+      "title_prefix": "調べる: ",
+      "labels": [
+        "investigation"
+      ],
+      "fields": [
+        {
+          "id": "question",
+          "type": "textarea",
+          "label": "何を知りたいか",
+          "description": "はい・いいえか、数で答えられる問いにする。",
+          "required": true
+        },
+        {
+          "id": "decides",
+          "type": "textarea",
+          "label": "分かると何が決まるか",
+          "description": "結果によって変わる判断、ADR、計画の段階を書く。",
+          "required": true
+        },
+        {
+          "id": "method",
+          "type": "textarea",
+          "label": "どう調べるか",
+          "description": "走らせるコマンドか、読む文書を書く。",
+          "required": true
+        },
+        {
+          "id": "stop",
+          "type": "textarea",
+          "label": "どこでやめるか",
+          "description": "かける時間の上限か、やめる条件を書く。",
+          "required": true
+        },
+        {
+          "id": "known",
+          "type": "textarea",
+          "label": "分かっていること",
+          "description": "事実ごとに「実行して確認」「文書で確認」「未確認」のどれかを付ける。",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "check-gap",
+      "name": "検査の穴",
+      "description": "入ってはいけない変更が、検査を通ってしまった例を 1 件書く。",
+      "title_prefix": "検査の穴: ",
+      "labels": [
+        "check-gap"
+      ],
+      "fields": [
+        {
+          "id": "slipped",
+          "type": "textarea",
+          "label": "何がすり抜けたか",
+          "description": "入ってはいけない変更を、そのまま再現できる細かさで書く。",
+          "required": true
+        },
+        {
+          "id": "passed",
+          "type": "textarea",
+          "label": "通ってしまった検査",
+          "description": "走らせた make の target を書く。",
+          "required": true
+        },
+        {
+          "id": "repro",
+          "type": "textarea",
+          "label": "再現の手順",
+          "description": "ほかの人がそのまま打てるコマンドを順に書く。",
+          "required": true
+        },
+        {
+          "id": "should_fail",
+          "type": "textarea",
+          "label": "どの検査で落ちるべきか",
+          "description": "規則を置く場所 (lint、アーキテクチャテスト、道具の設定) と、足す canary を書く。",
+          "required": true
+        },
+        {
+          "id": "why",
+          "type": "textarea",
+          "label": "すり抜けた理由",
+          "description": "「実行して確認」「推定」「見当」のどれかを付ける。",
+          "required": false
+        }
+      ]
+    }
+  ]
+}

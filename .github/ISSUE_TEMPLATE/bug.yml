@@ -1,0 +1,42 @@
+# 生成物。issue/kinds.json を直し、make issue-forms-write で作り直す。
+name: "不具合"
+description: "期待と違う動きを 1 件書く。"
+title: "不具合: "
+labels:
+  - "bug"
+body:
+  - type: "textarea"
+    id: "observed"
+    attributes:
+      label: "起きたこと"
+      description: "実際の出力やエラーの文面をそのまま貼る。"
+    validations:
+      required: true
+  - type: "textarea"
+    id: "expected"
+    attributes:
+      label: "期待したこと"
+      description: "どうなるはずだったかと、その根拠 (ADR、設計、計画) を書く。"
+    validations:
+      required: true
+  - type: "textarea"
+    id: "repro"
+    attributes:
+      label: "再現の手順"
+      description: "ほかの人がそのまま打てるコマンドを順に書く。"
+    validations:
+      required: true
+  - type: "input"
+    id: "where"
+    attributes:
+      label: "どの版で起きたか"
+      description: "commit の番号と、手元か CI かを書く。"
+    validations:
+      required: true
+  - type: "textarea"
+    id: "cause"
+    attributes:
+      label: "原因の見立て"
+      description: "「実行して確認」「推定」「見当」のどれかを付ける。"
+    validations:
+      required: false

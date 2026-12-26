@@ -1,0 +1,49 @@
+# 生成物。issue/kinds.json を直し、make issue-forms-write で作り直す。
+name: "作業"
+description: "計画の段階に入っていない作業を 1 件書く。"
+title: "作業: "
+labels:
+  - "task"
+body:
+  - type: "textarea"
+    id: "goal"
+    attributes:
+      label: "何のためか"
+      description: "この作業で誰の何が良くなるかを書く。"
+    validations:
+      required: true
+  - type: "textarea"
+    id: "result"
+    attributes:
+      label: "見える結果"
+      description: "終わったときに、誰が何を見て分かるかを書く。"
+    validations:
+      required: true
+  - type: "textarea"
+    id: "check"
+    attributes:
+      label: "どう確かめるか"
+      description: "走らせるコマンドか、見る画面と、合格の条件を書く。"
+    validations:
+      required: true
+  - type: "textarea"
+    id: "scope"
+    attributes:
+      label: "触る場所"
+      description: "ファイルかディレクトリを書く。"
+    validations:
+      required: false
+  - type: "textarea"
+    id: "not_doing"
+    attributes:
+      label: "やらないこと"
+      description: "隣にあるが、この issue には入れない作業を書く。"
+    validations:
+      required: false
+  - type: "input"
+    id: "waits_for"
+    attributes:
+      label: "待つ相手"
+      description: "先に終わっている必要がある issue、PR、計画の段階を書く。"
+    validations:
+      required: false

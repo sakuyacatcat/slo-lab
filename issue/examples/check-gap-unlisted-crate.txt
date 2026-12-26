@@ -1,0 +1,25 @@
+題: 検査の穴: 一覧にない外部の crate を足しても検査が通る
+ラベル: check-gap
+
+### 何がすり抜けたか
+
+`slo-kernel` の `Cargo.toml` に、ADR-0003 の表にない外部の crate `itoa` を足した。
+
+### 通ってしまった検査
+
+`make rust`。`rust-deny` もアーキテクチャテストも落ちなかった。
+
+### 再現の手順
+
+```
+cargo add itoa --package slo-kernel
+make rust
+```
+
+### どの検査で落ちるべきか
+
+アーキテクチャテスト (`crates/wasm/tests/architecture.rs`) で落とす。crate ごとに、依存してよい外部の crate を表に持つ。
+
+### すり抜けた理由
+
+実行して確認。`cargo-deny` の `wrappers` が制限するのは、`deny.toml` に名前を書いた crate だけである (ADR-0015)。

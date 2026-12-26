@@ -1,0 +1,42 @@
+# 生成物。issue/kinds.json を直し、make issue-forms-write で作り直す。
+name: "機能"
+description: "計画の段階に入っていない、道具の動きの追加や変更を 1 件書く。"
+title: "機能: "
+labels:
+  - "feature"
+body:
+  - type: "textarea"
+    id: "problem"
+    attributes:
+      label: "誰が何に困っているか"
+      description: "使う人と、今できないことを書く。"
+    validations:
+      required: true
+  - type: "textarea"
+    id: "behavior"
+    attributes:
+      label: "どう動けばよいか"
+      description: "画面や出力で見える動きを書く。作り方は書かない。"
+    validations:
+      required: true
+  - type: "textarea"
+    id: "acceptance"
+    attributes:
+      label: "受け入れの条件"
+      description: "1 行に 1 つ、「- 」で始めて書く。入力と、期待する結果の組にする。"
+    validations:
+      required: true
+  - type: "textarea"
+    id: "not_doing"
+    attributes:
+      label: "やらないこと"
+      description: "隣にあるが、この issue には入れない動きを書く。"
+    validations:
+      required: false
+  - type: "input"
+    id: "relates"
+    attributes:
+      label: "関係する設計と計画"
+      description: "design.md の節、ADR、計画の段階を書く。"
+    validations:
+      required: false

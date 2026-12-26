@@ -1,0 +1,11 @@
+{
+  "kind": "task",
+  "title": "main への merge に ci-ok の成功を必須にする",
+  "fields": {
+    "goal": "CI が落ちた変更が main に入らないようにする。Dependabot の PR を「CI が通ればマージしてよい」と言える前提になる (ADR-0010)。",
+    "result": "CI が落ちた PR の画面で、merge のボタンが押せない。",
+    "check": "`gh api repos/{owner}/{repo}/branches/main/protection` の `required_status_checks` に `ci-ok` がある。",
+    "not_doing": "レビューの必須化はしない。運用者は 1 人である。",
+    "waits_for": "なし (運用者が GitHub の設定画面で行う)"
+  }
+}

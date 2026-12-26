@@ -1,0 +1,42 @@
+# 生成物。issue/kinds.json を直し、make issue-forms-write で作り直す。
+name: "検査の穴"
+description: "入ってはいけない変更が、検査を通ってしまった例を 1 件書く。"
+title: "検査の穴: "
+labels:
+  - "check-gap"
+body:
+  - type: "textarea"
+    id: "slipped"
+    attributes:
+      label: "何がすり抜けたか"
+      description: "入ってはいけない変更を、そのまま再現できる細かさで書く。"
+    validations:
+      required: true
+  - type: "textarea"
+    id: "passed"
+    attributes:
+      label: "通ってしまった検査"
+      description: "走らせた make の target を書く。"
+    validations:
+      required: true
+  - type: "textarea"
+    id: "repro"
+    attributes:
+      label: "再現の手順"
+      description: "ほかの人がそのまま打てるコマンドを順に書く。"
+    validations:
+      required: true
+  - type: "textarea"
+    id: "should_fail"
+    attributes:
+      label: "どの検査で落ちるべきか"
+      description: "規則を置く場所 (lint、アーキテクチャテスト、道具の設定) と、足す canary を書く。"
+    validations:
+      required: true
+  - type: "textarea"
+    id: "why"
+    attributes:
+      label: "すり抜けた理由"
+      description: "「実行して確認」「推定」「見当」のどれかを付ける。"
+    validations:
+      required: false
