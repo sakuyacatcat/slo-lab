@@ -149,6 +149,53 @@
           "required": true
         },
         {
+          "id": "core",
+          "type": "dropdown",
+          "label": "関数型コアに触るか",
+          "description": "関数型コアは、`crates/` のうち `wasm` 以外と、`web/src/domain` である (ADR-0003)。触るなら、下の 3 つの条件が必須になる。条件には、あるべき姿を書く。",
+          "options": [
+            "関数型コアに触る",
+            "触らない"
+          ],
+          "required": true
+        },
+        {
+          "id": "pre",
+          "type": "textarea",
+          "label": "事前条件",
+          "description": "入力ごとに 1 行、「- 」で始めて書く。型の名前、受理する範囲、断る値を書く。断るはずの値が通ったなら、その行に「破れた」と添える。",
+          "required": false,
+          "required_when": {
+            "field": "core",
+            "is": "関数型コアに触る"
+          },
+          "min_items": 1
+        },
+        {
+          "id": "invariant",
+          "type": "textarea",
+          "label": "不変条件",
+          "description": "いつも成り立つはずの性質を、1 行に 1 つ、「- 」で始めて書く。どの型が守るかを添える。破れたものに「破れた」と添える。",
+          "required": false,
+          "required_when": {
+            "field": "core",
+            "is": "関数型コアに触る"
+          },
+          "min_items": 1
+        },
+        {
+          "id": "post",
+          "type": "textarea",
+          "label": "事後条件",
+          "description": "「- 」で始めて書く。返す型と、その値について保証することを書く。破れたものに「破れた」と添える。",
+          "required": false,
+          "required_when": {
+            "field": "core",
+            "is": "関数型コアに触る"
+          },
+          "min_items": 1
+        },
+        {
           "id": "cause",
           "type": "textarea",
           "label": "原因の見立て",
@@ -186,6 +233,53 @@
           "label": "受け入れの条件",
           "description": "1 行に 1 つ、「- 」で始めて書く。入力と、期待する結果の組にする。",
           "required": true,
+          "min_items": 1
+        },
+        {
+          "id": "core",
+          "type": "dropdown",
+          "label": "関数型コアに触るか",
+          "description": "関数型コアは、`crates/` のうち `wasm` 以外と、`web/src/domain` である (ADR-0003)。触るなら、下の 3 つの条件が必須になる。",
+          "options": [
+            "関数型コアに触る",
+            "触らない"
+          ],
+          "required": true
+        },
+        {
+          "id": "pre",
+          "type": "textarea",
+          "label": "事前条件",
+          "description": "入力ごとに 1 行、「- 」で始めて書く。型の名前、単位、受理する範囲、断る値を書く。断る値は、型で作れなくするか、検証つきの関数が `Result` の誤りで返すかを書く (ADR-0004)。すでにある型は名前で書く。",
+          "required": false,
+          "required_when": {
+            "field": "core",
+            "is": "関数型コアに触る"
+          },
+          "min_items": 1
+        },
+        {
+          "id": "invariant",
+          "type": "textarea",
+          "label": "不変条件",
+          "description": "操作の前後でいつも成り立つ性質を、1 行に 1 つ、「- 」で始めて書く。どの型が守るかを添える。",
+          "required": false,
+          "required_when": {
+            "field": "core",
+            "is": "関数型コアに触る"
+          },
+          "min_items": 1
+        },
+        {
+          "id": "post",
+          "type": "textarea",
+          "label": "事後条件",
+          "description": "「- 」で始めて書く。成功したときに返す型と、その値について保証することを書く。失敗は種類ごとに、返す誤りの型を書く。",
+          "required": false,
+          "required_when": {
+            "field": "core",
+            "is": "関数型コアに触る"
+          },
           "min_items": 1
         },
         {

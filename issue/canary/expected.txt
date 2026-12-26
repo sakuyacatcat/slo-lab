@@ -7,6 +7,12 @@ create 必須の項目がない: missing-required decision.blocks
 下書き 81 文字の題: long-title title
 下書き JSON でない: not-json draft 1:10
 下書き fields が配列: not-an-object fields
+下書き コアに触るかを答えていない: missing-required feature.core
+下書き コアに触るのに事前条件がない: missing-required feature.pre
+下書き コアに触るのに条件が 3 つともない: missing-required feature.invariant
+下書き コアに触るのに条件が 3 つともない: missing-required feature.post
+下書き コアに触るのに条件が 3 つともない: missing-required feature.pre
+下書き 事後条件が箇条書きでない: too-few-items feature.post
 下書き 任意の項目が埋め草: placeholder decision.known
 下書き 値が配列: not-text decision.question
 下書き 埋め草の題: placeholder title
@@ -36,6 +42,10 @@ create 必須の項目がない: missing-required decision.blocks
 表 id の重複: duplicate-id decision.blocks
 表 ラベルのない種類: no-label task
 表 ラベルの重複: duplicate-label task
+表 条件が dropdown でない項目を指す: bad-condition feature.pre
+表 条件が知らない項目を指す: bad-condition feature.pre
+表 条件が選択肢にない値を指す: bad-condition feature.pre
+表 条件つきの項目がいつも必須: bad-condition feature.pre
 表 知らない型: unknown-type decision.question
 表 種類の id に斜線: bad-id a/b
 表 種類の重複: duplicate-kind task

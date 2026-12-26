@@ -24,6 +24,7 @@ def table_errors(table):
     for kind in table["kinds"]:
         name = kind["id"]
         ids = [f["id"] for f in kind["fields"]]
+        gates = {f["id"]: f.get("options", []) for f in kind["fields"] if f["type"] == "dropdown"}
         # 種類の id は form のファイル名になる。config.yml は白紙の issue の設定に使う。
         if not re.fullmatch(ID, name):
             found.append(f"bad-id {name}")
@@ -42,6 +43,9 @@ def table_errors(table):
                 found.append(f"bad-id {where}")
             if len(set(options)) < len(options):
                 found.append(f"duplicate-option {where}")
+            when = field.get("required_when")
+            if when and (field["required"] or when["is"] not in gates.get(when["field"], [])):
+                found.append(f"bad-condition {where}")
             if ids.count(field["id"]) > 1:
                 found.append(f"duplicate-id {where}")
             if field["type"] not in TYPES:
@@ -52,7 +56,7 @@ def table_errors(table):
 
 
 def form(kind):
-    """GitHub の issue form の形にする。form にない鍵 (min_items) は落とす。"""
+    """GitHub の issue form の形にする。form にない鍵 (min_items、required_when) は落とす。"""
     body = []
     for field in kind["fields"]:
         attributes = {"label": field["label"], "description": field["description"]}
@@ -109,6 +113,13 @@ def forms(table):
     return files
 
 
+def required(field, values):
+    """必須か。required_when を持つ項目は、指した dropdown がその値のときだけ必須になる。"""
+    when = field.get("required_when")
+    gate = values.get(when["field"]) if when else None
+    return field["required"] or (isinstance(gate, str) and gate.strip() == when["is"])
+
+
 def draft_errors(table, draft):
     """下書きの誤りを全部返す。最初の 1 つで止めない。"""
     if not isinstance(draft, dict):
@@ -146,7 +157,7 @@ def draft_errors(table, draft):
             continue
         value = value.strip()
         if not value:
-            if field["required"]:
+            if required(field, values):
                 found.append(f"missing-required {where}")
             continue
         if value.lower() in PLACEHOLDERS:

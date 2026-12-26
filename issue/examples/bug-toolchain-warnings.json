@@ -6,6 +6,7 @@
     "expected": "手元と CI で同じ結果になる (ADR-0016)。",
     "repro": "```\nrustup toolchain install\nmake rust\n```\n固定した 1.101.0 と、代わりに使った 1.97.1 で結果を比べる。",
     "where": "PR #2 の最初の push。手元は 1.97.1、CI は 1.101.0",
+    "core": "触らない",
     "cause": "実行して確認。手元の toolchain が `rust-toolchain.toml` の版と違っていた。"
   }
 }

@@ -21,6 +21,7 @@ TABLE = json.loads((HERE.parent / "kinds.json").read_text())
 EXAMPLES = {p.stem: p for p in sorted((HERE.parent / "examples").glob("*.json"))}
 DECISION = json.loads(EXAMPLES["decision-u64"].read_text())
 TASK = json.loads(EXAMPLES["task-ci-ok"].read_text())
+FEATURE = json.loads(EXAMPLES["feature-compare"].read_text())
 
 # 呼ばれた引数と標準入力を calls に書き足し、issue list には open.json を返す。open.json がなければ失敗する。
 FAKE_GH = f"""#!{sys.executable}
@@ -51,7 +52,19 @@ TABLE_BREAKS = {
     "config という種類": lambda t: t["kinds"][2].update(id="config"),
     "ラベルの重複": lambda t: t["kinds"][1].update(labels=["task", "task"]),
     "選択肢の重複": lambda t: t["kinds"][0]["fields"][4].update(options=["a", "a"]),
+    "条件が知らない項目を指す": lambda t: t["kinds"][3]["fields"][4].update(required_when={"field": "nope", "is": "関数型コアに触る"}),
+    "条件が dropdown でない項目を指す": lambda t: t["kinds"][3]["fields"][4].update(required_when={"field": "problem", "is": "x"}),
+    "条件が選択肢にない値を指す": lambda t: t["kinds"][3]["fields"][4].update(required_when={"field": "core", "is": "はい"}),
+    "条件つきの項目がいつも必須": lambda t: t["kinds"][3]["fields"][4].update(required=True),
     "2 か所": lambda t: (t["kinds"][0]["fields"][0].update(type="checkboxes"), t["kinds"][1].update(labels=[])),
+}
+
+# コアに触る下書きは、事前条件、不変条件、事後条件が必須になる。
+CONTRACT_BREAKS = {
+    "コアに触るのに事前条件がない": lambda d: d["fields"].pop("pre"),
+    "コアに触るのに条件が 3 つともない": lambda d: [d["fields"].pop(name) for name in ("pre", "invariant", "post")],
+    "事後条件が箇条書きでない": lambda d: d["fields"].update(post="Comparison を返す"),
+    "コアに触るかを答えていない": lambda d: d["fields"].pop("core"),
 }
 
 DRAFT_BREAKS = {
@@ -146,6 +159,7 @@ def main():
     decision = json.dumps(DECISION)
     cases = {f"表 {name}": run("show", decision, changed(TABLE, c)) for name, c in TABLE_BREAKS.items()}
     cases |= {f"下書き {name}": run("show", json.dumps(changed(DECISION, c))) for name, c in DRAFT_BREAKS.items()}
+    cases |= {f"下書き {name}": run("show", json.dumps(changed(FEATURE, c))) for name, c in CONTRACT_BREAKS.items()}
     cases |= {
         "下書き 1 行の項目に改行": run("show", json.dumps(changed(TASK, lambda d: d["fields"].update(waits_for="a\nb")))),
         "下書き JSON でない": run("show", '{"kind": '),
