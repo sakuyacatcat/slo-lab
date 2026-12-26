@@ -158,7 +158,7 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 - [x] 性能: 指標は `make issue` の所要時間。10 秒を超えたら失敗。3 回測って 3.1 秒だった
 - [x] 運用者がすること: skill を `.claude/skills/issue/` にコピーする
 - [ ] 運用者がすること: `gh issue create` を禁じる設定を足すかを決める
-- [ ] ラベル `decision`、`task`、`feature`、`investigation`、`check-gap` をリポジトリに作る
+- [x] ラベル `decision`、`task`、`feature`、`investigation`、`check-gap` をリポジトリに作る。説明は表の種類の説明にした。表が名前を挙げるラベルは 6 つともある
 - [ ] merge のあとに確かめる: 画面の issue の新規作成に 6 つの form が出て、誤りの表示がない
 - [ ] merge のあとに確かめる: 画面から 1 件作り、本文が道具の組み立てる形と一致する
 - [x] ADR-0016 の状態に、領域 `issue` を足したことを書く

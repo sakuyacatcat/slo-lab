@@ -170,7 +170,7 @@ GitHub には issue forms がある。`.github/ISSUE_TEMPLATE/` に YAML を置�
 - 検査が見るのは形だけである。書かれた内容が正しいかは見ない。出どころを 2 つに限る規則は skill の文章にあり、道具では守れない。
 - 画面から作った issue は検査されない。非公開の間は、必須の指定も効かない。リポジトリを公開すると、画面でも必須になる。
 - エージェントが `gh issue create` を直接呼べば、検査を通らない。運用者が `.claude/settings.json` で `gh issue create` を禁じると、入口が `create` だけになる。道具は内側から `gh` を呼ぶので、禁じても動く見込みである。設定を足すかは運用者が決める。
-- ラベル `decision`、`task`、`feature`、`investigation`、`check-gap` を、リポジトリに 1 回作る。`bug` はすでにある。
+- ラベルはリポジトリに 1 回作る。種類を足したら、そのラベルも作る。作り忘れを見る検査はない。
 - skill の置き場所 `.claude/skills/` には、エージェントが書けない。運用者がコピーする。変わる内容を表に置くのは、skill の書き直しを減らすためでもある。
 - 定期実行が失敗したときに workflow が作る issue (ADR-0020) は、この表の外にある。変えない。
 - 計画の段階は、これまでどおり `docs/plan.md` に書く。issue に移さない。
@@ -181,7 +181,7 @@ GitHub には issue forms がある。`.github/ISSUE_TEMPLATE/` に YAML を置�
 Python 3.10.22、3.11.18、3.15.2、Ruby 2.6.10 (Psych 3.1.0、libyaml 0.2.1)、gh 2.108.0、GNU Make 3.81 で確かめた。
 
 - 文書で確認。GitHub の form schema の文書は、`required` を「Only for public repositories」と書いている。`gh repo view` は、このリポジトリを `PRIVATE` と返した。
-- 文書で確認。issue forms の文書は、リポジトリにないラベルは付かないと書いている。`gh label list` には `bug` があり、残りの 5 つはない。
+- 文書で確認。issue forms の文書は、リポジトリにないラベルは付かないと書いている。`gh label list` には `bug` があり、残りの 5 つはなかった。5 つを `gh label create` で作った。表が名前を挙げるラベルは、6 つともリポジトリにある。
 - 文書で確認。項目の id に使える文字は、英数字、`-`、`_` である。form の中で重複できない。
 - 実行して確認。`make issue` は通り、3.1 秒かかる。canary は 3 つの版の Python で同じ結果を出す。
 - 実行して確認。canary は 44 通りの壊し方をすべて報告する。表が 16 通り、下書きが 25 通り、`create` が 3 通りである。6 件の例は、`show` の出力も、`create` が `gh` に渡す題、ラベル、本文も、保存した出力と一致する。
