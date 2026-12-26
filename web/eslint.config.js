@@ -143,6 +143,20 @@ export default defineConfig(
     },
   },
   {
+    // ts-rs は 64 ビットの整数を bigint と書くが、JSON.parse は number を返す (ADR-0022)。
+    files: ["src/generated/**"],
+    rules: {
+      "@typescript-eslint/no-restricted-types": [
+        "error",
+        {
+          types: {
+            bigint: "境界の整数は u32 までにする。Rust の型を u32 以下に直す。",
+          },
+        },
+      ],
+    },
+  },
+  {
     files: ["src/domain/**"],
     languageOptions: {
       // domain に見せる名前は ECMAScript のものだけにする。tsconfig に DOM を足しても変わらない。

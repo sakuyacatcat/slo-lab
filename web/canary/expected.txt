@@ -58,6 +58,7 @@ eslint src/domain/throw.test.ts no-restricted-syntax
 eslint src/domain/throw.ts no-restricted-syntax
 eslint src/engine/parse.ts no-restricted-syntax
 eslint src/engine/type-assertion.ts @typescript-eslint/consistent-type-assertions
+eslint src/generated/bigint.ts @typescript-eslint/no-restricted-types
 eslint src/ui/import-meta-glob.ts no-restricted-syntax
 eslint src/ui/new-url.ts no-restricted-syntax
 tsc src/app/exact-optional-property-types.ts TS2375
