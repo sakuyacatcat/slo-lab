@@ -48,6 +48,22 @@ const tools = [
         ([, file, code]) => `${file} ${code}`,
       ),
   },
+  {
+    // 性質を必ず破るテスト。固定した seed が使われ、失敗の出力に載ることを確かめる (ADR-0005)。
+    command: [
+      "vitest",
+      "run",
+      "--root=..",
+      "--config=vitest.config.ts",
+      "--dir=.",
+      "--no-color",
+      "src/domain/property.test.ts",
+    ],
+    reports: (stdout) =>
+      [...stdout.matchAll(/^ × canary\/(\S+) .*\n.*\n\{ seed: (\d+)/gm)].map(
+        ([, file, seed]) => `${file} seed=${seed}`,
+      ),
+  },
 ];
 
 function subtract(lines, others) {
