@@ -166,6 +166,7 @@ GitHub には issue forms がある。`.github/ISSUE_TEMPLATE/` に YAML を置�
 
 ## 影響
 
+- 種類や項目を変えたら、push したブランチの上で、form のファイルを GitHub の画面で開く。GitHub だけが知っている決まりは、そこで分かる。merge を待たなくてよい。
 - 項目を変えるときは、`issue/kinds.json` を直して `make issue-forms-write` を打つ。`.github/ISSUE_TEMPLATE/` を直接直すと、`issue-forms` が落ちる。
 - コアに触らない `feature` と `bug` の本文にも、契約の 3 つの見出しが空で出る。form が作る本文と同じ形にするためである。
 - 検査が見るのは形だけである。書かれた内容が正しいかは見ない。出どころを 2 つに限る規則は skill の文章にあり、道具では守れない。
@@ -198,7 +199,8 @@ Python 3.10.22、3.11.18、3.15.2、Ruby 2.6.10 (Psych 3.1.0、libyaml 0.2.1)、
 - 実行して確認。この変更のプルリクエストで、CI の `issue` job が 6 秒で成功した。契約の項目を足す前の版で、canary は 36 通りと 6 件を報告した。警告は 0 件だった。`ci-ok` は 4 つの job を待って成功した。
 - 実行して確認。main に入ったあと、GitHub の画面で 7 つのファイルを開いた。`bug`、`check-gap`、`decision` は form として表示され、項目の並びと必須の印が表と一致した。`config.yml` に誤りの表示はなく、白紙の issue には「Maintainers only」と出た。
 - 実行して確認。`task`、`feature`、`investigation` は、GitHub が「Name is too short (minimum is 3 characters)」と表示し、選択肢に出さなかった。名前は「作業」「機能」「調査」の 2 文字だった。YAML としては正しいので、読み戻しの確認では見つからなかった。名前を 3 文字以上に変え、`short-name` の検査を足した。main にあった表にこの検査をかけると、GitHub が弾いた 3 つをそのまま報告した。検査を外すと canary が落ちた。
-- 未確認。名前を直した 3 つの form を、GitHub が受け付けるか。直した版が main に入ったあとに確かめる。
+- 実行して確認。名前を直した版を push し、そのブランチの上で 3 つのファイルを GitHub の画面で開いた。3 つとも form として表示され、誤りの表示は消えた。GitHub は、既定のブランチでなくても、ファイルの画面で form を検査する。
+- 未確認。issue の新規作成の画面に 6 つが並ぶこと。この画面は既定のブランチを読む。直した版が main に入ったあとに確かめる。
 - 未確認。GitHub の API の `isBlankIssuesEnabled` は `true` を返す。画面は白紙の issue を「Maintainers only」としている。食い違いの理由は調べていない。
 - 未確認。画面から作った issue の本文が、道具の組み立てる本文と同じ形か。merge のあとに、画面から 1 件作って比べる。違えば、道具の組み立て方を合わせる。
 - 未確認。本物の `gh` で `create` が issue を作ること。同じ題で 2 回呼ぶと 2 回目が失敗すること。ラベルがないときに `gh` がどう失敗するか。最初の 1 件を登録するときに確かめる。
