@@ -1,0 +1,292 @@
+#[cfg(test)]
+mod records_new {
+    mod 一以上の整数だけを受け入れる {
+        use slo_template::{Records, ZeroRecords};
+
+        #[test]
+        fn 境界値_0_なら_zero_records() {
+            assert_eq!(Records::try_new(0), Err(ZeroRecords));
+        }
+
+        #[test]
+        fn 境界値_1_なら_ok() {
+            assert_eq!(Records::try_new(1).map(Records::get), Ok(1));
+        }
+
+        #[test]
+        fn 境界値_u32の最大値_なら_ok() {
+            assert_eq!(Records::try_new(u32::MAX).map(Records::get), Ok(u32::MAX));
+        }
+    }
+}
+
+#[cfg(test)]
+mod batch {
+    use slo_model::{Attempts, Count, Rate, Seconds, Spec, Workload};
+    use slo_template::{BatchInput, Records};
+
+    /// 100 万件を Worker 3 台が処理する。00:30 に始まり、期限は 06:00。
+    fn input() -> BatchInput {
+        BatchInput {
+            records: records(1_000_000),
+            workers: count(3),
+            records_per_second: Rate::try_new(25.0).unwrap(),
+            checkpoint_interval: Some(records(1_000)),
+            start: seconds(1_800.0),
+            deadline: seconds(21_600.0),
+            visibility_timeout: None,
+            max_attempts: Attempts::try_new(5).unwrap(),
+            idempotent_write: true,
+        }
+    }
+
+    fn records(value: u32) -> Records {
+        Records::try_new(value).unwrap()
+    }
+
+    fn count(value: u32) -> Count {
+        Count::try_new(value).unwrap()
+    }
+
+    fn seconds(value: f64) -> Seconds {
+        Seconds::try_new(value).unwrap()
+    }
+
+    fn items(spec: &Spec) -> u32 {
+        match spec.workload() {
+            Workload::Backlog { items, .. } => items.get(),
+            Workload::Open { .. } => panic!("batch は Backlog を作る"),
+        }
+    }
+
+    mod 利用者の言葉を_backlog_の_spec_に写す {
+        use slo_model::unvalidated as raw;
+        use slo_model::{Fault, Load, Rate, validate};
+        use slo_template::{BatchInput, batch};
+
+        use super::{input, records, seconds};
+
+        fn expected(items: u32, service: f64, visibility_timeout: f64) -> raw::Spec {
+            raw::Spec {
+                stage: raw::Stage {
+                    delivery: raw::Delivery {
+                        max_attempts: 5,
+                        redelivery: raw::Redelivery::Visibility {
+                            timeout: visibility_timeout,
+                        },
+                        ack: raw::AckOrder::AfterEffect { effect_at: 0.0 },
+                    },
+                    pool: raw::Pool {
+                        replicas: 3,
+                        concurrency: 1,
+                        service: raw::ServiceTime::Fixed(service),
+                    },
+                    store: raw::Store {
+                        nodes: raw::StoreNodes::Standby {
+                            replication: raw::Replication::Sync,
+                            failover: 0.0,
+                        },
+                        idempotent_effect: true,
+                    },
+                },
+                workload: raw::Workload::Backlog {
+                    items,
+                    start: 1_800.0,
+                },
+                slos: vec![raw::Slo::Completion { deadline: 21_600.0 }],
+                faults: raw::FaultBounds {
+                    processor_crashes: 1,
+                    store_failures: 0,
+                },
+                scenarios: vec![
+                    raw::Scenario {
+                        load: Load::Backlog,
+                        faults: Vec::new(),
+                    },
+                    raw::Scenario {
+                        load: Load::Backlog,
+                        faults: vec![raw::TimedFault {
+                            fault: Fault::ProcessorCrash,
+                            at: raw::FaultTime::Sweep { points: 8 },
+                        }],
+                    },
+                ],
+            }
+        }
+
+        #[test]
+        fn 同値分割_1000件ごとのcheckpoint_なら_1000個のitemと2場面を持つ() {
+            let spec = batch(input()).expect("規則を満たす");
+            assert_eq!(Ok(spec), validate(&expected(1_000, 40.0, 120.0)));
+        }
+
+        #[test]
+        fn 同値分割_checkpoint_なし_なら_担当分が1つのitemになりtimeoutはその1割増し() {
+            let spec = batch(BatchInput {
+                records: records(900_000),
+                records_per_second: Rate::try_new(30.0).unwrap(),
+                checkpoint_interval: None,
+                ..input()
+            })
+            .expect("規則を満たす");
+            assert_eq!(Ok(spec), validate(&expected(3, 10_000.0, 11_000.0)));
+        }
+
+        #[test]
+        fn 同値分割_visibility_timeout_の指定_なら_指定した値を使う() {
+            let spec = batch(BatchInput {
+                visibility_timeout: Some(seconds(45.0)),
+                ..input()
+            })
+            .expect("規則を満たす");
+            assert_eq!(Ok(spec), validate(&expected(1_000, 40.0, 45.0)));
+        }
+    }
+
+    mod item_の数は_worker_の数を下回らない {
+        use proptest::prelude::*;
+        use proptest::test_runner::RngSeed;
+        use slo_template::{BatchInput, batch};
+
+        use super::{count, input, items, records};
+
+        /// 環境変数 `PROPTEST_RNG_SEED` と `PROPTEST_CASES` は、この設定より優先される。
+        fn config() -> ProptestConfig {
+            ProptestConfig {
+                rng_seed: RngSeed::Fixed(20_261_225),
+                failure_persistence: None,
+                ..ProptestConfig::default()
+            }
+        }
+
+        fn workers_share_and_interval() -> impl Strategy<Value = (u32, u32, u32)> {
+            (1..=1_000_u32, 1..=1_000_u32)
+                .prop_flat_map(|(workers, share)| (Just(workers), Just(share), 1..=share))
+        }
+
+        proptest! {
+            #![proptest_config(config())]
+
+            #[test]
+            fn 性質_担当分以下の任意の間隔_なら_worker_の数以上で全recordsを過不足なく覆う(
+                (workers, share, interval) in workers_share_and_interval(),
+                rest in 0..1_000_u32,
+            ) {
+                let total = workers * share + rest % workers;
+                let spec = batch(BatchInput {
+                    records: records(total),
+                    workers: count(workers),
+                    checkpoint_interval: Some(records(interval)),
+                    ..input()
+                });
+                let items = items(&spec.expect("担当分以下の間隔"));
+                prop_assert!(items >= workers);
+                prop_assert!(items * interval >= total);
+                prop_assert!((items - 1) * interval < total);
+            }
+
+            #[test]
+            fn 性質_checkpoint_なしで任意の件数_なら_worker_の数と等しい(
+                workers in 1..=1_000_u32,
+                total in 1..=1_000_000_u32,
+            ) {
+                let spec = batch(BatchInput {
+                    records: records(total),
+                    workers: count(workers),
+                    checkpoint_interval: None,
+                    ..input()
+                });
+                prop_assert_eq!(items(&spec.expect("checkpoint なし")), workers);
+            }
+        }
+    }
+
+    mod checkpoint_の間隔は_worker_1_台の担当分を超えない {
+        use slo_template::{BatchError, BatchInput, batch};
+
+        use super::{count, input, items, records};
+
+        fn with_interval(interval: u32) -> BatchInput {
+            BatchInput {
+                records: records(900),
+                workers: count(3),
+                checkpoint_interval: Some(records(interval)),
+                ..input()
+            }
+        }
+
+        #[test]
+        fn 境界値_担当分と同じ間隔_なら_worker_の数と同じitem() {
+            let spec = batch(with_interval(300)).expect("担当分と同じ間隔");
+            assert_eq!(items(&spec), 3);
+        }
+
+        #[test]
+        fn 境界値_担当分より1件多い間隔_なら_checkpoint_exceeds_share() {
+            assert_eq!(
+                batch(with_interval(301)),
+                Err(BatchError::CheckpointExceedsShare)
+            );
+        }
+
+        #[test]
+        fn 境界値_割り切れない担当分を切り上げた間隔_なら_checkpoint_exceeds_share() {
+            let input = BatchInput {
+                records: records(899),
+                ..with_interval(300)
+            };
+            assert_eq!(batch(input), Err(BatchError::CheckpointExceedsShare));
+        }
+    }
+
+    mod worker_がいない入力を拒否する {
+        use slo_template::{BatchError, BatchInput, batch};
+
+        use super::{count, input};
+
+        #[test]
+        fn 境界値_worker_が0台_なら_no_workers() {
+            let input = BatchInput {
+                workers: count(0),
+                checkpoint_interval: None,
+                ..input()
+            };
+            assert_eq!(batch(input), Err(BatchError::NoWorkers));
+        }
+    }
+
+    mod ほかの_spec_と同じ検証を通す {
+        use slo_model::{OutOfRange, Violation};
+        use slo_template::{BatchError, BatchInput, batch};
+
+        use super::{input, records, seconds};
+
+        #[test]
+        fn 同値分割_100万個を超えるitemと期限0秒_なら_両方の誤りを返す() {
+            let error = batch(BatchInput {
+                records: records(1_000_001),
+                checkpoint_interval: Some(records(1)),
+                deadline: seconds(0.0),
+                ..input()
+            })
+            .expect_err("規則を破っている");
+            let BatchError::InvalidSpec(errors) = error else {
+                panic!("InvalidSpec ではない: {error:?}");
+            };
+            let errors: Vec<_> = errors
+                .into_iter()
+                .map(|error| (error.path.to_string(), error.violation))
+                .collect();
+            assert_eq!(
+                errors,
+                [
+                    (
+                        "workload.items".to_owned(),
+                        Violation::Value(OutOfRange::Count)
+                    ),
+                    ("slos[0].deadline".to_owned(), Violation::Zero),
+                ]
+            );
+        }
+    }
+}

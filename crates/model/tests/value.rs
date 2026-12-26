@@ -1,0 +1,334 @@
+#[cfg(test)]
+mod property {
+    use proptest::test_runner::{Config, RngSeed};
+
+    /// 環境変数 `PROPTEST_RNG_SEED` と `PROPTEST_CASES` は、この設定より優先される。
+    pub fn config() -> Config {
+        Config {
+            rng_seed: RngSeed::Fixed(20_261_225),
+            failure_persistence: None,
+            ..Config::default()
+        }
+    }
+}
+
+#[cfg(test)]
+mod seconds_new {
+    mod 有限で0以上31536000以下の数だけを受け入れる {
+        use proptest::prelude::*;
+        use slo_model::{OutOfRange, Seconds};
+
+        use crate::property::config;
+
+        fn new(value: f64) -> Result<f64, OutOfRange> {
+            Seconds::try_new(value).map(Seconds::get)
+        }
+
+        #[test]
+        fn 境界値_0_なら_ok() {
+            assert_eq!(new(0.0), Ok(0.0));
+        }
+
+        #[test]
+        fn 境界値_0より僅かに小さい値_なら_out_of_range() {
+            assert_eq!(new(0.0_f64.next_down()), Err(OutOfRange::Seconds));
+        }
+
+        #[test]
+        fn 境界値_31536000_なら_ok() {
+            assert_eq!(new(31_536_000.0), Ok(31_536_000.0));
+        }
+
+        #[test]
+        fn 境界値_31536000より僅かに大きい値_なら_out_of_range() {
+            assert_eq!(new(31_536_000.0_f64.next_up()), Err(OutOfRange::Seconds));
+        }
+
+        #[test]
+        fn 同値分割_300ミリ秒_なら_ok() {
+            assert_eq!(new(0.3), Ok(0.3));
+        }
+
+        #[test]
+        fn 同値分割_nan_なら_out_of_range() {
+            assert_eq!(new(f64::NAN), Err(OutOfRange::Seconds));
+        }
+
+        #[test]
+        fn 同値分割_無限大_なら_out_of_range() {
+            assert_eq!(new(f64::INFINITY), Err(OutOfRange::Seconds));
+        }
+
+        proptest! {
+            #![proptest_config(config())]
+
+            #[test]
+            fn 性質_0以上31536000以下の任意の値_なら_ok_で元の値を返す(value in 0.0..=31_536_000.0) {
+                prop_assert_eq!(new(value), Ok(value));
+            }
+
+            #[test]
+            fn 性質_0未満か31536000を超える任意の値_なら_out_of_range(value in prop_oneof![f64::MIN..0.0, 31_536_000.0_f64.next_up()..=f64::MAX]) {
+                prop_assert_eq!(new(value), Err(OutOfRange::Seconds));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod rate_new {
+    mod 有限で0より大きく10000以下の数だけを受け入れる {
+        use proptest::prelude::*;
+        use slo_model::{OutOfRange, Rate};
+
+        use crate::property::config;
+
+        fn new(value: f64) -> Result<f64, OutOfRange> {
+            Rate::try_new(value).map(Rate::get)
+        }
+
+        #[test]
+        fn 境界値_0_なら_out_of_range() {
+            assert_eq!(new(0.0), Err(OutOfRange::Rate));
+        }
+
+        #[test]
+        fn 境界値_0より僅かに大きい値_なら_ok() {
+            assert_eq!(new(0.0_f64.next_up()), Ok(0.0_f64.next_up()));
+        }
+
+        #[test]
+        fn 境界値_10000_なら_ok() {
+            assert_eq!(new(10_000.0), Ok(10_000.0));
+        }
+
+        #[test]
+        fn 境界値_10000より僅かに大きい値_なら_out_of_range() {
+            assert_eq!(new(10_000.0_f64.next_up()), Err(OutOfRange::Rate));
+        }
+
+        #[test]
+        fn 同値分割_毎秒450件_なら_ok() {
+            assert_eq!(new(450.0), Ok(450.0));
+        }
+
+        #[test]
+        fn 同値分割_nan_なら_out_of_range() {
+            assert_eq!(new(f64::NAN), Err(OutOfRange::Rate));
+        }
+
+        #[test]
+        fn 同値分割_無限大_なら_out_of_range() {
+            assert_eq!(new(f64::INFINITY), Err(OutOfRange::Rate));
+        }
+
+        proptest! {
+            #![proptest_config(config())]
+
+            #[test]
+            fn 性質_0より大きく10000以下の任意の値_なら_ok_で元の値を返す(value in 0.0_f64.next_up()..=10_000.0) {
+                prop_assert_eq!(new(value), Ok(value));
+            }
+
+            #[test]
+            fn 性質_0以下か10000を超える任意の値_なら_out_of_range(value in prop_oneof![f64::MIN..=0.0, 10_000.0_f64.next_up()..=f64::MAX]) {
+                prop_assert_eq!(new(value), Err(OutOfRange::Rate));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod ratio_new {
+    mod 有限で0以上1以下の数だけを受け入れる {
+        use proptest::prelude::*;
+        use slo_model::{OutOfRange, Ratio};
+
+        use crate::property::config;
+
+        fn new(value: f64) -> Result<f64, OutOfRange> {
+            Ratio::try_new(value).map(Ratio::get)
+        }
+
+        #[test]
+        fn 境界値_0_なら_ok() {
+            assert_eq!(new(0.0), Ok(0.0));
+        }
+
+        #[test]
+        fn 境界値_0より僅かに小さい値_なら_out_of_range() {
+            assert_eq!(new(0.0_f64.next_down()), Err(OutOfRange::Ratio));
+        }
+
+        #[test]
+        fn 境界値_1_なら_ok() {
+            assert_eq!(new(1.0), Ok(1.0));
+        }
+
+        #[test]
+        fn 境界値_1より僅かに大きい値_なら_out_of_range() {
+            assert_eq!(new(1.0_f64.next_up()), Err(OutOfRange::Ratio));
+        }
+
+        #[test]
+        fn 同値分割_百分率の99_95_なら_out_of_range() {
+            assert_eq!(new(99.95), Err(OutOfRange::Ratio));
+        }
+
+        #[test]
+        fn 同値分割_nan_なら_out_of_range() {
+            assert_eq!(new(f64::NAN), Err(OutOfRange::Ratio));
+        }
+
+        #[test]
+        fn 同値分割_無限大_なら_out_of_range() {
+            assert_eq!(new(f64::INFINITY), Err(OutOfRange::Ratio));
+        }
+
+        proptest! {
+            #![proptest_config(config())]
+
+            #[test]
+            fn 性質_0以上1以下の任意の値_なら_ok_で元の値を返す(value in 0.0..=1.0) {
+                prop_assert_eq!(new(value), Ok(value));
+            }
+
+            #[test]
+            fn 性質_0未満か1を超える任意の値_なら_out_of_range(value in prop_oneof![f64::MIN..0.0, 1.0_f64.next_up()..=f64::MAX]) {
+                prop_assert_eq!(new(value), Err(OutOfRange::Ratio));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod count_new {
+    mod 零以上1000000以下の整数だけを受け入れる {
+        use proptest::prelude::*;
+        use slo_model::{Count, OutOfRange};
+
+        use crate::property::config;
+
+        fn new(value: u32) -> Result<u32, OutOfRange> {
+            Count::try_new(value).map(Count::get)
+        }
+
+        #[test]
+        fn 境界値_0_なら_ok() {
+            assert_eq!(new(0), Ok(0));
+        }
+
+        #[test]
+        fn 境界値_1000000_なら_ok() {
+            assert_eq!(new(1_000_000), Ok(1_000_000));
+        }
+
+        #[test]
+        fn 境界値_1000001_なら_out_of_range() {
+            assert_eq!(new(1_000_001), Err(OutOfRange::Count));
+        }
+
+        #[test]
+        fn 同値分割_3_なら_ok() {
+            assert_eq!(new(3), Ok(3));
+        }
+
+        proptest! {
+            #![proptest_config(config())]
+
+            #[test]
+            fn 性質_0以上1000000以下の任意の値_なら_ok_で元の値を返す(value in 0..=1_000_000_u32) {
+                prop_assert_eq!(new(value), Ok(value));
+            }
+
+            #[test]
+            fn 性質_1000000を超える任意の値_なら_out_of_range(value in 1_000_001..=u32::MAX) {
+                prop_assert_eq!(new(value), Err(OutOfRange::Count));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod attempts_new {
+    mod 一以上10以下の整数だけを受け入れる {
+        use proptest::prelude::*;
+        use slo_model::{Attempts, OutOfRange};
+
+        use crate::property::config;
+
+        fn new(value: u32) -> Result<u32, OutOfRange> {
+            Attempts::try_new(value).map(Attempts::get)
+        }
+
+        #[test]
+        fn 境界値_0_なら_out_of_range() {
+            assert_eq!(new(0), Err(OutOfRange::Attempts));
+        }
+
+        #[test]
+        fn 境界値_1_なら_ok() {
+            assert_eq!(new(1), Ok(1));
+        }
+
+        #[test]
+        fn 境界値_10_なら_ok() {
+            assert_eq!(new(10), Ok(10));
+        }
+
+        #[test]
+        fn 境界値_11_なら_out_of_range() {
+            assert_eq!(new(11), Err(OutOfRange::Attempts));
+        }
+
+        #[test]
+        fn 同値分割_5_なら_ok() {
+            assert_eq!(new(5), Ok(5));
+        }
+
+        proptest! {
+            #![proptest_config(config())]
+
+            #[test]
+            fn 性質_1以上10以下の任意の値_なら_ok_で元の値を返す(value in 1..=10_u32) {
+                prop_assert_eq!(new(value), Ok(value));
+            }
+
+            #[test]
+            fn 性質_0か10を超える任意の値_なら_out_of_range(value in prop_oneof![Just(0), 11..=u32::MAX]) {
+                prop_assert_eq!(new(value), Err(OutOfRange::Attempts));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod largest_deliveries {
+    use slo_model::Attempts;
+
+    /// 届ける回数の合計の最大値。timeout の回数は、これを超えない。
+    fn largest_deliveries(items: f64) -> f64 {
+        items * f64::from(Attempts::MAX.get())
+    }
+
+    mod 受理範囲の上限どうしの積が_u32_に収まる {
+        use slo_model::{Count, Rate};
+
+        use super::largest_deliveries;
+
+        /// `Open` の 1 回の実行の長さの上限。計画の P8 が守る (ADR-0023)。
+        const LONGEST_OPEN_RUN_SECONDS: f64 = 3_600.0;
+
+        #[test]
+        fn 境界値_open_の到着率と実行の長さとmax_attemptsが上限_なら_u32の最大値以下() {
+            let deliveries = largest_deliveries(Rate::MAX.get() * LONGEST_OPEN_RUN_SECONDS);
+            assert!(deliveries <= f64::from(u32::MAX), "{deliveries}");
+        }
+
+        #[test]
+        fn 境界値_backlog_のitemの数とmax_attemptsが上限_なら_u32の最大値以下() {
+            let deliveries = largest_deliveries(f64::from(Count::MAX.get()));
+            assert!(deliveries <= f64::from(u32::MAX), "{deliveries}");
+        }
+    }
+}
