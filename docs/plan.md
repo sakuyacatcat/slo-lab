@@ -150,11 +150,12 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 - [x] 作るもの: 定義の表 `issue/kinds.json`、道具 `issue/tool.py`、生成した issue forms、canary、聞き取りの skill。判断は ADR-0021 にある
 - [ ] 見える結果: エージェントに issue の登録を頼むと、足りない必須の項目だけを聞かれ、下書きを見せられ、承認すると issue ができる
 - [x] 単体: `make issue` が通る。`make check` と CI の `issue` job に入り、`ci-ok` が待つ。CI の `issue` job は 6 秒で成功した
-- [x] 単体: canary が、表の壊し方 12 通り、下書きの壊し方 21 通り、`create` の壊し方 3 通りをすべて報告する。正しい下書きの例 6 件が、決めた本文になる
+- [x] 単体: canary が、表の壊し方 16 通り、下書きの壊し方 25 通り、`create` の壊し方 3 通りをすべて報告する。正しい下書きの例 6 件が、決めた本文になる
 - [x] 単体: `.github/ISSUE_TEMPLATE/` を手で 1 行変えると、`issue-forms` が落ちる
+- [x] 単体: 関数型コアに触る `feature` と `bug` は、事前条件、不変条件、事後条件がないと検査を通らない。触らないものは、なくても通る
 - [x] 実物 1: 必須の項目を 1 つ欠いた下書きで `create` を呼ぶ。issue はできず、誤りが項目の名前つきで出れば合格。偽の `gh` で確かめた。`gh` は 1 回も呼ばれなかった
 - [ ] 実物 2: 実在の 1 件 (64 ビットの整数を境界でどう渡すか) を skill で登録する。同じ下書きでもう 1 回 `create` を呼び、`same-title` で失敗すれば合格
-- [x] 性能: 指標は `make issue` の所要時間。10 秒を超えたら失敗。3 回測って 2.7 秒だった
+- [x] 性能: 指標は `make issue` の所要時間。10 秒を超えたら失敗。3 回測って 3.1 秒だった
 - [x] 運用者がすること: skill を `.claude/skills/issue/` にコピーする
 - [ ] 運用者がすること: `gh issue create` を禁じる設定を足すかを決める
 - [ ] ラベル `decision`、`task`、`feature`、`investigation`、`check-gap` をリポジトリに作る
