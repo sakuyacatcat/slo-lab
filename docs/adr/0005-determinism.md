@@ -1,6 +1,6 @@
 # ADR-0005: 同じ入力から同じ出力を得ることを、コードと CI の両方で守る
 
-- 状態: 採用。pnpm と `packageManager` による固定は、ADR-0017 で npm と `.node-version` に改めた
+- 状態: 採用。pnpm と `packageManager` による固定は、ADR-0017 で npm と `.node-version` に改めた。seed の上書きの方法と定期実行の中身は ADR-0020 にある
 - 日付: 2026-12-25
 
 ## 背景
