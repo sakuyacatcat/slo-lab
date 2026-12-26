@@ -1,6 +1,7 @@
 import type { EchoRequest } from "../generated/EchoRequest";
 import type { EchoResponse } from "../generated/EchoResponse";
-import { parseEchoResponse } from "./parse";
+import type { SpecResponse } from "../generated/SpecResponse";
+import { type Call, parseEchoResponse, parseSpecResponse } from "./parse";
 
 const worker = new Worker(new URL("./worker.ts", import.meta.url), {
   type: "module",
@@ -12,7 +13,7 @@ const failure = new Promise<never>((_, reject) => {
   };
 });
 
-function call(request: string): Promise<string> {
+function send(call: Call): Promise<string> {
   const { port1, port2 } = new MessageChannel();
   const reply = new Promise<string>((resolve) => {
     port1.onmessage = ({ data }: MessageEvent<string>) => {
@@ -20,10 +21,17 @@ function call(request: string): Promise<string> {
       port1.close();
     };
   });
-  worker.postMessage(request, [port2]);
+  worker.postMessage(JSON.stringify(call), [port2]);
   return Promise.race([reply, failure]);
 }
 
 export async function echo(request: EchoRequest): Promise<EchoResponse> {
-  return parseEchoResponse(await call(JSON.stringify(request)));
+  return parseEchoResponse(
+    await send({ name: "echo", request: JSON.stringify(request) }),
+  );
+}
+
+/** `json` は、URL から来た文字列のように、中身の分からないものでよい。 */
+export async function parseSpec(json: string): Promise<SpecResponse> {
+  return parseSpecResponse(await send({ name: "parseSpec", request: json }));
 }
