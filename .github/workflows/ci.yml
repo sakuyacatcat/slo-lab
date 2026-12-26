@@ -45,6 +45,11 @@ jobs:
           curl -fsSLO "https://github.com/wasm-bindgen/wasm-pack/releases/download/v${WASM_PACK_VERSION}/${name}.tar.gz"
           echo "${WASM_PACK_SHA256}  ${name}.tar.gz" | sha256sum --check
           tar -xzf "${name}.tar.gz" -C "$HOME/.cargo/bin" --strip-components=1 "${name}/wasm-pack"
+      # wasm-pack は wasm-bindgen の CLI をソースからコンパイルする。約 2 分かかるので、版が変わるまで使い回す。
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .wasm-pack-cache
+          key: wasm-bindgen-cli-${{ runner.os }}-${{ env.WASM_PACK_VERSION }}-${{ hashFiles('crates/wasm/Cargo.toml') }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
@@ -67,6 +72,11 @@ jobs:
           curl -fsSLO "https://github.com/wasm-bindgen/wasm-pack/releases/download/v${WASM_PACK_VERSION}/${name}.tar.gz"
           echo "${WASM_PACK_SHA256}  ${name}.tar.gz" | sha256sum --check
           tar -xzf "${name}.tar.gz" -C "$HOME/.cargo/bin" --strip-components=1 "${name}/wasm-pack"
+      # wasm-pack は wasm-bindgen の CLI をソースからコンパイルする。約 2 分かかるので、版が変わるまで使い回す。
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .wasm-pack-cache
+          key: wasm-bindgen-cli-${{ runner.os }}-${{ env.WASM_PACK_VERSION }}-${{ hashFiles('crates/wasm/Cargo.toml') }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
