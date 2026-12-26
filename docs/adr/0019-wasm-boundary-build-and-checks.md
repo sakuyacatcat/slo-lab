@@ -20,6 +20,7 @@ ADR-0011 は Wasm のビルドに wasm-pack を選んでいた。実際に動か
 - `--no-pack` で `package.json` を作らない。使わないからである。
 - `wasm-bindgen` は `=0.2.130` と、版を完全に固定する。対応する CLI は wasm-pack が用意する。置き場所は `WASM_PACK_CACHE` で、`Makefile` がプロジェクトの `.wasm-pack-cache/` に向ける。
 - 出力は `Makefile` のファイルの target である。Rust のソースが変わったときだけ作り直す。型検査、lint、依存の検査、テストは、この出力を必要とする。
+- CI は `.wasm-pack-cache/` を `actions/cache` で使い回す。鍵は、OS、wasm-pack の版、`wasm-bindgen` の版を書いた `crates/wasm/Cargo.toml` である。cache が当たらないときも結果は同じで、遅くなるだけである。
 
 ### 型の生成
 
@@ -75,6 +76,8 @@ Chromium に足す引数は、環境変数 `E2E_CHROMIUM_ARGS` から読む。�
 ## 影響
 
 - CI の `web` と `e2e` の job は、Rust の toolchain と wasm-pack を必要とする。wasm-pack は 0.15.2 の release の tarball を、SHA-256 を照合して入れる。同じ手順が 2 つの job に重複している。
+- wasm-pack は、Linux でも macOS でも、`wasm-bindgen` の CLI を出来合いで取得しない。ソースからコンパイルする。cache が当たらない実行では、`web` と `e2e` の job がそれぞれ約 4 分かかる。job の上限の 5 分に近い。`wasm-bindgen` の版を上げた直後の 1 回がこれにあたる。
+- その CLI の依存には、取り下げ済みの crate が 4 つと、将来の Rust で拒否されるコードを含む crate が 2 つある。コンパイルのときに警告が出る。上流の問題で、こちらでは直せない。
 - 開発機の wasm-pack は 0.15.0 で、CI は 0.15.2 である。開発機では、ビルドのたびに「新しい版がある」という警告が出る。
 - 開発に使っている sandbox では、次の 3 つが要る。
   - wasm-pack が CLI を用意する最初の 1 回は、sandbox の外で実行する。`wasm-bindgen` の版が上がるたびに 1 回である。
@@ -116,5 +119,6 @@ Rust 1.101.0、Node 26.13.1、wasm-pack 0.15.0、Playwright 1.66.1 で確かめ�
 
 - 実行して確認。sandbox の中の Chromium は、素のままでは `bootstrap_check_in ... Permission denied` で終了した。`--single-process` を付けると起動し、ページ、Worker、Wasm の往復が通った。
 - 文書で確認。CI に書いた wasm-pack 0.15.2 の SHA-256 は、GitHub の release の記録と一致する。
-- 未確認。GitHub の上の workflow。特に、Linux の上で wasm-pack が CLI をどう用意するかと、その所要時間。この変更の PR で確かめる。
-- 未確認。Chromium の通常の起動での画面のテスト。CI で確かめる。
+- 実行して確認。CI の最初の実行は、`rust`、`web`、`e2e`、`ci-ok` の 4 つとも成功した。画面のテストは、Chromium の通常の起動で通った。
+- 実行して確認。その実行で、wasm-pack 0.15.2 は Linux の上で `cargo install` を使い、187 個の crate を 2 分 10 秒でコンパイルした。`web` は 190 秒、`e2e` は 189 秒かかった。CLI の依存から警告が 7 行出た。
+- 実行して確認。cache の step を足したあと、cache が当たらない実行は `web` が 243 秒、`e2e` が 242 秒だった。同じ commit をやり直して cache が当たった実行は、`web` が 77 秒、`e2e` が 66 秒で、CLI のコンパイルは起きず、検査からの警告は 0 行だった。

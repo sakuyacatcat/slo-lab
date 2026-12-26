@@ -123,8 +123,8 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 - [x] 実物 3: `echo` の出力を変える、Worker が別の文字列を返す、`ui` から Wasm を import する、`engine` に型アサーションを書く、fixture を 1 つ欠けさせる。どれも対応する検査が落ちれば合格。戻す
 - [x] 性能: 指標は Wasm の gzip 後の大きさ。`gzip -c | wc -c` で測る。100 kB を超えたら失敗。52,149 バイトだった
 - [x] 未確認だった点を確かめる: newtype が branded type として出力される (ADR-0004)。`wasm-pack` の出力を Vite がプラグインなしで読む (ADR-0011)
-- [ ] 実物 4: GitHub の上で `rust`、`web`、`e2e` の 3 つの job が通り、`ci-ok` が成功する
-- [ ] 未確認だった点を確かめる: Linux の上で wasm-pack が `wasm-bindgen` の CLI をどう用意するかと、その所要時間
+- [x] 実物 4: GitHub の上で `rust`、`web`、`e2e` の 3 つの job が通り、`ci-ok` が成功する。最初の実行で通った。画面のテストは Chromium の通常の起動で通った
+- [x] 未確認だった点を確かめる: Linux の上で wasm-pack が `wasm-bindgen` の CLI をどう用意するかと、その所要時間。ソースからコンパイルし、約 2 分かかった。CI で cache するようにした。cache が当たると `web` は 77 秒、`e2e` は 66 秒である
 
 ## P4 `chore(ci): Dependabot and scheduled checks`
 
