@@ -60,4 +60,4 @@ npm 11.20.0、Node 26.13.1 で確かめた。
 - 実行して確認。`web/` の中で `npm config get` は、上の表の 6 つの設定をそのとおりに返した。
 - 実行して確認。`min-release-age=3` のもとで、公開 1 日の `@vitest/eslint-plugin@1.6.29` の install は `ETARGET` で拒否された。公開 64 日の 1.6.28 は入った。lockfile に 1.6.29 を書いた状態の `npm ci` は、そのまま入れた。
 - 実行して確認。`src/app` から、宣言していない `acorn` を import した。型検査は通り、`make web-arch` は `outside-src-undeclared` で落ちた。この規則を設定から消すと、canary の検査が規則の名前を出して落ちた。
-- 未確認。Linux の上の `npm ci` と、CI の web job の所要時間。この変更の PR で確かめる。
+- 実行して確認。CI の web job は、`.node-version` から Node 26.13.1 を選び、Linux の上の `npm ci` で 171 個のパッケージを入れ、6 つの検査を走らせて 17 秒で成功した。ログに出た警告は、checkout のときに git が出す案内の 1 行だけで、検査からの警告はなかった。

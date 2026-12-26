@@ -107,8 +107,8 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 - [x] 実物 1: `web/canary/` が、守らせる規則を 1 つずつ破る。canary の検査は 56 件の違反を報告する。本物の設定から規則を 1 つ消すと、消した規則の名前を出して落ちる
 - [x] 実物 2: canary のファイルを 1 つ直して違反を消す。canary の検査が「報告されない」で落ちれば合格。戻す
 - [x] 実物 3: `web/src` に、型アサーション、`domain` から `ui` への import、宣言していないパッケージの import、`describe` の外の `it`、行内の `eslint-disable`、整形の崩れを 1 つずつ入れる。どれも対応する検査が落ちれば合格。戻す
-- [ ] 実物 4: GitHub の上で web job が通り、`ci-ok` が成功する
-- [ ] 性能: 指標は CI の web job の所要時間。キャッシュなしで 5 分を超えたら失敗
+- [x] 実物 4: GitHub の上で web job が通り、`ci-ok` が成功する。commit `44ba11e` の実行で、`web`、`rust`、`ci-ok` の 3 つが成功した
+- [x] 性能: 指標は CI の web job の所要時間。キャッシュなしで 5 分を超えたら失敗。commit `44ba11e` の実行は 17 秒だった
 - [x] `ci-ok` の条件に web job を足す
 
 ## P3 `feat(wasm): JSON boundary end to end`
