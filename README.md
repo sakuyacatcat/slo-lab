@@ -56,11 +56,11 @@ make check
 
 | 領域 | 確かめること | 道具 |
 | --- | --- | --- |
-| `rust` | 整形、lint、テスト、依存の版とライセンスと取得元、canary | rustfmt、clippy、cargo-deny、アーキテクチャテスト |
+| `rust` | 整形、lint、テスト、依存の版とライセンスと取得元、canary | rustfmt、clippy、proptest、cargo-deny、アーキテクチャテスト |
 | `web` | 生成した型のずれ、整形、lint、型、依存の向き、テスト、canary | Prettier、ESLint、TypeScript、dependency-cruiser、Vitest、fast-check |
 | `e2e` | ビルドした画面をブラウザで開いたときの表示 | Vite、Playwright |
 | `issue` | issue forms のずれ、下書きの検査の canary | Python の標準ライブラリ |
-| `scheduled` | 実行ごとに seed が変わる性質テスト、変異テスト、公表された脆弱性 | fast-check、cargo-mutants、cargo-deny、npm audit |
+| `scheduled` | 実行ごとに seed が変わる性質テスト、変異テスト、公表された脆弱性 | fast-check、proptest、cargo-mutants、cargo-deny、npm audit |
 
 `scheduled` は `make check` に入らない。時刻や外部のデータベースで結果が変わるからである ([ADR-0020](docs/adr/0020-scheduled-checks-and-dependabot.md))。
 
@@ -71,7 +71,7 @@ lint や検査の規則は、設定を書いただけでは効いているか分
 | 場所 | 中身 |
 | --- | --- |
 | `canary/rust/` | Rust の lint を破るコード。41 件 |
-| `web/canary/` | TypeScript の lint、型、依存の向きを破るコード。67 件 |
+| `web/canary/` | TypeScript の lint、型、依存の向きを破るコード。68 件 |
 | `issue/canary/` | 壊した定義の表と下書き。45 通り |
 
 ### コアとシェルを分け、依存の向きを固定する

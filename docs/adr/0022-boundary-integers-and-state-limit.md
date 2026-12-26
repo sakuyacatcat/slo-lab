@@ -31,6 +31,7 @@
 - 境界の型に、64 ビットの整数を置かない。整数は `u32` までにする。
 - `states` と `times` は `u32` にする。
 - 生成した TypeScript の型に `bigint` が出たら、検査で落とす。計画の P5 で、lint の規則と canary を足す。
+- 境界の型を置く Rust のコードに、`u64`、`i64`、`u128`、`i128`、`usize`、`isize` が出たら、検査で落とす。TypeScript の lint だけでは、`number` と書かれて出てくる 64 ビットの整数を見分けられないからである。
 
 ### 状態数の上限
 
@@ -125,5 +126,7 @@ Python 3.15.2、Node 26.13.1 で確かめた。状態数は `python3 prototype/c
 - 実行して確認。既定の Web のピーク (450 件/秒) を 600 秒走らせ、retry が 2 回なら、`times` は最大で 540,000 である。100 万件/秒、retry 10 回なら、430 秒で `u32` の最大値を超える。
 - 未確認。Rust の checker の状態数が、プロトタイプと同じになること。計画の P7 で確かめる。
 - 未確認。上限の値。計画の P7 で測って決める。
-- 未確認。生成した型に `bigint` が出たら落ちること。計画の P5 で規則と canary を足して確かめる。
+- 実行して確認。`web/src/generated` の型に `bigint` を書くと、ESLint の `@typescript-eslint/no-restricted-types` が落とす。`bigint[]`、`bigint | null`、組の中の `bigint` も落とす。canary に 1 件足し、web の canary は 68 件になった。規則を外すと、canary が「報告されない」で落ちた。規則の対象を別のフォルダに変えても落ちた。
+- 実行して確認。`web/src/domain` に書いた `bigint` の型と値は、報告されない。規則の対象は `generated` だけである。計算に本物の `bigint` を使うコードは正しいからである。
+- 未確認。この lint は、Rust の側の 3 つの抜け道を止めない。`usize` と `isize` は、`ts-rs` が `number` として出す。`#[ts(type = "number")]` を `u64` に付けると、出力が `number` になる。環境変数 `TS_RS_LARGE_INT` は、64 ビットの型の出力をまとめて変える。境界の型を置く作業で、Rust の側の検査を足す。
 - 未確認。Item を 2 個にしたときの状態数。設計は 1 個で調べるとしているので、数えていない。

@@ -112,7 +112,7 @@ enum FaultTime {
 - 処理能力は入力にしない。`replicas * concurrency / mean` から計算する。
 - 障害の時刻は `Scenario` にしか書けない。`Spec` の外から渡す手段がない。
 
-テンプレートは、利用者の言葉から `Spec` への関数である。`web(WebInput) -> Spec` と `batch(BatchInput) -> Spec` の 2 つを持つ。「LB」「Worker」「records」「checkpoint 間隔」という言葉はこの層にだけある。既定の `Scenario` もテンプレートが作る。Web は通常負荷とピーク負荷のそれぞれで、障害なし、処理役 1 台の停止、Store の障害を走らせる。batch は障害なしと、処理役の停止の `Sweep` を走らせる。
+テンプレートは、利用者の言葉から `Spec` への関数である。`web(WebInput)` と `batch(BatchInput)` の 2 つを持つ。どちらも、作った `Spec` を検証に通し、`Spec` か誤りを返す。値の型の受理範囲と検証の規則は [ADR-0023](adr/0023-value-ranges-and-spec-validation.md) にある。「LB」「Worker」「records」「checkpoint 間隔」という言葉はこの層にだけある。既定の `Scenario` もテンプレートが作る。Web は通常負荷とピーク負荷のそれぞれで、障害なし、処理役 1 台の停止、Store の障害を走らせる。batch は障害なしと、処理役の停止の `Sweep` を走らせる。
 
 ## エンジン
 
