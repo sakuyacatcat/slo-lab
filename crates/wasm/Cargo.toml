@@ -7,13 +7,5 @@ publish.workspace = true
 [lints]
 workspace = true
 
-[dependencies]
-slo-assess.workspace = true
-slo-check.workspace = true
-slo-kernel.workspace = true
-slo-model.workspace = true
-slo-sim.workspace = true
-slo-template.workspace = true
-
 [dev-dependencies]
 serde_json = "1.0.157"

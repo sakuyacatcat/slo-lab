@@ -6,8 +6,3 @@ publish.workspace = true
 
 [lints]
 workspace = true
-
-[dependencies]
-slo-check.workspace = true
-slo-model.workspace = true
-slo-sim.workspace = true

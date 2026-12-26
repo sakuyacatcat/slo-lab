@@ -77,11 +77,6 @@ dependencies = [
 [[package]]
 name = "slo-assess"
 version = "0.1.0"
-dependencies = [
- "slo-check",
- "slo-model",
- "slo-sim",
-]
 
 [[package]]
 name = "slo-canary"
@@ -90,17 +85,10 @@ version = "0.1.0"
 [[package]]
 name = "slo-check"
 version = "0.1.0"
-dependencies = [
- "slo-kernel",
- "slo-model",
-]
 
 [[package]]
 name = "slo-kernel"
 version = "0.1.0"
-dependencies = [
- "slo-model",
-]
 
 [[package]]
 name = "slo-model"
@@ -109,29 +97,16 @@ version = "0.1.0"
 [[package]]
 name = "slo-sim"
 version = "0.1.0"
-dependencies = [
- "slo-kernel",
- "slo-model",
-]
 
 [[package]]
 name = "slo-template"
 version = "0.1.0"
-dependencies = [
- "slo-model",
-]
 
 [[package]]
 name = "slo-wasm"
 version = "0.1.0"
 dependencies = [
  "serde_json",
- "slo-assess",
- "slo-check",
- "slo-kernel",
- "slo-model",
- "slo-sim",
- "slo-template",
 ]
 
 [[package]]

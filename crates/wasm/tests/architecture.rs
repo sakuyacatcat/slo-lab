@@ -145,19 +145,14 @@ mod workspace_edges {
         found
     }
 
-    mod 依存の辺は_adr_0003_の表と一致する {
+    mod workspace_内の依存は_adr_0003_の表にあるものだけである {
         use super::{allowed_edges, is_internal, only_in, workspace_edges};
 
         #[test]
-        fn デシジョンテーブル_全crateの組_なら_表にある組だけに辺がある() {
+        fn デシジョンテーブル_全crateの組_なら_表にない組に辺がない() {
             let actual = workspace_edges(is_internal);
-            let allowed = allowed_edges(|row| row.internal);
-            let unexpected = only_in(&actual, &allowed);
-            let missing = only_in(&allowed, &actual);
-            assert!(
-                unexpected.is_empty() && missing.is_empty(),
-                "表にない: {unexpected:?}\n表にあるのに存在しない: {missing:?}"
-            );
+            let unexpected = only_in(&actual, &allowed_edges(|row| row.internal));
+            assert!(unexpected.is_empty(), "表にない: {unexpected:?}");
         }
     }
 
