@@ -185,7 +185,7 @@ simulator は、timeout が生きている attempt に対して起きた回数�
 ```rust
 struct Finding {
 	requirement: Requirement,
-	verdict: Verdict,              // Met | NotMet
+	verdict: Verdict,              // Met | NotMet | Undetermined
 	evidence: NonEmpty<Evidence>,  // 根拠は 1 つ以上
 	assumptions: Vec<Assumption>,
 }
@@ -197,19 +197,22 @@ enum Evidence {
 }
 
 enum CheckOutcome {
-	Holds { bounds: FaultBounds, states: u64 },
+	Holds { bounds: FaultBounds, states: u32 },
 	Violated { bounds: FaultBounds, trace: Vec<Action> },
+	LimitReached { bounds: FaultBounds, states: u32 }, // 状態数の上限まで調べた。違反は見つかっていない
 }
 
 struct Assumption { kind: AssumptionKind, tested: Tested }
 enum Tested {
 	NotTested,
 	Held,
-	Broken { times: u64, scenario: Scenario },
+	Broken { times: u32, scenario: Scenario },
 }
 ```
 
 要求と根拠の対応は次のとおり。1 つの `Finding` が、根拠の示す範囲を超えた主張をしない。
+
+checker は、訪れる状態の数に上限を持つ。違反を見つけないまま上限に届いたら `LimitReached` を返す。その `Finding` は `Undetermined` にする。境界の整数を `u32` までにすることと合わせて、[ADR-0022](adr/0022-boundary-integers-and-state-limit.md) で決めた。プロトタイプには上限がない。
 
 | 要求 | 根拠 | Met の条件 |
 | --- | --- | --- |
