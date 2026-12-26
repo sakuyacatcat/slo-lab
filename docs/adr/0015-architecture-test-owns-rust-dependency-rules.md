@@ -1,6 +1,6 @@
 # ADR-0015: Rust の依存と lint の規則は、アーキテクチャテストが 1 か所で守る
 
-- 状態: 採用。ADR-0003 の「守らせる仕組み」の Rust 側と、ADR-0006 の「新しい外部の crate を足すには `deny.toml` の変更が要る」を改める
+- 状態: 採用。ADR-0003 の「守らせる仕組み」の Rust 側と、ADR-0006 の `bans` の `wrappers` と「新しい外部の crate を足すには `deny.toml` の変更が要る」を改める
 - 日付: 2026-12-26
 
 ## 背景
@@ -26,13 +26,13 @@ workspace を作って実際に壊してみると、次の 3 つは、どの検�
 3. すべての member の `Cargo.toml` が、workspace の lint を継承する。
 4. clippy の設定が、workspace の直下の `clippy.toml` だけである。member のディレクトリから直下までのどこにも、`clippy.toml` と `.clippy.toml` を置かない。
 
-表は許可の一覧であって、要求の一覧ではない。表にあってまだ使っていない依存は、宣言しなくてよい。使い始める変更で `Cargo.toml` に足す。
+表は許可の一覧であって、要求の一覧ではない。使うまで宣言しない。表にあってまだ使っていない依存は、crate の `Cargo.toml` にも、workspace の `[workspace.dependencies]` にも書かない。使い始める変更で足す。
 
 表は 1 つだけ持つ。1 行が、crate の名前、workspace 内の依存先、外部の依存先を持つ。通常の依存、開発用の依存、ビルド用の依存を区別せずに数える。別名を付けた依存は、元の crate の名前で数える。
 
 lint の継承は、`Cargo.toml` に `[lints]` と `workspace = true` の 2 行が続けて書かれていることで確かめる。同じ意味の別の書き方は落ちる。TOML を解釈する crate は足さない。
 
-新しい外部の crate を足す手順は、この表に 1 行を書くことである。`deny.toml` の `wrappers` は、表と同じ内容を二重に守る位置づけになる。
+新しい外部の crate を足す手順は、この表に 1 行を書くことである。`deny.toml` の `wrappers` は使わない。同じ規則を 2 か所に書いて、手で同期させることになるからである。`cargo-deny` は、版の重複、ライセンス、取得元だけを調べる。
 
 `rustfmt.toml` は作らない。必要な設定がない。edition は `Cargo.toml` から決まる。
 
@@ -41,7 +41,7 @@ lint の継承は、`Cargo.toml` に `[lints]` と `workspace = true` の 2 行�
 - 規則と、それを守る検査が 1 つの表に集まる。外部の crate を足す変更は、必ずその表の差分として見える。
 - `cargo metadata` はすべての種類の依存を出す。開発用の依存に紛れ込ませる抜け道がない。
 - lint の継承を文字列で調べると、判定できない書き方は不合格になる。安全な側に倒れる。
-- 表を要求の一覧にすると、空の crate が、使わない依存を宣言することになる。最初の版はそうしていた。Rust 1.101.0 の cargo は、使われていない依存に `unused dependency` の警告を出す。CI の最初の実行で 8 件出た。
+- 使う前の宣言は、固定した版の道具が警告にする。最初の版は表を要求の一覧にしていて、空の crate が使わない依存を宣言していた。Rust 1.101.0 の cargo は `unused dependency` を 8 件出した。crate から依存を外すと、今度は workspace 側の宣言に `unused workspace dependency` を 6 件出した。`cargo-deny` は、まだ使っていない crate への `wrappers` に `unused-wrapper` を 4 件出した。どれも検査は通るが、警告が常に出ている状態では、新しい警告に気づけない。
 
 ## 捨てた案
 
@@ -58,15 +58,16 @@ lint の継承は、`Cargo.toml` に `[lints]` と `workspace = true` の 2 行�
 
 ## 確認
 
-手元では Rust 1.97.1 で確かめた。固定した 1.101.0 での結果は CI で確かめた。
+固定した Rust 1.101.0 で確かめた。
 
-- 実行して確認。何も壊していない状態で、アーキテクチャテストの 4 件が通る。CI でも、Rust 1.101.0 と cargo-deny 0.22.3 で通った。
+- 実行して確認。何も壊していない状態で、整形、clippy、テスト、cargo-deny、canary の検査が通り、警告は 0 件である。使う前の宣言を残した版に戻すと、上の警告が手元でも出る。
 - 実行して確認。表にある辺 (`slo-kernel` から `slo-model`) を足しても通る。表と逆向きの辺 (`slo-model` から `slo-kernel`) を足すと落ちる。
-- 実行して確認。次の 6 通りに壊すと、テストが落ち、原因の crate かファイルの名前を出力した。
+- 実行して確認。次の 7 通りに壊すと、テストが落ち、原因の crate かファイルの名前を出力した。
 
 | 壊し方 | 出力 |
 | --- | --- |
 | `slo-kernel` に `itoa` を足す | `表にない外部の crate: ["slo-kernel -> itoa"]` |
+| `slo-kernel` に `serde` を足す | `表にない外部の crate: ["slo-kernel -> serde"]` |
 | `itoa` に別名を付け、開発用の依存として足す | 同じ |
 | `slo-kernel` から `[lints]` を消す | ``Cargo.toml に `[lints]` と `workspace = true` の 2 行がない: ["slo-kernel"]`` |
 | `crates/kernel/clippy.toml` を置く | `root の clippy.toml を隠す設定` と、そのファイルのパス |

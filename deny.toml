@@ -1,13 +1,6 @@
 [bans]
 multiple-versions = "deny"
 multiple-versions-include-dev = true
-deny = [
-    { crate = "libm", wrappers = ["slo-sim"] },
-    { crate = "serde", wrappers = ["slo-wasm"] },
-    { crate = "serde_json", wrappers = ["slo-wasm"] },
-    { crate = "ts-rs", wrappers = ["slo-wasm"] },
-    { crate = "wasm-bindgen", wrappers = ["slo-wasm"] },
-]
 
 [licenses]
 include-dev = true
