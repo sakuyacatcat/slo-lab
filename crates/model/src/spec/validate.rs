@@ -41,10 +41,7 @@ fn check_stage(stage: raw::Stage) -> Result<Stage> {
 }
 
 fn check_delivery(delivery: raw::Delivery) -> Result<Delivery> {
-    let max_attempts = field(
-        "max_attempts",
-        value(Attempts::try_new(delivery.max_attempts)),
-    );
+    let max_attempts = field("max_attempts", attempts(delivery.max_attempts));
     let redelivery = field("redelivery", check_redelivery(delivery.redelivery));
     let ack = field("ack", check_ack(delivery.ack));
     both(max_attempts, both(redelivery, ack)).map(|(max_attempts, (redelivery, ack))| Delivery {
@@ -180,14 +177,8 @@ fn check_slo(slo: raw::Slo, workload: raw::Workload) -> Result<Slo> {
 
 fn check_fault_bounds(bounds: raw::FaultBounds) -> Result<FaultBounds> {
     both(
-        field(
-            "processor_crashes",
-            value(Count::try_new(bounds.processor_crashes)),
-        ),
-        field(
-            "store_failures",
-            value(Count::try_new(bounds.store_failures)),
-        ),
+        field("processor_crashes", count(bounds.processor_crashes)),
+        field("store_failures", count(bounds.store_failures)),
     )
     .map(|(processor_crashes, store_failures)| FaultBounds {
         processor_crashes,
@@ -238,12 +229,16 @@ fn check_load(load: Load, workload: raw::Workload) -> Result<Load> {
     .map(|()| load)
 }
 
-fn at_most(limit: u32, fault: Fault, faults: &[raw::TimedFault]) -> Result<()> {
+fn at_most(limit: f64, fault: Fault, faults: &[raw::TimedFault]) -> Result<()> {
+    // 上限そのものの誤りは `check_fault_bounds` が返す。ここでは比べる相手がない。
+    let Ok(limit) = count(limit) else {
+        return Ok(());
+    };
     // 上限から 1 つずつ引く。引けなくなったら、上限を超えている。
     faults
         .iter()
         .filter(|timed| timed.fault == fault)
-        .try_fold(limit, |left, _| left.checked_sub(1))
+        .try_fold(limit.get(), |left, _| left.checked_sub(1))
         .map_or_else(|| reject(Violation::FaultsExceedBounds(fault)), |_| Ok(()))
 }
 
@@ -288,12 +283,42 @@ fn nonzero_seconds(seconds: f64) -> Result<Seconds> {
     }
 }
 
-fn nonzero_count(count: u32) -> Result<Count> {
-    if count == 0 {
+fn nonzero_count(number: f64) -> Result<Count> {
+    if number == 0.0 {
         reject(Violation::Zero)
     } else {
-        value(Count::try_new(count))
+        count(number)
     }
+}
+
+fn count(number: f64) -> Result<Count> {
+    value(
+        whole(number)
+            .ok_or(OutOfRange::Count)
+            .and_then(Count::try_new),
+    )
+}
+
+fn attempts(number: f64) -> Result<Attempts> {
+    value(
+        whole(number)
+            .ok_or(OutOfRange::Attempts)
+            .and_then(Attempts::try_new),
+    )
+}
+
+/// `u32` のどれかと等しい数だけを、その整数にする。
+fn whole(number: f64) -> Option<u32> {
+    // `f64` を `u32` に直す手段は `as` しかない。`number` 以下で最大の整数を、上の桁から決める。
+    let floor = (0..u32::BITS).rev().fold(0, |floor, bit| {
+        let next = floor + (1 << bit);
+        if f64::from(next) <= number {
+            next
+        } else {
+            floor
+        }
+    });
+    (f64::from(floor) == number).then_some(floor)
 }
 
 fn value<T>(value: Result<T, OutOfRange>) -> Result<T> {

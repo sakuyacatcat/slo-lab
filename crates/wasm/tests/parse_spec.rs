@@ -66,8 +66,9 @@ mod property {
     use proptest::prelude::*;
     use proptest::test_runner::RngSeed;
     use slo_wasm::dto::{
-        AckOrder, Delivery, Fault, FaultBounds, FaultTime, Load, Pool, Redelivery, Replication,
-        Scenario, ServiceTime, Slo, Spec, Stage, Store, StoreNodes, TimedFault, Workload,
+        AckOrder, Delivery, Fault, FaultBounds, FaultTime, Load, Number, Pool, Redelivery,
+        Replication, Scenario, ServiceTime, Slo, Spec, Stage, Store, StoreNodes, TimedFault,
+        Workload,
     };
 
     /// 環境変数 `PROPTEST_RNG_SEED` と `PROPTEST_CASES` は、この設定より優先される。
@@ -82,11 +83,9 @@ mod property {
     /// 規則を満たさない値も含む、JSON で書ける任意の `Spec`。
     pub fn spec() -> impl Strategy<Value = Spec> {
         let faults =
-            (any::<u32>(), any::<u32>()).prop_map(|(processor_crashes, store_failures)| {
-                FaultBounds {
-                    processor_crashes,
-                    store_failures,
-                }
+            (number(), number()).prop_map(|(processor_crashes, store_failures)| FaultBounds {
+                processor_crashes,
+                store_failures,
             });
         (
             stage(),
@@ -102,6 +101,13 @@ mod property {
                 faults,
                 scenarios,
             })
+    }
+
+    fn number() -> impl Strategy<Value = Number> {
+        prop_oneof![
+            any::<u32>().prop_map(Number::Integer),
+            any::<f64>().prop_map(Number::Float),
+        ]
     }
 
     fn stage() -> impl Strategy<Value = Stage> {
@@ -129,8 +135,8 @@ mod property {
             }),
         ];
         (
-            (any::<u32>(), redelivery, ack),
-            (any::<u32>(), any::<u32>(), service),
+            (number(), redelivery, ack),
+            (number(), number(), service),
             (nodes, any::<bool>()),
         )
             .prop_map(
@@ -160,7 +166,7 @@ mod property {
     fn workload() -> impl Strategy<Value = Workload> {
         prop_oneof![
             any::<(f64, f64)>().prop_map(|(normal, peak)| Workload::Open { normal, peak }),
-            any::<(u32, f64)>().prop_map(|(items, start)| Workload::Backlog { items, start }),
+            (number(), any::<f64>()).prop_map(|(items, start)| Workload::Backlog { items, start }),
         ]
     }
 
@@ -181,7 +187,7 @@ mod property {
         let fault = prop_oneof![Just(Fault::ProcessorCrash), Just(Fault::StoreFailure)];
         let at = prop_oneof![
             any::<f64>().prop_map(|time| FaultTime::At { time }),
-            any::<u32>().prop_map(|points| FaultTime::Sweep { points }),
+            number().prop_map(|points| FaultTime::Sweep { points }),
         ];
         let timed = (fault, at).prop_map(|(fault, at)| TimedFault { fault, at });
         (load, vec(timed, 0..4)).prop_map(|(load, faults)| Scenario { load, faults })
@@ -247,9 +253,51 @@ mod parse_spec {
         }
     }
 
+    mod 個数の項目に書いた数はどれも検証まで届く {
+        use serde_json::{Value, json};
+
+        use crate::defaults::web;
+
+        /// 既定の Web の `replicas` を、渡した JSON の数にする。
+        fn response(replicas: &Value) -> Value {
+            let mut spec = serde_json::to_value(web()).expect("spec is JSON");
+            spec["stage"]["pool"]["replicas"] = replicas.clone();
+            serde_json::from_str(&slo_wasm::parse_spec(&spec.to_string()))
+                .expect("response is JSON")
+        }
+
+        #[test]
+        fn 同値分割_負の整数_小数_u32を超える整数_なら_場所つきの_out_of_range() {
+            for replicas in [
+                json!(-1),
+                json!(2.5),
+                json!(4_294_967_296_u64),
+                json!(1e300),
+            ] {
+                let errors = json!([{
+                    "path": "stage.pool.replicas",
+                    "violation": { "kind": "outOfRange", "expected": "count" },
+                }]);
+                assert_eq!(
+                    response(&replicas),
+                    json!({ "kind": "err", "error": { "kind": "invalid", "errors": errors } }),
+                    "{replicas}"
+                );
+            }
+        }
+
+        #[test]
+        fn 同値分割_小数点つきで書いた整数_なら_ok_で小数点なしの同じ個数() {
+            assert_eq!(
+                response(&json!(3.0)),
+                json!({ "kind": "ok", "value": web() })
+            );
+        }
+    }
+
     mod 誤りの種類を画面が分岐できる形で返す {
         use serde_json::{Value, json};
-        use slo_wasm::dto::{AckOrder, Load, Redelivery, Spec, Workload};
+        use slo_wasm::dto::{AckOrder, Load, Number, Redelivery, Spec, Workload};
 
         use super::response;
         use crate::defaults::web;
@@ -284,17 +332,17 @@ mod parse_spec {
                     out_of_range("ratio"),
                 ),
                 (
-                    |spec| spec.stage.pool.concurrency = 1_000_001,
+                    |spec| spec.stage.pool.concurrency = Number::Integer(1_000_001),
                     "stage.pool.concurrency",
                     out_of_range("count"),
                 ),
                 (
-                    |spec| spec.stage.delivery.max_attempts = 11,
+                    |spec| spec.stage.delivery.max_attempts = Number::Integer(11),
                     "stage.delivery.max_attempts",
                     out_of_range("attempts"),
                 ),
                 (
-                    |spec| spec.stage.pool.replicas = 0,
+                    |spec| spec.stage.pool.replicas = Number::Integer(0),
                     "stage.pool.replicas",
                     json!({ "kind": "zero" }),
                 ),
@@ -315,7 +363,7 @@ mod parse_spec {
                 ),
                 (
                     |spec| {
-                        spec.faults.processor_crashes = 0;
+                        spec.faults.processor_crashes = Number::Integer(0);
                         spec.scenarios.truncate(3);
                     },
                     "scenarios[1].faults",
@@ -323,7 +371,7 @@ mod parse_spec {
                 ),
                 (
                     |spec| {
-                        spec.faults.store_failures = 0;
+                        spec.faults.store_failures = Number::Integer(0);
                         spec.scenarios.truncate(3);
                     },
                     "scenarios[2].faults",

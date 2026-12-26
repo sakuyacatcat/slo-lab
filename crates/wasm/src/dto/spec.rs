@@ -3,6 +3,14 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+/// 個数の項目に書かれた数。`f64` だけで持つと、`3` を `3.0` と書き出す。
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum Number {
+    Integer(u32),
+    Float(f64),
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
 pub struct Spec {
     pub stage: Stage,
@@ -21,7 +29,8 @@ pub struct Stage {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
 pub struct Delivery {
-    pub max_attempts: u32,
+    #[ts(type = "number")]
+    pub max_attempts: Number,
     pub redelivery: Redelivery,
     pub ack: AckOrder,
 }
@@ -42,8 +51,10 @@ pub enum AckOrder {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
 pub struct Pool {
-    pub replicas: u32,
-    pub concurrency: u32,
+    #[ts(type = "number")]
+    pub replicas: Number,
+    #[ts(type = "number")]
+    pub concurrency: Number,
     pub service: ServiceTime,
 }
 
@@ -80,8 +91,15 @@ pub enum Replication {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Workload {
-    Open { normal: f64, peak: f64 },
-    Backlog { items: u32, start: f64 },
+    Open {
+        normal: f64,
+        peak: f64,
+    },
+    Backlog {
+        #[ts(type = "number")]
+        items: Number,
+        start: f64,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
@@ -94,8 +112,10 @@ pub enum Slo {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
 pub struct FaultBounds {
-    pub processor_crashes: u32,
-    pub store_failures: u32,
+    #[ts(type = "number")]
+    pub processor_crashes: Number,
+    #[ts(type = "number")]
+    pub store_failures: Number,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
@@ -128,6 +148,11 @@ pub enum Fault {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum FaultTime {
-    At { time: f64 },
-    Sweep { points: u32 },
+    At {
+        time: f64,
+    },
+    Sweep {
+        #[ts(type = "number")]
+        points: Number,
+    },
 }

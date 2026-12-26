@@ -6,6 +6,6 @@ mod spec;
 
 pub use response::{ParseError, SpecError, SpecResponse, ValueType, Violation};
 pub use spec::{
-    AckOrder, Delivery, Fault, FaultBounds, FaultTime, Load, Pool, Redelivery, Replication,
+    AckOrder, Delivery, Fault, FaultBounds, FaultTime, Load, Number, Pool, Redelivery, Replication,
     Scenario, ServiceTime, Slo, Spec, Stage, Store, StoreNodes, TimedFault, Workload,
 };

@@ -75,7 +75,7 @@ pub fn batch(input: BatchInput) -> Result<Spec, BatchError> {
     validate(&raw::Spec {
         stage: raw::Stage {
             delivery: raw::Delivery {
-                max_attempts: input.max_attempts.get(),
+                max_attempts: input.max_attempts.get().into(),
                 redelivery: raw::Redelivery::Visibility {
                     timeout: visibility_timeout,
                 },
@@ -83,8 +83,8 @@ pub fn batch(input: BatchInput) -> Result<Spec, BatchError> {
                 ack: raw::AckOrder::AfterEffect { effect_at: 0.0 },
             },
             pool: raw::Pool {
-                replicas: input.workers.get(),
-                concurrency: 1,
+                replicas: input.workers.get().into(),
+                concurrency: 1.0,
                 service: raw::ServiceTime::Fixed(service),
             },
             store: raw::Store {
@@ -96,15 +96,15 @@ pub fn batch(input: BatchInput) -> Result<Spec, BatchError> {
             },
         },
         workload: raw::Workload::Backlog {
-            items,
+            items: items.into(),
             start: input.start.get(),
         },
         slos: vec![raw::Slo::Completion {
             deadline: input.deadline.get(),
         }],
         faults: raw::FaultBounds {
-            processor_crashes: 1,
-            store_failures: 0,
+            processor_crashes: 1.0,
+            store_failures: 0.0,
         },
         scenarios: vec![
             raw::Scenario {
@@ -115,7 +115,7 @@ pub fn batch(input: BatchInput) -> Result<Spec, BatchError> {
                 load: Load::Backlog,
                 faults: vec![raw::TimedFault {
                     fault: Fault::ProcessorCrash,
-                    at: raw::FaultTime::Sweep { points: 8 },
+                    at: raw::FaultTime::Sweep { points: 8.0 },
                 }],
             },
         ],

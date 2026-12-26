@@ -1,0 +1,19 @@
+{
+  "stage": {
+    "delivery": {
+      "max_attempts": 2,
+      "redelivery": { "kind": "clientRetry", "timeout": 1 },
+      "ack": { "kind": "afterEffect", "effect_at": 0.8 }
+    },
+    "pool": {
+      "replicas": -1,
+      "concurrency": 4,
+      "service": { "kind": "exponential", "mean": 0.02 }
+    },
+    "store": { "nodes": { "kind": "single" }, "idempotent_effect": true }
+  },
+  "workload": { "kind": "open", "normal": 200, "peak": 450 },
+  "slos": [{ "kind": "latency", "threshold": 0.3, "objective": 99 }],
+  "faults": { "processor_crashes": 1, "store_failures": 1 },
+  "scenarios": [{ "load": "normal", "faults": [] }]
+}

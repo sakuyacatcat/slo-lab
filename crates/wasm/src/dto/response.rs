@@ -7,7 +7,7 @@ use super::{Fault, Spec};
 #[derive(Serialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SpecResponse {
-    Ok { value: Spec },
+    Ok { value: Box<Spec> },
     Err { error: ParseError },
 }
 

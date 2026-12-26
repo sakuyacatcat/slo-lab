@@ -49,13 +49,13 @@ mod web {
             raw::Spec {
                 stage: raw::Stage {
                     delivery: raw::Delivery {
-                        max_attempts: 2,
+                        max_attempts: 2.0,
                         redelivery: raw::Redelivery::ClientRetry { timeout: 1.0 },
                         ack: raw::AckOrder::AfterEffect { effect_at: 0.8 },
                     },
                     pool: raw::Pool {
-                        replicas: 3,
-                        concurrency: 4,
+                        replicas: 3.0,
+                        concurrency: 4.0,
                         service: raw::ServiceTime::Exponential { mean: 0.02 },
                     },
                     store: raw::Store {
@@ -81,8 +81,8 @@ mod web {
                     },
                 ],
                 faults: raw::FaultBounds {
-                    processor_crashes: 1,
-                    store_failures: 1,
+                    processor_crashes: 1.0,
+                    store_failures: 1.0,
                 },
                 scenarios: vec![
                     scenario(Load::Normal, None),

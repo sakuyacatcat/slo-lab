@@ -1,4 +1,18 @@
 #[cfg(test)]
+mod property {
+    use proptest::test_runner::{Config, RngSeed};
+
+    /// 環境変数 `PROPTEST_RNG_SEED` と `PROPTEST_CASES` は、この設定より優先される。
+    pub fn config() -> Config {
+        Config {
+            rng_seed: RngSeed::Fixed(20_261_225),
+            failure_persistence: None,
+            ..Config::default()
+        }
+    }
+}
+
+#[cfg(test)]
 mod specs {
     use slo_model::unvalidated as raw;
     use slo_model::{
@@ -11,13 +25,13 @@ mod specs {
         raw::Spec {
             stage: raw::Stage {
                 delivery: raw::Delivery {
-                    max_attempts: 2,
+                    max_attempts: 2.0,
                     redelivery: raw::Redelivery::ClientRetry { timeout: 1.0 },
                     ack: raw::AckOrder::AfterEffect { effect_at: 0.8 },
                 },
                 pool: raw::Pool {
-                    replicas: 3,
-                    concurrency: 4,
+                    replicas: 3.0,
+                    concurrency: 4.0,
                     service: raw::ServiceTime::Exponential { mean: 0.02 },
                 },
                 store: raw::Store {
@@ -43,8 +57,8 @@ mod specs {
                 },
             ],
             faults: raw::FaultBounds {
-                processor_crashes: 2,
-                store_failures: 1,
+                processor_crashes: 2.0,
+                store_failures: 1.0,
             },
             scenarios: vec![
                 scenario(Load::Normal, &[]),
@@ -62,13 +76,13 @@ mod specs {
         raw::Spec {
             stage: raw::Stage {
                 delivery: raw::Delivery {
-                    max_attempts: 5,
+                    max_attempts: 5.0,
                     redelivery: raw::Redelivery::Visibility { timeout: 120.0 },
                     ack: raw::AckOrder::BeforeEffect,
                 },
                 pool: raw::Pool {
-                    replicas: 3,
-                    concurrency: 1,
+                    replicas: 3.0,
+                    concurrency: 1.0,
                     service: raw::ServiceTime::Fixed(33.0),
                 },
                 store: raw::Store {
@@ -80,19 +94,19 @@ mod specs {
                 },
             },
             workload: raw::Workload::Backlog {
-                items: 1_000,
+                items: 1_000.0,
                 start: 1_800.0,
             },
             slos: vec![raw::Slo::Completion { deadline: 21_600.0 }],
             faults: raw::FaultBounds {
-                processor_crashes: 1,
-                store_failures: 0,
+                processor_crashes: 1.0,
+                store_failures: 0.0,
             },
             scenarios: vec![raw::Scenario {
                 load: Load::Backlog,
                 faults: vec![raw::TimedFault {
                     fault: Fault::ProcessorCrash,
-                    at: raw::FaultTime::Sweep { points: 8 },
+                    at: raw::FaultTime::Sweep { points: 8.0 },
                 }],
             }],
         }
@@ -119,7 +133,7 @@ mod specs {
         raw::Spec {
             stage: raw::Stage {
                 delivery: raw::Delivery {
-                    max_attempts: delivery.max_attempts().get(),
+                    max_attempts: delivery.max_attempts().get().into(),
                     redelivery: match delivery.redelivery() {
                         Redelivery::ClientRetry { timeout } => raw::Redelivery::ClientRetry {
                             timeout: timeout.get(),
@@ -136,8 +150,8 @@ mod specs {
                     },
                 },
                 pool: raw::Pool {
-                    replicas: pool.replicas().get(),
-                    concurrency: pool.concurrency().get(),
+                    replicas: pool.replicas().get().into(),
+                    concurrency: pool.concurrency().get().into(),
                     service: match pool.service() {
                         ServiceTime::Exponential { mean } => {
                             raw::ServiceTime::Exponential { mean: mean.get() }
@@ -170,7 +184,7 @@ mod specs {
                     peak: peak.get(),
                 },
                 Workload::Backlog { items, start } => raw::Workload::Backlog {
-                    items: items.get(),
+                    items: items.get().into(),
                     start: start.get(),
                 },
             },
@@ -195,8 +209,8 @@ mod specs {
                 })
                 .collect(),
             faults: raw::FaultBounds {
-                processor_crashes: spec.faults().processor_crashes().get(),
-                store_failures: spec.faults().store_failures().get(),
+                processor_crashes: spec.faults().processor_crashes().get().into(),
+                store_failures: spec.faults().store_failures().get().into(),
             },
             scenarios: spec
                 .scenarios()
@@ -211,7 +225,7 @@ mod specs {
                             at: match timed.at() {
                                 FaultTime::At(time) => raw::FaultTime::At(time.get()),
                                 FaultTime::Sweep { points } => raw::FaultTime::Sweep {
-                                    points: points.get(),
+                                    points: points.get().into(),
                                 },
                             },
                         })
@@ -298,7 +312,7 @@ mod validate {
                 &open(),
                 &[
                     (
-                        |spec| spec.stage.delivery.max_attempts = 11,
+                        |spec| spec.stage.delivery.max_attempts = 11.0,
                         "stage.delivery.max_attempts",
                         OutOfRange::Attempts,
                     ),
@@ -318,12 +332,12 @@ mod validate {
                         OutOfRange::Ratio,
                     ),
                     (
-                        |spec| spec.stage.pool.replicas = 1_000_001,
+                        |spec| spec.stage.pool.replicas = 1_000_001.0,
                         "stage.pool.replicas",
                         OutOfRange::Count,
                     ),
                     (
-                        |spec| spec.stage.pool.concurrency = 1_000_001,
+                        |spec| spec.stage.pool.concurrency = 1_000_001.0,
                         "stage.pool.concurrency",
                         OutOfRange::Count,
                     ),
@@ -415,12 +429,12 @@ mod validate {
                         OutOfRange::Ratio,
                     ),
                     (
-                        |spec| spec.faults.processor_crashes = 1_000_001,
+                        |spec| spec.faults.processor_crashes = 1_000_001.0,
                         "faults.processor_crashes",
                         OutOfRange::Count,
                     ),
                     (
-                        |spec| spec.faults.store_failures = 1_000_001,
+                        |spec| spec.faults.store_failures = 1_000_001.0,
                         "faults.store_failures",
                         OutOfRange::Count,
                     ),
@@ -455,7 +469,7 @@ mod validate {
                     (
                         |spec| {
                             spec.workload = raw::Workload::Backlog {
-                                items: 1_000_001,
+                                items: 1_000_001.0,
                                 start: 1_800.0,
                             };
                         },
@@ -465,7 +479,7 @@ mod validate {
                     (
                         |spec| {
                             spec.workload = raw::Workload::Backlog {
-                                items: 1_000,
+                                items: 1_000.0,
                                 start: -0.1,
                             };
                         },
@@ -479,14 +493,232 @@ mod validate {
                     ),
                     (
                         |spec| {
-                            spec.scenarios[0].faults[0].at =
-                                raw::FaultTime::Sweep { points: 1_000_001 };
+                            spec.scenarios[0].faults[0].at = raw::FaultTime::Sweep {
+                                points: 1_000_001.0,
+                            };
                         },
                         "scenarios[0].faults[0].at.points",
                         OutOfRange::Count,
                     ),
                 ],
             );
+        }
+    }
+
+    mod 個数の項目は受理範囲にある整数だけを受け入れる {
+        use proptest::prelude::*;
+        use slo_model::unvalidated as raw;
+        use slo_model::{Load, OutOfRange, Violation, validate};
+
+        use super::{error, errors};
+        use crate::property::config;
+        use crate::specs::{backlog, open, read_back, scenario};
+
+        struct Field {
+            path: &'static str,
+            out_of_range: OutOfRange,
+            /// この項目だけを、渡した数にした構成。
+            with: fn(f64) -> raw::Spec,
+        }
+
+        const ATTEMPTS: Field = Field {
+            path: "stage.delivery.max_attempts",
+            out_of_range: OutOfRange::Attempts,
+            with: |number| {
+                let mut spec = open();
+                spec.stage.delivery.max_attempts = number;
+                spec
+            },
+        };
+
+        const COUNTS: [Field; 6] = [
+            Field {
+                path: "stage.pool.replicas",
+                out_of_range: OutOfRange::Count,
+                with: |number| {
+                    let mut spec = open();
+                    spec.stage.pool.replicas = number;
+                    spec
+                },
+            },
+            Field {
+                path: "stage.pool.concurrency",
+                out_of_range: OutOfRange::Count,
+                with: |number| {
+                    let mut spec = open();
+                    spec.stage.pool.concurrency = number;
+                    spec
+                },
+            },
+            Field {
+                path: "workload.items",
+                out_of_range: OutOfRange::Count,
+                with: |number| raw::Spec {
+                    workload: raw::Workload::Backlog {
+                        items: number,
+                        start: 1_800.0,
+                    },
+                    ..backlog()
+                },
+            },
+            Field {
+                path: "faults.processor_crashes",
+                out_of_range: OutOfRange::Count,
+                with: |number| {
+                    let mut spec = open();
+                    spec.faults.processor_crashes = number;
+                    spec.scenarios = vec![scenario(Load::Normal, &[])];
+                    spec
+                },
+            },
+            Field {
+                path: "faults.store_failures",
+                out_of_range: OutOfRange::Count,
+                with: |number| {
+                    let mut spec = open();
+                    spec.faults.store_failures = number;
+                    spec.scenarios = vec![scenario(Load::Normal, &[])];
+                    spec
+                },
+            },
+            Field {
+                path: "scenarios[0].faults[0].at.points",
+                out_of_range: OutOfRange::Count,
+                with: |number| {
+                    let mut spec = backlog();
+                    spec.scenarios[0].faults[0].at = raw::FaultTime::Sweep { points: number };
+                    spec
+                },
+            },
+        ];
+
+        fn accepts(field: &Field, number: f64) {
+            let spec = (field.with)(number);
+            let valid = validate(&spec).expect(field.path);
+            assert_eq!(read_back(&valid), spec);
+        }
+
+        fn rejects(field: &Field, number: f64) {
+            assert_eq!(
+                errors(&(field.with)(number)),
+                [error(field.path, Violation::Value(field.out_of_range))],
+                "{number}"
+            );
+        }
+
+        fn every_field_rejects(number: f64) {
+            rejects(&ATTEMPTS, number);
+            for field in &COUNTS {
+                rejects(field, number);
+            }
+        }
+
+        #[test]
+        fn 同値分割_負の整数_なら_out_of_range() {
+            every_field_rejects(-1.0);
+        }
+
+        #[test]
+        fn 同値分割_小数_なら_out_of_range() {
+            every_field_rejects(2.5);
+        }
+
+        #[test]
+        fn 同値分割_u32_に収まらない整数_なら_out_of_range() {
+            // 下の 32 ビットだけを見ると 2 になる。
+            every_field_rejects(4_294_967_298.0);
+        }
+
+        #[test]
+        fn 同値分割_nan_なら_out_of_range() {
+            every_field_rejects(f64::NAN);
+        }
+
+        #[test]
+        fn 同値分割_正と負の無限大_なら_out_of_range() {
+            every_field_rejects(f64::INFINITY);
+            every_field_rejects(f64::NEG_INFINITY);
+        }
+
+        #[test]
+        fn 境界値_count_の項目が1か1000000_なら_ok_で同じ個数が読める() {
+            for field in &COUNTS {
+                accepts(field, 1.0);
+                accepts(field, 1_000_000.0);
+            }
+        }
+
+        #[test]
+        fn 境界値_count_の項目が0か1000000の隣の値_なら_out_of_range() {
+            for field in &COUNTS {
+                rejects(field, 0.0_f64.next_down());
+                rejects(field, 0.0_f64.next_up());
+                rejects(field, 1_000_000.0_f64.next_down());
+                rejects(field, 1_000_000.0_f64.next_up());
+                rejects(field, 1_000_001.0);
+            }
+        }
+
+        #[test]
+        fn 境界値_attempts_の項目が1か10_なら_ok_で同じ個数が読める() {
+            accepts(&ATTEMPTS, 1.0);
+            accepts(&ATTEMPTS, 10.0);
+        }
+
+        #[test]
+        fn 境界値_attempts_の項目が1か10の隣の値_なら_out_of_range() {
+            rejects(&ATTEMPTS, 0.0);
+            rejects(&ATTEMPTS, 1.0_f64.next_down());
+            rejects(&ATTEMPTS, 1.0_f64.next_up());
+            rejects(&ATTEMPTS, 10.0_f64.next_down());
+            rejects(&ATTEMPTS, 10.0_f64.next_up());
+            rejects(&ATTEMPTS, 11.0);
+        }
+
+        #[test]
+        fn 境界値_負の0_なら_0_と同じ扱い() {
+            let mut spec = open();
+            spec.stage.pool.replicas = -0.0;
+            spec.faults.store_failures = -0.0;
+            spec.scenarios = vec![scenario(Load::Normal, &[])];
+            assert_eq!(
+                errors(&spec),
+                [error("stage.pool.replicas", Violation::Zero)]
+            );
+        }
+
+        fn not_whole() -> impl Strategy<Value = f64> {
+            let near_the_range = (-10.0..1_000_010.0).boxed();
+            prop_oneof![near_the_range, any::<f64>()]
+                .prop_filter("整数", |number| number.fract() != 0.0)
+        }
+
+        proptest! {
+            #![proptest_config(config())]
+
+            #[test]
+            fn 性質_受理範囲の中の任意の整数_なら_ok_で同じ個数が読める(attempts in 1..=10_u32, count in 1..=1_000_000_u32) {
+                accepts(&ATTEMPTS, attempts.into());
+                for field in &COUNTS {
+                    accepts(field, count.into());
+                }
+            }
+
+            #[test]
+            fn 性質_整数でない任意の数_なら_out_of_range(number in not_whole()) {
+                every_field_rejects(number);
+            }
+
+            #[test]
+            fn 性質_受理範囲の外の任意の整数_なら_out_of_range(
+                number in prop_oneof![
+                    (1..=u32::MAX).prop_map(|number| -f64::from(number)),
+                    (1_000_001..=u32::MAX).prop_map(f64::from),
+                    (4_294_967_296.0..=f64::MAX).prop_map(f64::trunc),
+                ]
+            ) {
+                every_field_rejects(number);
+            }
         }
     }
 
@@ -540,7 +772,7 @@ mod validate {
         #[test]
         fn 境界値_処理役の数が0_なら_zero() {
             let mut spec = open();
-            spec.stage.pool.replicas = 0;
+            spec.stage.pool.replicas = 0.0;
             assert_eq!(
                 errors(&spec),
                 [error("stage.pool.replicas", Violation::Zero)]
@@ -550,7 +782,7 @@ mod validate {
         #[test]
         fn 境界値_同時処理数が0_なら_zero() {
             let mut spec = open();
-            spec.stage.pool.concurrency = 0;
+            spec.stage.pool.concurrency = 0.0;
             assert_eq!(
                 errors(&spec),
                 [error("stage.pool.concurrency", Violation::Zero)]
@@ -561,7 +793,7 @@ mod validate {
         fn 境界値_item_の数が0_なら_zero() {
             let mut spec = backlog();
             spec.workload = raw::Workload::Backlog {
-                items: 0,
+                items: 0.0,
                 start: 1_800.0,
             };
             assert_eq!(errors(&spec), [error("workload.items", Violation::Zero)]);
@@ -597,7 +829,7 @@ mod validate {
         #[test]
         fn 境界値_sweep_の点の数が0_なら_zero() {
             let mut spec = backlog();
-            spec.scenarios[0].faults[0].at = raw::FaultTime::Sweep { points: 0 };
+            spec.scenarios[0].faults[0].at = raw::FaultTime::Sweep { points: 0.0 };
             assert_eq!(
                 errors(&spec),
                 [error("scenarios[0].faults[0].at.points", Violation::Zero)]
@@ -632,12 +864,12 @@ mod validate {
         fn 境界値_backlog_の開始時刻と障害の上限が0_なら_ok() {
             let mut spec = backlog();
             spec.workload = raw::Workload::Backlog {
-                items: 1_000,
+                items: 1_000.0,
                 start: 0.0,
             };
             spec.faults = raw::FaultBounds {
-                processor_crashes: 0,
-                store_failures: 0,
+                processor_crashes: 0.0,
+                store_failures: 0.0,
             };
             spec.scenarios = vec![scenario(Load::Backlog, &[])];
             assert_eq!(errors(&spec), []);
@@ -740,7 +972,7 @@ mod validate {
         #[test]
         fn デシジョンテーブル_open_の場面のsweep_なら_workload_mismatch() {
             let mut spec = open();
-            spec.scenarios[1].faults[0].at = raw::FaultTime::Sweep { points: 8 };
+            spec.scenarios[1].faults[0].at = raw::FaultTime::Sweep { points: 8.0 };
             assert_eq!(
                 errors(&spec),
                 [error(
@@ -760,7 +992,7 @@ mod validate {
 
     mod 場面の障害は種類ごとに_fault_bounds_を超えない {
         use slo_model::unvalidated as raw;
-        use slo_model::{Fault, Load, Violation};
+        use slo_model::{Fault, Load, OutOfRange, Violation};
 
         use super::{error, errors};
         use crate::specs::{open, scenario};
@@ -772,8 +1004,8 @@ mod validate {
         fn with_scenarios(scenarios: Vec<raw::Scenario>) -> raw::Spec {
             raw::Spec {
                 faults: raw::FaultBounds {
-                    processor_crashes: 2,
-                    store_failures: 1,
+                    processor_crashes: 2.0,
+                    store_failures: 1.0,
                 },
                 scenarios,
                 ..open()
@@ -820,6 +1052,41 @@ mod validate {
                 scenario(Load::Peak, &[CRASH, CRASH, STORE]),
             ]);
             assert_eq!(errors(&spec), []);
+        }
+
+        #[test]
+        fn 同値分割_上限が受理範囲の外_なら_上限の誤りだけを返し回数と比べない() {
+            for limit in [-1.0, 0.5, f64::NAN] {
+                let mut spec = with_scenarios(vec![scenario(Load::Normal, &[CRASH, STORE])]);
+                spec.faults.processor_crashes = limit;
+                assert_eq!(
+                    errors(&spec),
+                    [error(
+                        "faults.processor_crashes",
+                        Violation::Value(OutOfRange::Count)
+                    )],
+                    "{limit}"
+                );
+            }
+        }
+
+        #[test]
+        fn デシジョンテーブル_片方の上限が受理範囲の外で_もう片方の障害が超過_なら_両方返す() {
+            let mut spec = with_scenarios(vec![scenario(Load::Normal, &[CRASH, STORE, STORE])]);
+            spec.faults.processor_crashes = -1.0;
+            assert_eq!(
+                errors(&spec),
+                [
+                    error(
+                        "faults.processor_crashes",
+                        Violation::Value(OutOfRange::Count)
+                    ),
+                    error(
+                        "scenarios[0].faults",
+                        Violation::FaultsExceedBounds(Fault::StoreFailure)
+                    ),
+                ]
+            );
         }
     }
 
@@ -869,8 +1136,8 @@ mod validate {
         #[test]
         fn 同値分割_互いに関係のない6つの誤り_なら_木の順に6つとも返す() {
             let mut spec = open();
-            spec.stage.delivery.max_attempts = 0;
-            spec.stage.pool.replicas = 0;
+            spec.stage.delivery.max_attempts = 0.0;
+            spec.stage.pool.replicas = 0.0;
             spec.workload = raw::Workload::Open {
                 normal: 450.0,
                 peak: 200.0,
@@ -931,6 +1198,23 @@ mod validate {
                 [
                     error("slos[0]", Violation::WorkloadMismatch),
                     error("slos[0].deadline", Violation::Zero),
+                ]
+            );
+        }
+
+        #[test]
+        fn 同値分割_小数の個数と関係のない誤り_なら_両方を返す() {
+            let mut spec = open();
+            spec.stage.pool.replicas = 2.5;
+            spec.slos[1] = raw::Slo::Latency {
+                threshold: 0.0,
+                objective: 0.99,
+            };
+            assert_eq!(
+                errors(&spec),
+                [
+                    error("stage.pool.replicas", Violation::Value(OutOfRange::Count)),
+                    error("slos[1].threshold", Violation::Zero),
                 ]
             );
         }
