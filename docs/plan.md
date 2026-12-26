@@ -133,8 +133,8 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 - [x] 単体: `make scheduled-pbt`、`make scheduled-rust-mutants`、`make scheduled-web-audit` が通る。`make scheduled-rust-advisories` は sandbox の外で通る。`make check` は定期実行の検査を走らせない
 - [x] 実物 1: Rust のテストを弱めると、変異テストが見逃した変異を出して落ちる。固定の seed を消すと canary が落ちる。偽の性質を書くと seed が出る。戻す
 - [x] 実物 2: `wasm-bindgen` の版を 1 つ前に下げたプルリクエストを手で作る。CI の 4 つの job は、人の手を入れずに全部成功した。wasm-pack が対応する CLI を自分でビルドした。結果を記録して閉じた
-- [ ] 実物 3: GitHub の上で、この workflow がプルリクエストから走って通る
-- [ ] 性能: 指標は定期実行の所要時間。30 分を超えたら失敗
+- [x] 実物 3: GitHub の上で、この workflow がプルリクエストから走って通る。commit `1071ea9` の実行で成功した
+- [x] 性能: 指標は定期実行の所要時間。30 分を超えたら失敗。commit `1071ea9` の実行は 50 秒だった
 - [ ] merge のあとに確かめる: Dependabot が 4 つの対象を認識する
 - [ ] merge のあとに確かめる: 定期実行を手動で起動できる。`fail` を付けて起動すると issue が立つ
 - [x] 自動マージは設定しない。運用者が決める

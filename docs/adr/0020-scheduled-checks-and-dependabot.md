@@ -100,5 +100,5 @@ Rust 1.101.0、Node 26.13.1、cargo-mutants 27.1.0、cargo-deny 0.20.2 で確か
 - 実行して確認。StrykerJS 10.2.0 と 10.1.1 を、別のフォルダで lockfile から作り直して `npm audit` にかけた。どちらも同じ 5 件を出した。StrykerJS なしでは 0 件だった。
 - 実行して確認。依存の更新の予行演習として、`wasm-bindgen` を 0.2.130 から 0.2.129 に変えただけのプルリクエストを出した。CI の 4 つの job は、人の手を入れずに全部成功した。wasm-pack が対応する CLI の 0.2.129 を自分でビルドした。CLI の cache は当たらず、`web` は 239 秒、`e2e` は 207 秒だった。結果を記録して、merge せずに閉じた。
 - 文書で確認。`cargo-mutants` 27.1.0 の SHA-256 は、GitHub の release の記録と一致する。2 つの YAML は、公開されている schema に合う。
-- 未確認。GitHub の上の workflow。Linux での道具の導入、所要時間、token の権限。この変更のプルリクエストで確かめる。
+- 実行して確認。この変更のプルリクエストで、workflow が GitHub の上で走って成功した。job は 50 秒で、検査の step は 28 秒だった。2 つの道具の checksum は一致し、`cargo-mutants` は Linux の上で 5 つの変異を試して見逃しが 0 だった。`cargo-deny` 0.22.3 は `advisories ok` を、`npm audit` は 0 件を返した。プルリクエストでの実行なので、issue は立てていない。
 - 未確認。Dependabot が 4 つの対象を認識すること。issue を立てる step が実際に動くこと。どちらも merge のあとで確かめる。
