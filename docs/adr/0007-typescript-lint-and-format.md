@@ -1,6 +1,6 @@
 # ADR-0007: TypeScript は ESLint、Prettier、dependency-cruiser で検査し、TypeScript は 6 系に固定する
 
-- 状態: 採用
+- 状態: 採用。パッケージ管理と `@vitest/eslint-plugin` の版は ADR-0017 で、規則を止める方法と追加の規則は ADR-0018 で改めた
 - 日付: 2026-12-25
 
 ## 背景
