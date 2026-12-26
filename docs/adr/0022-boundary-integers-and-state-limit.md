@@ -128,5 +128,7 @@ Python 3.15.2、Node 26.13.1 で確かめた。状態数は `python3 prototype/c
 - 未確認。上限の値。計画の P7 で測って決める。
 - 実行して確認。`web/src/generated` の型に `bigint` を書くと、ESLint の `@typescript-eslint/no-restricted-types` が落とす。`bigint[]`、`bigint | null`、組の中の `bigint` も落とす。canary に 1 件足し、web の canary は 68 件になった。規則を外すと、canary が「報告されない」で落ちた。規則の対象を別のフォルダに変えても落ちた。
 - 実行して確認。`web/src/domain` に書いた `bigint` の型と値は、報告されない。規則の対象は `generated` だけである。計算に本物の `bigint` を使うコードは正しいからである。
-- 未確認。この lint は、Rust の側の 3 つの抜け道を止めない。`usize` と `isize` は、`ts-rs` が `number` として出す。`#[ts(type = "number")]` を `u64` に付けると、出力が `number` になる。環境変数 `TS_RS_LARGE_INT` は、64 ビットの型の出力をまとめて変える。境界の型を置く作業で、Rust の側の検査を足す。
+- 実行して確認。TypeScript の lint だけでは足りなかった。検査を足す前、境界の型に `usize` を置いても `make check` は全部通り、生成された型は `number` だった。
+- 実行して確認。`crates/wasm/src` のソースに `u64`、`i64`、`u128`、`i128`、`usize`、`isize` が 1 行でもあると、テストが落ち、その行を出す。何にも使われていない `usize` の field を足しても落ちた。`#[ts(type = "number")]` を付けた `u64` も落ちる。
+- 未確認。この検査は、別の crate で定義した型の別名を見ない。環境変数 `TS_RS_LARGE_INT` も見ない。
 - 未確認。Item を 2 個にしたときの状態数。設計は 1 個で調べるとしているので、数えていない。
