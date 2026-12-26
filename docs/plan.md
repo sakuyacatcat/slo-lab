@@ -149,7 +149,7 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 - [x] 待つ相手: P4
 - [x] 作るもの: 定義の表 `issue/kinds.json`、道具 `issue/tool.py`、生成した issue forms、canary、聞き取りの skill。判断は ADR-0021 にある
 - [ ] 見える結果: エージェントに issue の登録を頼むと、足りない必須の項目だけを聞かれ、下書きを見せられ、承認すると issue ができる
-- [x] 単体: `make issue` が通る。`make check` と CI の `issue` job に入り、`ci-ok` が待つ
+- [x] 単体: `make issue` が通る。`make check` と CI の `issue` job に入り、`ci-ok` が待つ。CI の `issue` job は 6 秒で成功した
 - [x] 単体: canary が、表の壊し方 12 通り、下書きの壊し方 21 通り、`create` の壊し方 3 通りをすべて報告する。正しい下書きの例 6 件が、決めた本文になる
 - [x] 単体: `.github/ISSUE_TEMPLATE/` を手で 1 行変えると、`issue-forms` が落ちる
 - [x] 実物 1: 必須の項目を 1 つ欠いた下書きで `create` を呼ぶ。issue はできず、誤りが項目の名前つきで出れば合格。偽の `gh` で確かめた。`gh` は 1 回も呼ばれなかった
