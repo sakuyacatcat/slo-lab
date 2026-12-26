@@ -1,5 +1,5 @@
 # 生成物。issue/kinds.json を直し、make issue-forms-write で作り直す。
-name: "作業"
+name: "計画外の作業"
 description: "計画の段階に入っていない作業を 1 件書く。"
 title: "作業: "
 labels:

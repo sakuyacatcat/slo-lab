@@ -14,6 +14,7 @@ ID = r"[A-Za-z0-9_-]+"
 TYPES = {"textarea", "input", "dropdown"}
 PLACEHOLDERS = {"tbd", "todo", "n/a", "-", "...", "_no response_", "未定", "不明", "あとで"}
 TITLE_MAX = 80
+NAME_MIN = 3
 HEADER = "# 生成物。issue/kinds.json を直し、make issue-forms-write で作り直す。\n"
 
 
@@ -32,6 +33,9 @@ def table_errors(table):
             found.append(f"reserved-kind {name}")
         if kinds.count(name) > 1:
             found.append(f"duplicate-kind {name}")
+        # GitHub は、名前が 3 文字に満たない form を選択肢に出さない。
+        if len(kind["name"]) < NAME_MIN:
+            found.append(f"short-name {name}")
         if not kind["labels"]:
             found.append(f"no-label {name}")
         if len(set(kind["labels"])) < len(kind["labels"]):

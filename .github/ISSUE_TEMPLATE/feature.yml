@@ -1,5 +1,5 @@
 # 生成物。issue/kinds.json を直し、make issue-forms-write で作り直す。
-name: "機能"
+name: "機能の追加"
 description: "計画の段階に入っていない、道具の動きの追加や変更を 1 件書く。"
 title: "機能: "
 labels:

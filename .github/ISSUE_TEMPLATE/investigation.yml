@@ -1,5 +1,5 @@
 # 生成物。issue/kinds.json を直し、make issue-forms-write で作り直す。
-name: "調査"
+name: "調べる問い"
 description: "走らせるか読めば答えが出る問いを 1 件書く。"
 title: "調べる: "
 labels:

@@ -60,7 +60,7 @@
     },
     {
       "id": "task",
-      "name": "作業",
+      "name": "計画外の作業",
       "description": "計画の段階に入っていない作業を 1 件書く。",
       "title_prefix": "作業: ",
       "labels": [
@@ -206,7 +206,7 @@
     },
     {
       "id": "feature",
-      "name": "機能",
+      "name": "機能の追加",
       "description": "計画の段階に入っていない、道具の動きの追加や変更を 1 件書く。",
       "title_prefix": "機能: ",
       "labels": [
@@ -300,7 +300,7 @@
     },
     {
       "id": "investigation",
-      "name": "調査",
+      "name": "調べる問い",
       "description": "走らせるか読めば答えが出る問いを 1 件書く。",
       "title_prefix": "調べる: ",
       "labels": [
