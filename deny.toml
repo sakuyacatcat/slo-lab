@@ -1,0 +1,19 @@
+[bans]
+multiple-versions = "deny"
+multiple-versions-include-dev = true
+deny = [
+    { crate = "libm", wrappers = ["slo-sim"] },
+    { crate = "serde", wrappers = ["slo-wasm"] },
+    { crate = "serde_json", wrappers = ["slo-wasm"] },
+    { crate = "ts-rs", wrappers = ["slo-wasm"] },
+    { crate = "wasm-bindgen", wrappers = ["slo-wasm"] },
+]
+
+[licenses]
+include-dev = true
+private = { ignore = true }
+allow = ["Apache-2.0", "MIT"]
+
+[sources]
+unknown-git = "deny"
+unknown-registry = "deny"

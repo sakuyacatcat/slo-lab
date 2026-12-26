@@ -1,0 +1,32 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "canary/rust"]
+default-members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+slo-assess = { path = "crates/assess" }
+slo-check = { path = "crates/check" }
+slo-kernel = { path = "crates/kernel" }
+slo-model = { path = "crates/model" }
+slo-sim = { path = "crates/sim" }
+slo-template = { path = "crates/template" }
+
+[workspace.lints.clippy]
+as_conversions = "deny"
+dbg_macro = "deny"
+disallowed_methods = "deny"
+disallowed_types = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"
+panic = "deny"
+print_stderr = "deny"
+print_stdout = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+unwrap_used = "deny"
