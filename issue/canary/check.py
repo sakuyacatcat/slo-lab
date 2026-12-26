@@ -47,6 +47,7 @@ TABLE_BREAKS = {
     "選択肢のない dropdown": lambda t: t["kinds"][0]["fields"][4].update(options=[]),
     "選択肢のある textarea": lambda t: t["kinds"][0]["fields"][0].update(options=["a"]),
     "ラベルのない種類": lambda t: t["kinds"][1].update(labels=[]),
+    "2 文字の名前": lambda t: t["kinds"][1].update(name="作業"),
     "種類の重複": lambda t: t["kinds"][2].update(id="task"),
     "種類の id に斜線": lambda t: t["kinds"][2].update(id="a/b"),
     "config という種類": lambda t: t["kinds"][2].update(id="config"),

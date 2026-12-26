@@ -37,6 +37,7 @@ create 必須の項目がない: missing-required decision.blocks
 下書き 題と項目の 4 か所: prefixed-title title
 表 2 か所: no-label task
 表 2 か所: unknown-type decision.question
+表 2 文字の名前: short-name task
 表 config という種類: reserved-kind config
 表 id に空白: bad-id decision.q uestion
 表 id の重複: duplicate-id decision.blocks
