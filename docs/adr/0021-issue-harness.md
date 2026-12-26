@@ -137,6 +137,7 @@ GitHub には issue forms がある。`.github/ISSUE_TEMPLATE/` に YAML を置�
 - 領域 `issue` を `Makefile` に足す。`make check` と CI に入れる。
 - `issue-forms`。`forms` を作り直し、`.github/ISSUE_TEMPLATE/` と一致することを確かめる。
 - `issue-canary`。わざと壊した表と下書きに本物の道具をかけ、報告が `issue/canary/expected.txt` と一致することを確かめる。報告が足りなくても、多くても落ちる。
+- `issue/canary/form-body.md` は、GitHub の画面の form が実際に作った本文である。canary は、同じ値の下書きから `create` が `gh` に渡す本文が、これと 1 バイトも違わないことを確かめる。
 - canary は `PATH` に偽の `gh` だけを置く。偽の `gh` は、呼ばれた引数と標準入力を記録する。検査を通らない下書きでは `gh` が呼ばれないこと、同じ題があれば `gh issue create` が呼ばれないことを、記録で確かめる。
 - `issue/examples/` に、種類ごとに 1 件の正しい下書きと、その `show` の出力を置く。canary は、`show` の出力と、`create` が `gh` に渡す内容の両方を、保存した出力と比べる。運用者が見て承認したものと、送るものが同じになる。
 - `issue-forms-write` は検査ではない。`.github/ISSUE_TEMPLATE/` を書き直す。
@@ -200,9 +201,11 @@ Python 3.10.22、3.11.18、3.15.2、Ruby 2.6.10 (Psych 3.1.0、libyaml 0.2.1)、
 - 実行して確認。main に入ったあと、GitHub の画面で 7 つのファイルを開いた。`bug`、`check-gap`、`decision` は form として表示され、項目の並びと必須の印が表と一致した。`config.yml` に誤りの表示はなく、白紙の issue には「Maintainers only」と出た。
 - 実行して確認。`task`、`feature`、`investigation` は、GitHub が「Name is too short (minimum is 3 characters)」と表示し、選択肢に出さなかった。名前は「作業」「機能」「調査」の 2 文字だった。YAML としては正しいので、読み戻しの確認では見つからなかった。名前を 3 文字以上に変え、`short-name` の検査を足した。main にあった表にこの検査をかけると、GitHub が弾いた 3 つをそのまま報告した。検査を外すと canary が落ちた。
 - 実行して確認。名前を直した版を push し、そのブランチの上で 3 つのファイルを GitHub の画面で開いた。3 つとも form として表示され、誤りの表示は消えた。GitHub は、既定のブランチでなくても、ファイルの画面で form を検査する。
-- 未確認。issue の新規作成の画面に 6 つが並ぶこと。この画面は既定のブランチを読む。直した版が main に入ったあとに確かめる。
+- 実行して確認。直した版が main に入ったあと、issue の新規作成の画面に 6 つの form が並んだ。「機能の追加」を開くと、題に `機能: ` が入っていた。
 - 未確認。GitHub の API の `isBlankIssuesEnabled` は `true` を返す。画面は白紙の issue を「Maintainers only」としている。食い違いの理由は調べていない。
-- 未確認。画面から作った issue の本文が、道具の組み立てる本文と同じ形か。merge のあとに、画面から 1 件作って比べる。違えば、道具の組み立て方を合わせる。
+- 実行して確認。画面の「機能の追加」の form から issue を 1 件作り、同じ値の下書きを道具にかけた結果と比べた。題とラベルは一致した。本文は、道具が末尾に改行を 1 つ多く付ける点だけが違った。見出し、空行、空の項目の `_No response_`、複数行の値は一致した。作った issue は閉じた。
+- 実行して確認。道具から末尾の改行を外した。画面が作った本文を `issue/canary/form-body.md` に保存し、`create` が `gh` に渡す本文と 1 バイトずつ比べる検査にした。末尾の改行を戻す、空の項目の書き方を変える、見出しの階層を変える、項目の間の空行を減らす、保存した本文に改行を足す、の 5 通りは、どれも `make issue` を失敗させた。
+- 実行して確認。画面の `dropdown` は、最初の選択肢を選んだ状態で開く。「関数型コアに触るか」は「触る」が選ばれている。
 - 未確認。本物の `gh` で `create` が issue を作ること。同じ題で 2 回呼ぶと 2 回目が失敗すること。ラベルがないときに `gh` がどう失敗するか。最初の 1 件を登録するときに確かめる。
 - 未確認。`gh` を道具のあるフォルダで走らせること。canary は見ていない。
 - 未確認。`.claude/settings.json` で `gh issue create` を禁じても、`create` が動くこと。運用者が設定を足したら確かめる。
