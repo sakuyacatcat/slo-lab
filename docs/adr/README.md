@@ -22,3 +22,4 @@
 | [0016](0016-checks-run-through-make.md) | 検査のコマンドは Makefile に 1 か所で書き、CI は make を呼ぶ | 採用 |
 | [0017](0017-npm-for-web-packages.md) | web のパッケージ管理は npm にする | 採用 |
 | [0018](0018-web-rules-and-canary.md) | web の規則は、本物の設定に canary を通して守る | 採用 |
+| [0019](0019-wasm-boundary-build-and-checks.md) | Wasm の境界は wasm-pack で作り、型の生成、境界のテスト、画面のテストで守る | 採用 |

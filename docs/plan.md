@@ -47,7 +47,7 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 | P0 | `docs/`、`prototype/` |
 | P1 | `Cargo.toml`、`Cargo.lock`、`rust-toolchain.toml`、`clippy.toml`、`deny.toml`、`.gitignore`、`crates/*/Cargo.toml`、`crates/*/src/lib.rs`、`crates/wasm/tests/architecture.rs`、`canary/rust/`、`Makefile`、`.github/workflows/ci.yml`、`docs/adr/`、`docs/plan.md` |
 | P2 | `web/` (`src/engine`、`e2e` を除く)、`.node-version`、`.gitignore`、`Makefile`、`.github/workflows/ci.yml` の web job、`docs/adr/`、`docs/plan.md` |
-| P3 | `crates/wasm/`、`fixtures/`、`web/src/engine/`、`web/src/generated/`、`web/e2e/`、`web/playwright.config.ts`、`web/.dependency-cruiser.cjs`、`web/eslint.config.js`、`web/tsconfig.json`、`web/package.json`、`Makefile`、`.github/workflows/ci.yml` の e2e job |
+| P3 | `crates/wasm/`、`Cargo.lock`、`deny.toml`、`fixtures/`、`web/src/engine/`、`web/src/generated/`、`web/src/app/`、`web/index.html`、`web/e2e/`、`web/playwright.config.ts`、`web/canary/`、`web/.dependency-cruiser.cjs`、`web/eslint.config.js`、`web/tsconfig.json`、`web/package.json`、`web/package-lock.json`、`web/.gitignore`、`.gitignore`、`Makefile`、`.github/workflows/ci.yml`、`docs/adr/`、`docs/plan.md` |
 | P4 | `.github/dependabot.yml`、`.github/workflows/scheduled.yml` |
 | P5 | `crates/model/`、`crates/template/`、`crates/wasm/src/dto/`、`web/src/generated/`、`fixtures/spec/` |
 | P6 | `crates/kernel/` |
@@ -113,15 +113,18 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 
 ## P3 `feat(wasm): JSON boundary end to end`
 
-- [ ] 待つ相手: P2
-- [ ] 作るもの: 受け取った JSON の文字列を parse して同じ内容を返す関数 1 つ。Rust から Wasm、Worker、画面まで通す
-- [ ] 見える結果: ビルドした画面を開くと、Worker ごしに Wasm が返した文字列が表示される
-- [ ] 単体: `fixtures/echo/` の入力と期待する出力を、Rust のネイティブのテストと、実物の Wasm を読み込んだ Vitest の両方が読み、どちらも一致する
-- [ ] 単体: `ts-rs` が型を `web/src/generated/` に書き出す。CI が再生成して `git diff --exit-code` を通す
-- [ ] 実物 1: Playwright が `vite build` の出力を `vite preview` で開き、表示された文字列が fixture の期待値と等しいことを確かめる
-- [ ] 実物 2: Rust の型の field 名を 1 つ変えて、生成した型を commit しない。CI の差分検査が落ちれば合格。戻す
-- [ ] 性能: 指標は Wasm の gzip 後の大きさ。`gzip -c | wc -c` で測る。100 kB を超えたら失敗
-- [ ] 未確認だった点を確かめる: newtype が branded type として出力される (ADR-0004)。`wasm-pack` の出力を Vite がプラグインなしで読む (ADR-0011)
+- [x] 待つ相手: P2
+- [x] 作るもの: 受け取った JSON の文字列を parse して同じ内容を返す関数 `echo` を 1 つ。Rust から Wasm、Worker、画面まで通す。判断は ADR-0019 にある
+- [x] 見える結果: ビルドした画面を開くと、Worker ごしに Wasm が返した文字列が表示される
+- [x] 単体: `fixtures/echo/` の入力と期待する出力を、Rust のネイティブのテストと、実物の Wasm を読み込んだ Vitest の両方が読み、どちらも一致する
+- [x] 単体: `ts-rs` が型を書き出す。`make web-gen` が作り直して `web/src/generated` と比べ、違えば落とす
+- [x] 実物 1: Playwright が `vite build` の出力を `vite preview` で開き、表示された文字列が fixture の期待値と等しいことを確かめる
+- [x] 実物 2: Rust の型を変えて、生成した型を作り直さない。`make web-gen` が落ちれば合格。戻す
+- [x] 実物 3: `echo` の出力を変える、Worker が別の文字列を返す、`ui` から Wasm を import する、`engine` に型アサーションを書く、fixture を 1 つ欠けさせる。どれも対応する検査が落ちれば合格。戻す
+- [x] 性能: 指標は Wasm の gzip 後の大きさ。`gzip -c | wc -c` で測る。100 kB を超えたら失敗。52,149 バイトだった
+- [x] 未確認だった点を確かめる: newtype が branded type として出力される (ADR-0004)。`wasm-pack` の出力を Vite がプラグインなしで読む (ADR-0011)
+- [ ] 実物 4: GitHub の上で `rust`、`web`、`e2e` の 3 つの job が通り、`ci-ok` が成功する
+- [ ] 未確認だった点を確かめる: Linux の上で wasm-pack が `wasm-bindgen` の CLI をどう用意するかと、その所要時間
 
 ## P4 `chore(ci): Dependabot and scheduled checks`
 
@@ -138,6 +141,7 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 
 - [ ] 待つ相手: P3
 - [ ] 作るもの: design.md の「型」の節の全部。値の型、`Spec`、検証エラー、`web()` と `batch()`、境界の型と parse
+- [ ] 先に決める: 64 ビットの整数を境界でどう渡すか。`ts-rs` は `bigint` を出すが、`JSON.parse` は `number` を返す (ADR-0019)
 - [ ] 見える結果: 不正な `Spec` の JSON を渡すと、誤りが項目の場所つきで全部返る
 - [ ] 単体: 値の型ごとに、境界値と同値分割の例示テスト。受理範囲の性質テスト。JSON の往復の性質テスト
 - [ ] 単体: 型の取り違えがコンパイルで止まることを doctest の `compile_fail` で確かめる。`Seconds` を `Rate` の引数に渡す、など
@@ -241,6 +245,7 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 
 - [ ] 待つ相手: P11、GitHub Pages の有効化
 - [ ] 作るもの: main への merge で Pages に配信する workflow
+- [ ] 先に決める: Vite の base の指定。今は `/` でビルドしている (ADR-0019)
 - [ ] 見える結果: 公開の URL で SLO Lab が開く
 - [ ] 単体: workflow の構文検査
 - [ ] 実物: 公開の URL に対して、P11 の実物 1 を走らせる
