@@ -23,3 +23,4 @@
 | [0017](0017-npm-for-web-packages.md) | web のパッケージ管理は npm にする | 採用 |
 | [0018](0018-web-rules-and-canary.md) | web の規則は、本物の設定に canary を通して守る | 採用 |
 | [0019](0019-wasm-boundary-build-and-checks.md) | Wasm の境界は wasm-pack で作り、型の生成、境界のテスト、画面のテストで守る | 採用 |
+| [0020](0020-scheduled-checks-and-dependabot.md) | 決定的にできない検査は週 1 回の定期実行に置き、依存の更新は Dependabot に任せる | 採用 |

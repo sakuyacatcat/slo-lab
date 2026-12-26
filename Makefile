@@ -3,7 +3,8 @@
 .PHONY: help check \
 	rust rust-fmt rust-lint rust-test rust-deny rust-canary \
 	web web-gen web-gen-write web-fmt web-lint web-typecheck web-arch web-test web-canary \
-	e2e e2e-test
+	e2e e2e-test \
+	scheduled scheduled-pbt scheduled-rust-mutants scheduled-rust-advisories scheduled-web-audit
 
 export WASM_PACK_CACHE ?= $(CURDIR)/.wasm-pack-cache
 export PLAYWRIGHT_BROWSERS_PATH ?= $(CURDIR)/.playwright-browsers
@@ -11,7 +12,7 @@ export PLAYWRIGHT_BROWSERS_PATH ?= $(CURDIR)/.playwright-browsers
 WASM := web/wasm/slo_wasm_bg.wasm
 
 help: ## この一覧を出す
-	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9-]+:.*## / {printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9-]+:.*## / {printf "  %-26s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 check: rust web e2e ## すべての検査を走らせる
 
@@ -77,3 +78,21 @@ e2e: e2e-test ## ビルドした画面の検査をすべて走らせる。CI の
 e2e-test: $(WASM) ## 画面をビルドしてブラウザで開き、表示を確かめる
 	cd web && node_modules/.bin/vite build
 	cd web && node_modules/.bin/playwright test --config playwright.config.ts
+
+# 時刻、乱数、外部のデータベースで結果が変わる検査と、時間のかかる検査。check には入れない (ADR-0005)。
+
+scheduled: scheduled-pbt scheduled-rust-mutants scheduled-rust-advisories scheduled-web-audit ## 定期実行の検査をすべて走らせる。scheduled の workflow はこれを呼ぶ
+
+# 落ちた seed は VITE_FC_SEED で渡すと再現できる。
+scheduled-pbt: ## web の性質テストを、実行ごとに変わる seed で、回数を増やして走らせる
+	cd web && VITE_FC_SEED=$${VITE_FC_SEED:-$$(date +%s)} VITE_FC_NUM_RUNS=10000 \
+		node_modules/.bin/vitest run --config vitest.config.ts $$(grep -rl '@fast-check/vitest' src)
+
+scheduled-rust-mutants: ## Rust のコードを 1 か所ずつ壊し、どれもテストが落ちることを確かめる
+	cargo mutants
+
+scheduled-rust-advisories: ## Rust の依存に、公表された脆弱性がないことを確かめる
+	cargo deny check advisories
+
+scheduled-web-audit: ## web の依存に、公表された脆弱性がないことを確かめる
+	cd web && npm audit

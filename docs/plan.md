@@ -48,7 +48,7 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 | P1 | `Cargo.toml`、`Cargo.lock`、`rust-toolchain.toml`、`clippy.toml`、`deny.toml`、`.gitignore`、`crates/*/Cargo.toml`、`crates/*/src/lib.rs`、`crates/wasm/tests/architecture.rs`、`canary/rust/`、`Makefile`、`.github/workflows/ci.yml`、`docs/adr/`、`docs/plan.md` |
 | P2 | `web/` (`src/engine`、`e2e` を除く)、`.node-version`、`.gitignore`、`Makefile`、`.github/workflows/ci.yml` の web job、`docs/adr/`、`docs/plan.md` |
 | P3 | `crates/wasm/`、`Cargo.lock`、`deny.toml`、`fixtures/`、`web/src/engine/`、`web/src/generated/`、`web/src/app/`、`web/index.html`、`web/e2e/`、`web/playwright.config.ts`、`web/canary/`、`web/.dependency-cruiser.cjs`、`web/eslint.config.js`、`web/tsconfig.json`、`web/package.json`、`web/package-lock.json`、`web/.gitignore`、`.gitignore`、`Makefile`、`.github/workflows/ci.yml`、`docs/adr/`、`docs/plan.md` |
-| P4 | `.github/dependabot.yml`、`.github/workflows/scheduled.yml` |
+| P4 | `.github/dependabot.yml`、`.github/workflows/scheduled.yml`、`.cargo/mutants.toml`、`Makefile`、`.gitignore`、`web/vitest.setup.ts`、`web/canary/`、`docs/adr/`、`docs/plan.md` |
 | P5 | `crates/model/`、`crates/template/`、`crates/wasm/src/dto/`、`web/src/generated/`、`fixtures/spec/` |
 | P6 | `crates/kernel/` |
 | P7 | `crates/check/`、`fixtures/check/` |
@@ -128,14 +128,17 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 
 ## P4 `chore(ci): Dependabot and scheduled checks`
 
-- [ ] 待つ相手: P3
-- [ ] 作るもの: `dependabot.yml` と、週 1 回の定期実行。中身は ADR-0010 のとおり
-- [ ] 見える結果: Dependabot が 4 つの対象を認識する。定期実行が手動でも起動できる
-- [ ] 単体: `dependabot.yml` が GitHub の検証を通る
-- [ ] 実物 1: 定期実行を手動で起動する。無作為な seed の性質テスト、変異テスト、脆弱性の照会の 3 つが走れば合格
-- [ ] 実物 2: `wasm-bindgen` の版を 1 つ前に下げた PR を手で作る。CI が赤か緑かにかかわらず、ADR-0010 の表のどのチェックが反応したかを記録する
-- [ ] 性能: 指標は定期実行の所要時間。30 分を超えたら失敗
-- [ ] 自動マージは設定しない。運用者が決める
+- [x] 待つ相手: P3
+- [x] 作るもの: `dependabot.yml` と、週 1 回の定期実行。判断は ADR-0020 にある
+- [x] 単体: `make scheduled-pbt`、`make scheduled-rust-mutants`、`make scheduled-web-audit` が通る。`make scheduled-rust-advisories` は sandbox の外で通る。`make check` は定期実行の検査を走らせない
+- [x] 実物 1: Rust のテストを弱めると、変異テストが見逃した変異を出して落ちる。固定の seed を消すと canary が落ちる。偽の性質を書くと seed が出る。戻す
+- [x] 実物 2: `wasm-bindgen` の版を 1 つ前に下げたプルリクエストを手で作る。CI の 4 つの job は、人の手を入れずに全部成功した。wasm-pack が対応する CLI を自分でビルドした。結果を記録して閉じた
+- [x] 実物 3: GitHub の上で、この workflow がプルリクエストから走って通る。commit `1071ea9` の実行で成功した
+- [x] 性能: 指標は定期実行の所要時間。30 分を超えたら失敗。commit `1071ea9` の実行は 50 秒だった
+- [ ] merge のあとに確かめる: Dependabot が 4 つの対象を認識する
+- [ ] merge のあとに確かめる: 定期実行を手動で起動できる。`fail` を付けて起動すると issue が立つ
+- [x] 自動マージは設定しない。運用者が決める
+- [x] TypeScript の変異テスト (StrykerJS) は入れない。理由は ADR-0020 にある
 
 ## P5 `feat(model): Spec types, parse, templates`
 
@@ -220,6 +223,7 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 
 - [ ] 待つ相手: P9、P10
 - [ ] 作るもの: Web テンプレートの入力、`Finding` の一覧、根拠の表示、URL での共有
+- [ ] 先に決める: `web/src/domain` に変異テストを入れるか。StrykerJS の依存の脆弱性が直っているかを `npm audit` で確かめてから決める (ADR-0020)
 - [ ] 見える結果: 冪等性の切り替えを外すと、二重書き込み禁止が NotMet になり、反例の手順が開ける
 - [ ] 単体: `src/domain` の表示用の変換を 3 層のテストと性質テストで確かめる。変異テストは生き残り 0
 - [ ] 実物 1: Playwright で、冪等を外す。「二重書き込み禁止」の行が NotMet になり、開くと 6 手の手順が出れば合格
