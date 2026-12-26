@@ -1,6 +1,6 @@
 # ADR-0014: Rust の canary は workspace の member にし、既定の対象から外す
 
-- 状態: 採用。ADR-0003 と ADR-0008 の「workspace の外の crate」という記述と、ADR-0006 の clippy の呼び方を改める
+- 状態: 採用。ADR-0003 と ADR-0008 の「workspace の外の crate」という記述と、ADR-0006 の clippy の呼び方を改める。検査を呼ぶ入口は ADR-0016 で make にした
 - 日付: 2026-12-26
 
 ## 背景

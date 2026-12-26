@@ -45,8 +45,8 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 | id | 触ってよい場所 |
 | --- | --- |
 | P0 | `docs/`、`prototype/` |
-| P1 | `Cargo.toml`、`Cargo.lock`、`rust-toolchain.toml`、`clippy.toml`、`deny.toml`、`.gitignore`、`crates/*/Cargo.toml`、`crates/*/src/lib.rs`、`crates/wasm/tests/architecture.rs`、`canary/rust/`、`.github/workflows/ci.yml`、`docs/adr/`、`docs/plan.md` |
-| P2 | `web/` (`src/engine`、`e2e` を除く)、`.github/workflows/ci.yml` の web job |
+| P1 | `Cargo.toml`、`Cargo.lock`、`rust-toolchain.toml`、`clippy.toml`、`deny.toml`、`.gitignore`、`crates/*/Cargo.toml`、`crates/*/src/lib.rs`、`crates/wasm/tests/architecture.rs`、`canary/rust/`、`Makefile`、`.github/workflows/ci.yml`、`docs/adr/`、`docs/plan.md` |
+| P2 | `web/` (`src/engine`、`e2e` を除く)、`Makefile`、`.github/workflows/ci.yml` の web job |
 | P3 | `crates/wasm/`、`fixtures/`、`web/src/engine/`、`web/src/generated/`、`web/e2e/`、`web/playwright.config.ts`、`.github/workflows/ci.yml` の e2e job |
 | P4 | `.github/dependabot.yml`、`.github/workflows/scheduled.yml` |
 | P5 | `crates/model/`、`crates/template/`、`crates/wasm/src/dto/`、`web/src/generated/`、`fixtures/spec/` |
@@ -86,7 +86,7 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 
 - [x] 待つ相手: P0。Rust の toolchain は、`rustup` が入るまで Nix から一時的に取り出した 1.97.1 で代えた。最後の検証は 1.101.0 で行った
 - [x] 作るもの: 空の 7 crate と、ADR-0003、0005、0006、0014、0015 の検査一式
-- [x] 見える結果: `cargo fmt --all --check`、`cargo clippy --all-targets --locked -- -D warnings`、`cargo test --locked`、`cargo deny check bans licenses sources`、`python3 canary/rust/check.py` が通る
+- [x] 見える結果: `make rust` が通る。中身は整形、clippy、テスト、cargo-deny、canary の 5 つの検査である。CI の rust job も `make --keep-going rust` を呼ぶ (ADR-0016)
 - [x] 単体: アーキテクチャテストが、workspace 内の辺、外部の crate、lint の継承、clippy の設定の場所の 4 つを確かめる
 - [x] 実物 1: `slo-kernel` の `Cargo.toml` に `slo-template` への依存を足す。アーキテクチャテストが落ちれば合格。足した行は戻す
 - [x] 実物 2: `canary/rust/` が、守らせる規則 41 件を 1 つずつ破る。lint の設定から 1 件を外すと、canary の検査が外した規則の名前を出して落ちる
@@ -102,7 +102,7 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 
 - [ ] 待つ相手: P1
 - [ ] 作るもの: `web/` の骨組みと、ADR-0003、0007、0009 の検査一式。`Result` 型と、その 3 層のテスト 1 組を見本として置く
-- [ ] 見える結果: `pnpm lint`、`pnpm typecheck`、`pnpm depcruise`、`pnpm test`、`pnpm format:check` が通る
+- [ ] 見える結果: `make web` が通る。中身は lint、型検査、依存の向き、テスト、整形、canary の検査である。`check` に `web` を足す。CI の web job は `make --keep-going web` を呼ぶ (ADR-0016)
 - [ ] 単体: 見本のテストが 3 層の題名で表示される。fast-check の seed は固定
 - [ ] 実物 1: `web/canary/` のわざと破ったファイルに対して、CI が期待した規則名の報告を確かめる。型アサーション、`throw`、`Math.random`、`Date.now`、テストの階層と題名 5 件、依存の向き 2 件
 - [ ] 実物 2: canary のファイルを 1 つ直して違反を消す。canary の検査が「報告が足りない」で落ちれば合格。戻す

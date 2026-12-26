@@ -19,3 +19,4 @@
 | [0013](0013-rust-toolchain-via-rustup.md) | Rust の toolchain は rustup で入れ、版は rust-toolchain.toml が決める | 採用 |
 | [0014](0014-rust-canary-as-excluded-workspace-member.md) | Rust の canary は workspace の member にし、既定の対象から外す | 採用 |
 | [0015](0015-architecture-test-owns-rust-dependency-rules.md) | Rust の依存と lint の規則は、アーキテクチャテストが 1 か所で守る | 採用 |
+| [0016](0016-checks-run-through-make.md) | 検査のコマンドは Makefile に 1 か所で書き、CI は make を呼ぶ | 採用 |
