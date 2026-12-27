@@ -4,6 +4,7 @@ export const VERDICT = {
   met: { type: "success", label: "満たす" },
   notMet: { type: "error", label: "満たさない" },
   undetermined: { type: "warning", label: "判定できない" },
+  notJudged: { type: "stopped", label: "判定に使わない" },
 };
 
 const percent = (ratio) =>
@@ -52,37 +53,6 @@ export function scenarioLabel(spec, index) {
       ? "障害なし"
       : faults.map(({ fault, at }) => `${at.time} 秒に ${FAULT[fault]}`).join("、");
   return `${LOAD[load]} ${rate} 件/秒、${what}`;
-}
-
-/**
- * 場面ごとの判定。所見は場面ごとの判定を持たないので、エンジンの決まりをここに書き直している。
- * 本物の画面では、エンジンに返させる。
- */
-export function sceneVerdict(observed, requirement) {
-  const slo = requirement.slo ?? {};
-  switch (observed.kind) {
-    case "steady":
-      return observed.failed / observed.arrivals > 1 - slo.objective ? "notMet" : "met";
-    case "within":
-      return observed.succeeded / observed.arrivals >= slo.objective ? "met" : "notMet";
-    case "completion":
-      return observed.completion.kind === "at" && observed.completion.time <= slo.deadline
-        ? "met"
-        : "notMet";
-    case "incident":
-      switch (observed.allowance.kind) {
-        case "unlimited":
-          return "met";
-        case "atMost":
-          return observed.allowance.times > 0 ? "met" : "notMet";
-        case "faultNotReached":
-          return "undetermined";
-        default:
-          return "notMet";
-      }
-    default:
-      return "undetermined";
-  }
 }
 
 export function observedText(observed) {
@@ -198,8 +168,6 @@ export function summary(finding) {
     return computedPair(first).value;
   }
   const scenes = finding.evidence.filter(({ kind }) => kind === "simulated");
-  const failing = scenes.filter(
-    ({ observed }) => sceneVerdict(observed, finding.requirement) === "notMet",
-  );
+  const failing = scenes.filter(({ verdict }) => verdict === "notMet");
   return `${scenes.length} 場面のうち ${failing.length} 場面が満たさない`;
 }

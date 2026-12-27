@@ -194,7 +194,8 @@ enum Requirement { NoDuplicateEffect, NoLostAckedWork, AlwaysCompletable, Capaci
 
 enum Evidence {
 	Computed { quantity: Quantity, value: f64 },       // 値は有限
-	Simulated { scenario: u32, observed: Observed },   // scenario は Spec の scenarios の添字。seed は 1 つ
+	// scenario は Spec の scenarios の添字。seed は 1 つ。verdict が None の場面は、判定に使わない
+	Simulated { scenario: u32, observed: Observed, verdict: Option<Verdict> },
 	Checked(CheckOutcome),
 }
 
@@ -241,10 +242,10 @@ checker は、訪れる状態の数に上限を持つ。上限は 100,000 状態
 | 受理した仕事を障害で失わない構造 | `Checked(AlwaysCompletable)` と、試した仮定 | 違反なし。仮定が破れた場面は `Broken` として並べる |
 | 処理能力 | `Computed` | 障害後の処理能力がピーク負荷以上。到着が続く workload にだけある |
 | Availability | `Simulated`。場面ごとの `IncidentAllowance` | 下の節 |
-| Latency | `Simulated`。全 Item のうち閾値以内に成功した割合 | 全場面で目標以上 |
+| Latency | `Simulated`。全 Item のうち閾値以内に成功した割合 | 障害のないどの場面でも目標以上。障害のある場面の割合は、見せるだけで判定に使わない ([ADR-0030](adr/0030-latency-on-fault-free-scenes.md)) |
 | Completion | `Simulated`。`Sweep` の最悪の完了時刻 | 全 Item が成功し、最悪でも期限以内 |
 
-場面ごとの判定のうち、いちばん悪いものを `Finding` の判定にする。測れなかった場面が 1 つでもあり、満たさない場面がなければ、`Undetermined` である。
+場面ごとの判定は、根拠の `verdict` に入る ([ADR-0029](adr/0029-verdict-per-scene.md))。判定に使う場面のうち、いちばん悪いものを `Finding` の判定にする。測れなかった場面が 1 つでもあり、満たさない場面がなければ、`Undetermined` である。
 
 Web では、あきらめた request は Availability が数える。batch では、あきらめた Item が 1 つでもあれば Completion は NotMet になる。`AlwaysCompletable` が成り立つ構成でも、時間の設定が悪ければ Item は失われる。そのとき Completion は simulator の根拠で NotMet になり、構造の `Finding` は仮定が `Broken` と表示される。
 
@@ -266,7 +267,7 @@ enum IncidentAllowance {
 
 障害のある場面は、先に障害なしの実行の失敗を読む。予算を超えていれば `BaselineOverBudget` と答え、回復したかどうかは読まない。順番の理由は [ADR-0028](adr/0028-findings-from-one-seed-and-baseline-first.md) にある。
 
-200 req/s、30 日、99.95% のバジェットは 259,200 requests である。Web の既定の構成 (App 3 台、retry 2 回、DB は同期複製) での結果は次のとおり。
+200 req/s、30 日、99.95% のバジェットは 259,200 requests である。構想メモの Web の構成 (App 3 台、retry 2 回、DB は同期複製) での結果は次のとおり。今の既定の構成は App 5 台で、数字が違う ([ADR-0031](adr/0031-default-web-peak-300-five-apps.md))。
 
 | 場面 | 答え | 根拠 |
 | --- | --- | --- |

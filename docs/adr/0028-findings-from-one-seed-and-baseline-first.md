@@ -1,6 +1,6 @@
 # ADR-0028: 所見は 1 つの seed の観測を件数で持ち、障害なしの失敗を回復より先に読む
 
-- 状態: 採用。`docs/design.md` の `Evidence`、`IncidentAllowance`、`Tested` を改める。ADR-0026 が「計画の P9 で扱う」とした、「回復した」と `baseline_failures` の読み方を決める。ADR-0025 が「計画の P9 で移す」とした、「Item は 1 個」という数の置き場所を決める
+- 状態: 採用。`docs/design.md` の `Evidence`、`IncidentAllowance`、`Tested` を改める。ADR-0026 が「計画の P9 で扱う」とした、「回復した」と `baseline_failures` の読み方を決める。ADR-0025 が「計画の P9 で移す」とした、「Item は 1 個」という数の置き場所を決める。場面ごとの判定は ADR-0029 で足した。Latency を障害のない場面だけで判定することは ADR-0030 で、既定の Web の構成は ADR-0031 で決めた
 - 日付: 2026-12-27
 
 ## 背景

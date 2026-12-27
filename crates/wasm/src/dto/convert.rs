@@ -11,8 +11,8 @@ use super::{
     AckOrder, Action, Assumption, AssumptionKind, CheckOutcome, CheckOutcomes, Completion, Counts,
     Delivery, Evidence, Fault, FaultBounds, FaultTime, Finding, Incident, IncidentAllowance, Load,
     Number, Observed, Pool, Quantity, Recovery, Redelivery, Replication, Requirement, Scenario,
-    ServiceTime, Simulated, Slo, Spec, SpecError, Stage, Store, StoreNodes, Tested, TimedFault,
-    ValueType, Verdict, Violation, Within, Workload,
+    SceneVerdict, ServiceTime, Simulated, Slo, Spec, SpecError, Stage, Store, StoreNodes, Tested,
+    TimedFault, ValueType, Verdict, Violation, Within, Workload,
 };
 
 impl From<Number> for f64 {
@@ -626,9 +626,19 @@ impl From<&assess::Evidence> for Evidence {
                 quantity: quantity.into(),
                 value,
             },
-            &assess::Evidence::Simulated { scenario, observed } => Evidence::Simulated {
+            &assess::Evidence::Simulated {
+                scenario,
+                observed,
+                verdict,
+            } => Evidence::Simulated {
                 scenario,
                 observed: observed.into(),
+                verdict: match verdict {
+                    Some(assess::Verdict::Met) => SceneVerdict::Met,
+                    Some(assess::Verdict::NotMet) => SceneVerdict::NotMet,
+                    Some(assess::Verdict::Undetermined) => SceneVerdict::Undetermined,
+                    None => SceneVerdict::NotJudged,
+                },
             },
             assess::Evidence::Checked(outcome) => Evidence::Checked {
                 outcome: outcome.clone().into(),

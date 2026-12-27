@@ -70,11 +70,11 @@ mod assess {
                 .collect()
         }
 
-        /// 既定の Web は、App 3 台、retry 1 回、冪等あり、DB は同期複製。3 つの性質は成り立つ (`docs/design.md`)。
-        /// App が 1 台止まると処理能力は 300 req/s で、ピークの 450 req/s に足りない。
-        /// ピークの場面は障害がなくても溢れ、DB failover の場面は 300 ms 以内の割合を下げる。
+        /// 既定の Web は、App 5 台、retry 1 回、冪等あり、DB は同期複製。3 つの性質は成り立つ (`docs/design.md`)。
+        /// App が 1 台止まっても処理能力は 600 req/s で、ピークの 300 req/s を処理できる。
+        /// 全部が 2 回届いても 600 req/s で、処理能力の 750 req/s を下回るので、DB failover から回復する (ADR-0031)。
         #[test]
-        fn 同値分割_既定の_web_なら_性質は_met_で処理能力と2つの_slo_は_not_met() {
+        fn 同値分割_既定の_web_なら_性質も処理能力も2つの_slo_も_met() {
             let findings = findings(spec("default-web"), 1);
             assert_eq!(
                 verdicts(&findings),
@@ -82,37 +82,80 @@ mod assess {
                     ("noDuplicateEffect", "met"),
                     ("noLostAckedWork", "met"),
                     ("alwaysCompletable", "met"),
-                    ("capacity", "notMet"),
-                    ("availability", "notMet"),
-                    ("latency", "notMet"),
+                    ("capacity", "met"),
+                    ("availability", "met"),
+                    ("latency", "met"),
                 ]
             );
         }
 
-        /// `docs/design.md` の「Availability SLO の答え方」の表。場面は通常とピークの 3 つずつ。
-        #[test]
-        fn 同値分割_既定の_web_なら_通常の負荷の停止は何回でも_failover_は5回まで() {
-            let findings = findings(spec("default-web"), 1);
-            let evidence = findings[4]["evidence"].as_array().expect("根拠の列");
-            let scenes: Vec<_> = evidence
+        fn scenes(finding: &Value) -> Vec<&Value> {
+            let evidence = finding["evidence"].as_array().expect("根拠の列");
+            evidence
                 .iter()
                 .filter(|evidence| evidence["kind"] == "simulated")
+                .collect()
+        }
+
+        /// 場面は、通常とピークのそれぞれで、障害なし、App 1 台停止、DB の障害の順に 3 つずつ。
+        /// 停止は retry が救うので何回でも許容でき、DB の障害は回数で答える (`docs/design.md`)。
+        #[test]
+        fn 同値分割_既定の_web_の_availability_なら_停止は何回でも_db_の障害は1回以上の回数でどの場面も_met()
+         {
+            let findings = findings(spec("default-web"), 1);
+            let scenes = scenes(&findings[4]);
+            let kinds: Vec<_> = scenes
+                .iter()
+                .map(|scene| {
+                    let observed = &scene["observed"];
+                    let allowance = observed["allowance"]["kind"].as_str();
+                    allowance
+                        .or(observed["kind"].as_str())
+                        .expect("kind がある")
+                })
                 .collect();
-            assert_eq!(scenes.len(), 6);
             assert_eq!(
-                (&scenes[0]["scenario"], &scenes[0]["observed"]["kind"]),
-                (&json!(0), &json!("steady"))
+                kinds,
+                [
+                    "steady",
+                    "unlimited",
+                    "atMost",
+                    "steady",
+                    "unlimited",
+                    "atMost"
+                ]
             );
+            for (index, scene) in (0..).zip(&scenes) {
+                assert_eq!(scene["scenario"], json!(index));
+                assert_eq!(scene["verdict"], "met");
+            }
+            for failover in [scenes[2], scenes[5]] {
+                assert!(failover["observed"]["allowance"]["times"].as_u64() >= Some(1));
+            }
+        }
+
+        /// 障害の場面の割合は、見せるだけで判定に使わない (ADR-0030)。
+        #[test]
+        fn 同値分割_既定の_web_の_latency_なら_障害のない2場面だけを判定し残りは判定に使わない() {
+            let findings = findings(spec("default-web"), 1);
+            let verdicts: Vec<_> = scenes(&findings[5])
+                .iter()
+                .map(|scene| {
+                    assert_eq!(scene["observed"]["kind"], "within");
+                    &scene["verdict"]
+                })
+                .collect();
             assert_eq!(
-                scenes[1]["observed"],
-                json!({ "kind": "incident", "allowance": { "kind": "unlimited" } })
+                verdicts,
+                [
+                    "met",
+                    "notJudged",
+                    "notJudged",
+                    "met",
+                    "notJudged",
+                    "notJudged"
+                ]
             );
-            let failover = &scenes[2]["observed"]["allowance"];
-            assert_eq!(
-                (&failover["kind"], &failover["times"]),
-                (&json!("atMost"), &json!(5))
-            );
-            assert_eq!(scenes[5]["scenario"], 5);
         }
 
         /// 既定の batch は、checkpoint あり、冪等あり、Worker 3 台。期限は 06:00 で、最悪でも 5 時間 02 分に終わる。
@@ -352,8 +395,8 @@ mod dto_finding {
         }
 
         #[test]
-        fn デシジョンテーブル_5通りの観測と5通りの回数の答え_なら_場面の添字とそれぞれの_kind_と数()
-        {
+        fn デシジョンテーブル_5通りの観測と5通りの回数の答えと4通りの場面の判定_なら_場面の添字とそれぞれの_kind_と数と判定()
+         {
             let allowance = |allowance| Observed::Incident(allowance);
             let incident = |allowance: Value| json!({ "kind": "incident", "allowance": allowance });
             for (observed, expected) in [
@@ -413,11 +456,27 @@ mod dto_finding {
                     })),
                 ),
             ] {
-                let scenario = 23;
-                assert_eq!(
-                    copied(&finding(Evidence::Simulated { scenario, observed }))["evidence"],
-                    json!([{ "kind": "simulated", "scenario": 23, "observed": expected }])
-                );
+                for (verdict, name) in [
+                    (Some(Verdict::Met), "met"),
+                    (Some(Verdict::NotMet), "notMet"),
+                    (Some(Verdict::Undetermined), "undetermined"),
+                    (None, "notJudged"),
+                ] {
+                    let simulated = Evidence::Simulated {
+                        scenario: 23,
+                        observed,
+                        verdict,
+                    };
+                    assert_eq!(
+                        copied(&finding(simulated))["evidence"],
+                        json!([{
+                            "kind": "simulated",
+                            "scenario": 23,
+                            "observed": expected,
+                            "verdict": name,
+                        }])
+                    );
+                }
             }
         }
 

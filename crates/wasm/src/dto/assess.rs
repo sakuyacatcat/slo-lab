@@ -43,6 +43,17 @@ pub enum Verdict {
     Undetermined,
 }
 
+/// 場面 1 つの判定。所見の判定は、`notJudged` を除いたうちのいちばん悪いもの。
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum SceneVerdict {
+    Met,
+    NotMet,
+    Undetermined,
+    /// 観測を見せるだけで、判定に使わない場面。
+    NotJudged,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Evidence {
@@ -52,9 +63,11 @@ pub enum Evidence {
         value: f64,
     },
     /// 1 つの seed で走らせた場面の観測。`scenario` は `Spec` の `scenarios` の添字。
+    /// `verdict` は、この場面だけを見た判定。
     Simulated {
         scenario: u32,
         observed: Observed,
+        verdict: SceneVerdict,
     },
     Checked {
         outcome: CheckOutcome,

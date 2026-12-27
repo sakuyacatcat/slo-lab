@@ -9,7 +9,7 @@ mod spec;
 
 pub use assess::{
     AssessRequest, Assumption, AssumptionKind, Evidence, Finding, IncidentAllowance, Observed,
-    Quantity, Requirement, Tested, Verdict,
+    Quantity, Requirement, SceneVerdict, Tested, Verdict,
 };
 pub use outcome::{Action, CheckOutcome, CheckOutcomes};
 pub use response::{

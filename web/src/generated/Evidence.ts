@@ -2,8 +2,14 @@
 import type { CheckOutcome } from "./CheckOutcome";
 import type { Observed } from "./Observed";
 import type { Quantity } from "./Quantity";
+import type { SceneVerdict } from "./SceneVerdict";
 
 export type Evidence =
   | { kind: "computed"; quantity: Quantity; value: number }
-  | { kind: "simulated"; scenario: number; observed: Observed }
+  | {
+      kind: "simulated";
+      scenario: number;
+      observed: Observed;
+      verdict: SceneVerdict;
+    }
   | { kind: "checked"; outcome: CheckOutcome };

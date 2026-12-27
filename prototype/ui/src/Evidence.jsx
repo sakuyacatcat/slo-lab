@@ -12,7 +12,6 @@ import {
   computedPair,
   observedText,
   scenarioLabel,
-  sceneVerdict,
 } from "./text.js";
 
 export function Verdict({ verdict }) {
@@ -37,7 +36,7 @@ function Checked({ outcome }) {
   );
 }
 
-function Scenes({ spec, finding, scenes }) {
+function Scenes({ spec, scenes }) {
   return (
     <Table
       variant="embedded"
@@ -52,7 +51,7 @@ function Scenes({ spec, finding, scenes }) {
         {
           id: "verdict",
           header: "判定",
-          cell: ({ observed }) => <Verdict verdict={sceneVerdict(observed, finding.requirement)} />,
+          cell: ({ verdict }) => <Verdict verdict={verdict} />,
         },
         {
           id: "observed",
@@ -76,7 +75,7 @@ export function Evidence({ spec, finding }) {
       {computed.length > 0 && (
         <KeyValuePairs columns={Math.min(computed.length, 3)} items={computed.map(computedPair)} />
       )}
-      {simulated.length > 0 && <Scenes spec={spec} finding={finding} scenes={simulated} />}
+      {simulated.length > 0 && <Scenes spec={spec} scenes={simulated} />}
       {finding.assumptions.length > 0 && (
         <SpaceBetween size="xxs">
           <Box variant="awsui-key-label">仮定</Box>

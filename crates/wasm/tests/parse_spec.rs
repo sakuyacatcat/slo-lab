@@ -23,12 +23,13 @@ mod defaults {
         Ratio::try_new(value).unwrap()
     }
 
-    /// 構想メモの Web の例。App 3 台、DB は同期複製。
+    /// 既定の Web。構想メモの例から、ピークを 300 req/s に下げ、App を 5 台に増やした (ADR-0031)。
+    /// 処理能力は 750 req/s で、App が 1 台止まっても 600 req/s。DB は同期複製。
     pub fn web() -> Spec {
         let spec = web_spec(WebInput {
             normal_traffic: rate(200.0),
-            peak_traffic: rate(450.0),
-            app_replicas: count(3),
+            peak_traffic: rate(300.0),
+            app_replicas: count(5),
             app_concurrency: count(3),
             mean_processing_time: seconds(0.02),
             client_timeout: seconds(1.0),
@@ -281,8 +282,9 @@ mod parse_spec {
 
         #[test]
         fn 同値分割_小数点つきで書いた整数_なら_ok_で小数点なしの同じ個数() {
+            // 既定の Web の App は 5 台。
             assert_eq!(
-                response(&json!(3.0)),
+                response(&json!(5.0)),
                 json!({ "kind": "ok", "value": web() })
             );
         }
