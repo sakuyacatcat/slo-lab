@@ -1,3 +1,5 @@
+import type { AssessRequest } from "../generated/AssessRequest";
+import type { AssessResponse } from "../generated/AssessResponse";
 import type { CheckResponse } from "../generated/CheckResponse";
 import type { EchoRequest } from "../generated/EchoRequest";
 import type { EchoResponse } from "../generated/EchoResponse";
@@ -7,6 +9,7 @@ import type { Spec } from "../generated/Spec";
 import type { SpecResponse } from "../generated/SpecResponse";
 import {
   type Call,
+  parseAssessResponse,
   parseCheckResponse,
   parseEchoResponse,
   parseSimulateResponse,
@@ -58,5 +61,12 @@ export async function simulate(
 ): Promise<SimulateResponse> {
   return parseSimulateResponse(
     await send({ name: "simulate", request: JSON.stringify(request) }),
+  );
+}
+
+/** 所見は、3 つの性質、処理能力、`request.spec` の `slos` の順に並ぶ。 */
+export async function assess(request: AssessRequest): Promise<AssessResponse> {
+  return parseAssessResponse(
+    await send({ name: "assess", request: JSON.stringify(request) }),
   );
 }
