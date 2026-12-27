@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { type Page, expect, test } from "@playwright/test";
+import defaultWeb from "../../fixtures/spec/default-web/input.json" with { type: "json" };
 import threeErrors from "../../fixtures/spec/three-errors/input.json" with { type: "json" };
 
 const DUPLICATE = "二重書き込み禁止";
@@ -172,6 +173,36 @@ test.describe("main", () => {
       await replicas.fill("5");
       await expect(page.getByText("数を書く。")).toBeHidden();
       await expect(page.getByText(STALE)).toBeHidden({ timeout: 20_000 });
+    });
+  });
+
+  test.describe("重い構成でも、打ち切って答える", () => {
+    test("同値分割: 毎秒 2,000 件、App 200 台の構成を URL で開く → 所見が出て、Availability は「判定できない」になり、開くと打ち切ったと出る", async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const heavy = {
+        ...defaultWeb,
+        stage: {
+          ...defaultWeb.stage,
+          pool: { ...defaultWeb.stage.pool, replicas: 200 },
+        },
+        workload: { kind: "open", normal: 2000, peak: 2000 },
+      };
+      await page.goto(`/#spec=${encodeURIComponent(JSON.stringify(heavy))}`);
+      const availability = requirement(page, AVAILABILITY);
+      await expect(availability).toBeVisible({ timeout: 90_000 });
+      await expect(
+        availability.getByText("判定できない").first(),
+      ).toBeVisible();
+      await expect(page.getByLabel("App の台数")).toHaveValue("200");
+      await expand(page, AVAILABILITY);
+      // 到着は 30 万件まで。毎秒 2,000 件なら約 150 秒で止まり、障害のあと 240 秒を見届けられない。
+      await expect(
+        availability.getByText(
+          /1[45]\d 秒で打ち切った。到着が多く、回復を見届けられなかった/,
+        ),
+      ).toHaveCount(4);
     });
   });
 

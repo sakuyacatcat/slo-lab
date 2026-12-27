@@ -178,7 +178,7 @@ simulator は離散イベント方式である。到着、待ち行列、処理�
 
 simulator は、timeout が生きている attempt に対して起きた回数を数える。これが 0 でなければ、`Timely` の仮定はその場面で破れている。
 
-1 回の実行の長さは固定しない。障害ありの実行と障害なしの実行を同じ seed で走らせ、失敗の差を比べる。最後の障害のあと最低 240 秒は観測し、差が 0 の状態が観測の最後まで続いたら回復とする。上限まで延ばしても続かなければ「回復しない」と報告する。最初の版は「30 秒続けて 0 なら回復」としていた。ゆっくり崩れる構成で誤った答えを出すので改めた。乱数、回復、実行の上限は [ADR-0026](adr/0026-simulator-generator-recovery-limit.md) にある。
+1 回の実行の長さは固定しない。障害ありの実行と障害なしの実行を同じ seed で走らせ、失敗の差を比べる。最後の障害のあと最低 240 秒は観測し、差が 0 の状態が観測の最後まで続いたら回復とする。秒数の上限まで延ばしても続かなければ「回復しない」と報告する。秒数の上限より前に、到着の件数の上限で止まったら、「打ち切った」と報告する。回復したとも、しないとも言わない ([ADR-0038](adr/0038-work-limits-from-the-spec.md))。最初の版は「30 秒続けて 0 なら回復」としていた。ゆっくり崩れる構成で誤った答えを出すので改めた。乱数、回復、実行の上限は [ADR-0026](adr/0026-simulator-generator-recovery-limit.md) にある。
 
 ## 結果の型
 
@@ -237,7 +237,7 @@ enum Tested {
 
 要求と根拠の対応は次のとおり。1 つの `Finding` が、根拠の示す範囲を超えた主張をしない。
 
-checker は、訪れる状態の数に上限を持つ。上限は 100,000 状態で、探索の進め方と合わせて [ADR-0025](adr/0025-checker-soundness-and-limit.md) にある。違反を見つけないまま上限に届いたら `LimitReached` を返す。その `Finding` は `Undetermined` にする。境界の整数を `u32` までにすることと合わせて、[ADR-0022](adr/0022-boundary-integers-and-state-limit.md) で決めた。プロトタイプには上限がない。
+checker は、訪れる状態の数に上限を持つ。上限は、処理役が 20 台までは 100,000 状態で、それより多いと台数に反比例して減る ([ADR-0038](adr/0038-work-limits-from-the-spec.md))。探索の進め方は [ADR-0025](adr/0025-checker-soundness-and-limit.md) にある。違反を見つけないまま上限に届いたら `LimitReached` を返す。その `Finding` は `Undetermined` にする。境界の整数を `u32` までにすることと合わせて、[ADR-0022](adr/0022-boundary-integers-and-state-limit.md) で決めた。プロトタイプには上限がない。
 
 | 要求 | 根拠 | Met の条件 |
 | --- | --- | --- |
@@ -263,6 +263,7 @@ Web では、あきらめた request は Availability が数える。batch で�
 enum IncidentAllowance {
 	BaselineOverBudget { failed: u32, arrivals: u32 }, // 障害なしで予算を超える
 	DoesNotRecover { observed_seconds: u32 },          // 障害のあと、混雑が解けない
+	CutShort { observed_seconds: u32 },                // 回復を見届ける前に、到着の件数の上限に届いた
 	FaultNotReached { observed_seconds: u32 },         // 障害の時刻より前に、実行の上限に届いた
 	Unlimited,                                         // この障害は Item を失わない
 	AtMost { times: u32, lost: u32, recovered_after: Seconds }, // 期間内にこの回数まで
