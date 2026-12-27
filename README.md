@@ -16,7 +16,8 @@ SLO を起点に、システムの構成を設計して検証する道具であ�
 2026-12-26 時点である。
 
 - 入っているのは土台である。検査、CI、依存の更新、issue の登録の仕組みがそろった。計画の P0 から P4 と H1 にあたる。H1 は、merge のあとの確認が残っている。
-- エンジンは、構成の仕様 `Spec` の型と検証まで入った。JSON の `Spec` を渡すと、誤りを場所つきで全部返す。URL の `#spec=` の後ろに JSON を置くと、画面がその応答を表示する。動き方の定義 (kernel) も入った。状態、9 種類の手、3 つの性質である。検査器も入った。構成を JSON で渡すと、3 つの性質のそれぞれについて、成り立つか、最短の反例つきの違反か、調べきれなかったかを返す。シミュレーターも入った。構成と seed を渡すと、場面ごとに、成功、あきらめ、重複、欠損の件数と、障害からの回復か batch の完了時刻を返す。所見も入った。構成と seed を渡すと、検査器とシミュレーターの結果を、要求ごとの判定、根拠、仮定にまとめて返す。URL の `#spec=` に `seed=` を足すと、画面がその所見を表示する。入力の画面を作るのは、計画の P11 からである。
+- エンジンは、構成の仕様 `Spec` の型と検証まで入った。JSON の `Spec` を渡すと、誤りを場所つきで全部返す。URL の `#spec=` の後ろに JSON を置くと、画面がその応答を表示する。動き方の定義 (kernel) も入った。状態、9 種類の手、3 つの性質である。検査器も入った。構成を JSON で渡すと、3 つの性質のそれぞれについて、成り立つか、最短の反例つきの違反か、調べきれなかったかを返す。シミュレーターも入った。構成と seed を渡すと、場面ごとに、成功、あきらめ、重複、欠損の件数と、障害からの回復か batch の完了時刻を返す。所見も入った。構成と seed を渡すと、検査器とシミュレーターの結果を、要求ごとの判定、根拠、仮定にまとめて返す。
+- 画面は、Web テンプレートのものが入った。左から、構成の入力、構成図、要求ごとの所見が並ぶ。対策を 1 つ変えると、判定か場面の答えが変わった要求に印が付き、行を開くと根拠が出る。構成は URL の `#spec=` に入るので、URL を渡せば同じ構成を開ける。batch の画面は、計画の P12 からである。
 - **GitHub Pages には、まだ配信していない。** Pages は有効にしておらず、配信する workflow もない。計画の P13 で入れる。下の「動かす仕組み」は、手元と CI で動いている形と、Pages に載せたときの形を分けて書く。
 
 ## 開発の仕組み
@@ -58,7 +59,7 @@ make check
 | --- | --- | --- |
 | `rust` | 整形、lint、テスト、依存の版とライセンスと取得元、canary | rustfmt、clippy、proptest、cargo-deny、アーキテクチャテスト |
 | `web` | 生成した型のずれ、整形、lint、型、依存の向き、テスト、canary | Prettier、ESLint、TypeScript、dependency-cruiser、Vitest、fast-check |
-| `e2e` | ビルドした画面をブラウザで開いたときの表示 | Vite、Playwright |
+| `e2e` | ビルドした画面をブラウザで開いて操作したときの表示 | Vite、Playwright、axe |
 | `issue` | issue forms のずれ、下書きの検査の canary | Python の標準ライブラリ |
 | `scheduled` | 実行ごとに seed が変わる性質テスト、変異テスト、公表された脆弱性 | fast-check、proptest、cargo-mutants、cargo-deny、npm audit |
 
@@ -71,7 +72,7 @@ lint や検査の規則は、設定を書いただけでは効いているか分
 | 場所 | 中身 |
 | --- | --- |
 | `canary/rust/` | Rust の lint を破るコード。41 件 |
-| `web/canary/` | TypeScript の lint、型、依存の向きを破るコード。68 件 |
+| `web/canary/` | TypeScript の lint、型、依存の向きを破るコード。71 件 |
 | `issue/canary/` | 壊した定義の表と下書き。45 通り |
 
 ### コアとシェルを分け、依存の向きを固定する
@@ -86,7 +87,8 @@ web/src/
   domain/      コア
   generated/   Rust の型から生成した TypeScript の型。手で書かない
   engine/      シェル。Worker、Wasm の初期化、JSON の境界
-  app/         シェル。状態、副作用、組み立て
+  ui/          React の部品。props を受けて描くだけ
+  app/         シェル。状態、副作用、URL、組み立て
 fixtures/      入力と期待する出力の JSON。Rust と TypeScript の両方が読む
 ```
 
@@ -96,7 +98,7 @@ fixtures/      入力と期待する出力の JSON。Rust と TypeScript の両�
 
 - 型。Rust の型から TypeScript の型を生成する。`make web-gen` は作り直して、コミットされた `web/src/generated` と比べる。
 - 値。`fixtures/` の同じ JSON を、ネイティブの Rust と実物の Wasm の両方に通し、出力のバイト列が一致することを確かめる。
-- 画面。ビルドした成果物をブラウザで開き、Worker の中の Wasm が返した応答が出ることを確かめる。
+- 画面。ビルドした成果物をブラウザで開いて操作し、Worker の中の Wasm が返した所見が出ることを確かめる。アクセシビリティの違反がないことと、見た目が基準のスクリーンショットと一致することも見る。
 
 ### CI
 
@@ -132,7 +134,8 @@ issue の種類と項目は、`issue/kinds.json` の 1 つの表で定義する 
 ```mermaid
 flowchart LR
     subgraph browser["ブラウザ"]
-        app["app (シェル)<br/>画面の組み立て"]
+        ui["ui<br/>React の部品"]
+        app["app (シェル)<br/>状態、URL、組み立て"]
         client["engine/client (シェル)<br/>JSON にして送り、応答を型に戻す"]
         subgraph worker["Web Worker"]
             glue["engine/worker<br/>Wasm の初期化"]
@@ -140,6 +143,7 @@ flowchart LR
             core["コアの crate<br/>model から assess まで"]
         end
     end
+    app --> ui
     app --> client
     client -->|"JSON の文字列"| glue
     glue --> wasm
@@ -148,18 +152,20 @@ flowchart LR
 ```
 
 - 画面のスレッドは計算をしない。要求を JSON の文字列にして Worker に送る。
+- 画面の状態は、React の外の store が持つ ([ADR-0032](docs/adr/0032-web-screen-state-and-layout.md))。入力が止まってからエンジンを呼び、古い応答は捨てる。値の範囲は画面に書かず、エンジンが返した誤りを入力欄の下に出す。
 - Worker は Wasm を 1 回だけ初期化し、要求を Wasm に渡して、応答の文字列を返す。
 - Wasm の境界を通るのは文字列だけである。型は Rust から生成するので、両側で同じ形になる。
-- コアは 6 つの crate である。`Spec` の型と検証 (`slo-model`)、テンプレート (`slo-template`)、動き方の定義 (`slo-kernel`)、検査器 (`slo-check`)、シミュレーター (`slo-sim`)、所見 (`slo-assess`)。`slo-wasm` の入口は、`parseSpec`、`check`、`simulate`、`assess` の 4 つと、経路の確認用の `echo` である。
+- コアは 6 つの crate である。`Spec` の型と検証 (`slo-model`)、テンプレート (`slo-template`)、動き方の定義 (`slo-kernel`)、検査器 (`slo-check`)、シミュレーター (`slo-sim`)、所見 (`slo-assess`)。`slo-wasm` の入口は、`parseSpec`、`defaultWebSpec`、`check`、`simulate`、`assess` の 5 つと、経路の確認用の `echo` である。
 
-ビルドは 2 段である。`wasm-pack` が `crates/wasm` を `web/wasm/` に出し、Vite が `web/dist/` にまとめる。成果物は 4 つのファイルである。
+ビルドは 2 段である。`wasm-pack` が `crates/wasm` を `web/wasm/` に出し、Vite が `web/dist/` にまとめる。成果物は 5 つのファイルである。
 
 | ファイル | 中身 | 手元のビルドでの大きさ |
 | --- | --- | --- |
-| `index.html` | 入口 | 215 バイト |
-| `assets/index-*.js` | 画面のコード | 1.7 kB |
-| `assets/worker-*.js` | Worker のコード | 3.6 kB |
-| `assets/slo_wasm_bg-*.wasm` | エンジン | 699 kB。gzip 後は 176 kB |
+| `index.html` | 入口 | 0.4 kB |
+| `assets/index-*.js` | 画面のコード。React と Cloudscape を含む | 1,009 kB。gzip 後は 282 kB |
+| `assets/index-*.css` | Cloudscape の見た目と、埋め込みのフォント | 1,142 kB。gzip 後は 234 kB |
+| `assets/worker-*.js` | Worker のコード | 3.8 kB |
+| `assets/slo_wasm_bg-*.wasm` | エンジン | 707 kB。gzip 後は 176 kB |
 
 この成果物を、CI の `e2e` job が Playwright で開いて確かめている。
 
@@ -172,7 +178,7 @@ flowchart LR
     pages -->|"HTML、JavaScript、Wasm"| user["利用者のブラウザ<br/>計算は全部ここでする"]
 ```
 
-- Pages が配るのは、上の 4 つの静的なファイルだけである。サーバーで動くコードはない。
+- Pages が配るのは、上の 5 つの静的なファイルだけである。サーバーで動くコードはない。
 - 利用者が入力した構成は、ブラウザの外に出ない。検査もシミュレーションも、ブラウザの中の Worker が行う。
 - まだ決めていないことが 1 つある。Vite の `base` である。今は `/` でビルドしている。Pages はリポジトリの名前の下に配るので、合わせる必要がある。
 - 作るもの、確かめ方、公開の前の確認は、[計画の P13](docs/plan.md) にある。
@@ -199,4 +205,10 @@ cd web && npm ci && PLAYWRIGHT_BROWSERS_PATH="$PWD/../.playwright-browsers" node
 
 ```bash
 make check
+```
+
+画面を手元で開く。Wasm を作ってから、開発用のサーバーを立てる。
+
+```bash
+make web/wasm/slo_wasm_bg.wasm && cd web && node_modules/.bin/vite
 ```

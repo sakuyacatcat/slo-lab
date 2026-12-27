@@ -1,6 +1,6 @@
 # ADR-0018: web の規則は、本物の設定に canary を通して守る
 
-- 状態: 採用。ADR-0003 の TypeScript 側の「守らせる仕組み」と、ADR-0007 の「`engine` の 1 か所は注釈つきで規則を止める」を改める。P3 で足した規則は ADR-0019 にあり、canary は 66 件になった。seed を消す抜け道は ADR-0020 で塞ぎ、canary は 67 件になった。Vitest の module のキャッシュは ADR-0026 で切った
+- 状態: 採用。ADR-0003 の TypeScript 側の「守らせる仕組み」と、ADR-0007 の「`engine` の 1 か所は注釈つきで規則を止める」を改める。P3 で足した規則は ADR-0019 にあり、canary は 66 件になった。seed を消す抜け道は ADR-0020 で塞ぎ、canary は 67 件になった。Vitest の module のキャッシュは ADR-0026 で切った。`.tsx` の canary 3 件は ADR-0032 で足し、71 件になった
 - 日付: 2026-12-26
 
 ## 背景

@@ -35,3 +35,4 @@
 | [0029](0029-verdict-per-scene.md) | シミュレーションの根拠は、場面ごとの判定を持つ | 採用 |
 | [0030](0030-latency-on-fault-free-scenes.md) | Latency は、障害のない場面だけで判定する | 採用 |
 | [0031](0031-default-web-peak-300-five-apps.md) | 既定の Web は、ピーク 300 req/s、App 5 台にする | 採用 |
+| [0032](0032-web-screen-state-and-layout.md) | 画面の状態は React の外に置き、値の規則は画面に書かない | 採用 |

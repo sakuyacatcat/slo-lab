@@ -86,9 +86,9 @@ test.describe("main", () => {
       await expect(availability).toContainText(CHANGED, { timeout: 20_000 });
       await expand(page, AVAILABILITY);
       await expect(
-        availability.getByRole("row", {
-          name: /ピーク 300 件\/秒、60 秒に DB/,
-        }),
+        availability
+          .getByRole("table", { name: "場面ごとの観測" })
+          .getByRole("row", { name: /ピーク 300 件\/秒、60 秒に DB/ }),
       ).toContainText("600 秒観測しても回復しない");
     });
   });
@@ -212,8 +212,9 @@ test.describe("main", () => {
     }) => {
       await open(page);
       await settled(page);
+      // 構成図の枠の線は約 1,500 画素。その色が変われば落ちる。
       await expect(page).toHaveScreenshot("default-web.png", {
-        maxDiffPixelRatio: 0.01,
+        maxDiffPixels: 200,
       });
     });
   });
