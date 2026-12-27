@@ -61,6 +61,24 @@ test.describe("main", () => {
     });
   });
 
+  test.describe("配っているソフトウェアのライセンスを、画面から開ける", () => {
+    test("同値分割: 「ライセンス」のリンク先を取りに行く → npm のパッケージと Rust の crate の名前と、ライセンスの本文がある", async ({
+      page,
+      request,
+    }) => {
+      await open(page);
+      const href = await page
+        .getByRole("link", { name: "ライセンス" })
+        .getAttribute("href");
+      const text = await (await request.get(href ?? "")).text();
+      for (const name of ["react-dom", "libm", "serde_json", "ts-rs"]) {
+        expect(text).toContain(`- ${name} `);
+      }
+      expect(text).toContain("Apache License");
+      expect(text).toContain("Permission is hereby granted, free of charge");
+    });
+  });
+
   test.describe("対策を 1 つ変えると、影響を受ける要求と、その根拠を示す", () => {
     test("同値分割: 冪等を外す → 「二重書き込み禁止」が「満たさない」に変わり、開くと 6 手の反例が出る", async ({
       page,

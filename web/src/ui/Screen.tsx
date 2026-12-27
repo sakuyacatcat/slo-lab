@@ -6,6 +6,7 @@ import Container from "@cloudscape-design/components/container";
 import ContentLayout from "@cloudscape-design/components/content-layout";
 import Grid from "@cloudscape-design/components/grid";
 import Header from "@cloudscape-design/components/header";
+import Link from "@cloudscape-design/components/link";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import type { ReactNode } from "react";
@@ -111,7 +112,16 @@ export function Screen(props: ScreenProps) {
               variant="h1"
               description="対策を 1 つ変えると、影響を受ける要求と、その根拠が変わる。この画面の URL を渡すと、同じ構成を開ける。"
               actions={
-                <Button onClick={props.onReset}>既定の構成に戻す</Button>
+                <SpaceBetween
+                  size="m"
+                  direction="horizontal"
+                  alignItems="center"
+                >
+                  <Link href="licenses.txt" external>
+                    ライセンス
+                  </Link>
+                  <Button onClick={props.onReset}>既定の構成に戻す</Button>
+                </SpaceBetween>
               }
             >
               SLO Lab
