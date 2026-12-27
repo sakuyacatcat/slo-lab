@@ -3,8 +3,8 @@ mod shared;
 
 #[cfg(test)]
 mod defaults {
-    use slo_model::{Attempts, Count, Rate, Ratio, Replication, Seconds, StoreNodes};
-    use slo_template::{BatchInput, Records, WebInput, batch as batch_spec, web as web_spec};
+    use slo_model::{Attempts, Count, Rate, Seconds};
+    use slo_template::{BatchInput, Records, batch as batch_spec, default_web};
     use slo_wasm::dto::Spec;
 
     fn rate(value: f64) -> Rate {
@@ -19,32 +19,9 @@ mod defaults {
         Seconds::try_new(value).unwrap()
     }
 
-    fn ratio(value: f64) -> Ratio {
-        Ratio::try_new(value).unwrap()
-    }
-
-    /// 既定の Web。構想メモの例から、ピークを 300 req/s に下げ、App を 5 台に増やした (ADR-0031)。
-    /// 処理能力は 750 req/s で、App が 1 台止まっても 600 req/s。DB は同期複製。
+    /// 画面を開いた直後に出す Web の構成 (ADR-0031)。
     pub fn web() -> Spec {
-        let spec = web_spec(WebInput {
-            normal_traffic: rate(200.0),
-            peak_traffic: rate(300.0),
-            app_replicas: count(5),
-            app_concurrency: count(3),
-            mean_processing_time: seconds(0.02),
-            client_timeout: seconds(1.0),
-            max_attempts: Attempts::try_new(2).unwrap(),
-            db: StoreNodes::Standby {
-                replication: Replication::Sync,
-                failover: seconds(30.0),
-            },
-            idempotent_write: true,
-            availability_objective: ratio(0.9995),
-            availability_window: seconds(2_592_000.0),
-            latency_threshold: seconds(0.3),
-            latency_objective: ratio(0.99),
-        });
-        Spec::from(&spec.expect("規則を満たす"))
+        Spec::from(&default_web().expect("規則を満たす"))
     }
 
     /// 100 万件を Worker 3 台が処理する。00:30 に始まり、期限は 06:00。
@@ -438,6 +415,19 @@ mod dto_spec {
                 let json = serde_json::to_string(&spec).expect("spec is JSON");
                 prop_assert_eq!(serde_json::from_str::<Spec>(&json).expect("same shape"), spec);
             }
+        }
+    }
+
+    mod default_web_spec_は既定の_web_を_parse_spec_の応答の形で返す {
+        use std::fs;
+        use std::path::Path;
+
+        #[test]
+        fn 同値分割_引数なし_なら_fixtures_spec_default_web_の出力と同じバイト列() {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/spec");
+            let fixture = fs::read_to_string(root.join("default-web/output.json"));
+            let actual = format!("{}\n", slo_wasm::default_web_spec());
+            assert_eq!(actual, fixture.expect("fixture is readable"));
         }
     }
 

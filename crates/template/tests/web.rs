@@ -152,4 +152,28 @@ mod web {
             );
         }
     }
+
+    mod 画面を開いた直後に出す構成を返す {
+        use slo_model::{Count, Rate, Workload};
+        use slo_template::{WebInput, default_web, web};
+
+        use super::input;
+
+        /// 構想メモの例から、ピークを 300 req/s に下げ、App を 5 台に増やした (ADR-0031)。
+        #[test]
+        fn 同値分割_default_web_なら_構想メモの例のピークを300にして_app_を5台にした構成() {
+            let expected = web(WebInput {
+                peak_traffic: Rate::try_new(300.0).unwrap(),
+                app_replicas: Count::try_new(5).unwrap(),
+                ..input()
+            });
+            let spec = default_web().expect("規則を満たす");
+            assert_eq!(Ok(&spec), expected.as_ref());
+            assert_eq!(spec.stage().pool().replicas().get(), 5);
+            let Workload::Open { normal, peak } = spec.workload() else {
+                panic!("到着が続く構成");
+            };
+            assert_eq!((normal.get(), peak.get()), (200.0, 300.0));
+        }
+    }
 }
