@@ -60,7 +60,7 @@ SLO Lab は、サーバーを持たない。静的なファイルを GitHub Page
 
 ## 影響
 
-- **この変更を main に入れた時点で、画面が誰でも開ける URL に出る。** URL は `https://sakuyacatcat.github.io/slo-lab/` になる見込みである。
+- **画面は、誰でも開ける URL に出ている。** `https://sakuyacatcat.github.io/slo-lab/` である。
 - **main に入った変更は、CI の結果を待たずに配られる。** CI が落ちる変更を main に直接 push すると、壊れた画面が出る。防ぐには、main への merge に `ci-ok` を必須にする。運用者の設定で、計画の「着手前に運用者がすること」に残っている。
 - ライセンスの一覧は 374 kB ある。最初の表示では読み込まない。
 - `ts-rs` と `ts-rs-macros` は、ライセンスの本文を添えずに配る。どちらも MIT で、パッケージが本文を同梱していない。出どころの URL を載せている。
@@ -80,5 +80,6 @@ Node 26.13.1、Vite 8.4.5、Playwright 1.66.1、actionlint 1.7.12 で確かめ�
 - 実行して確認。`ts-rs` を表から外すと、`web/licenses.py` は「ライセンスのファイルがない」と出して落ちる。
 - 実行して確認。actionlint は、3 つの workflow に指摘を出さなかった。`verify` の `needs` を存在しない job の名前に変えると、指摘を出して落ちた。
 - 実行して確認。base を `./` にしたあとも、`make check` は通る。画面のテストは 11 件である。
-- 未確認。GitHub の上で、workflow が配信まで通ること。公開した URL で `verify` が通ること。圧縮された転送の量が 2 MB 以下であること。main に入れたあとの最初の実行で確かめる。
-- 未確認。公開の URL が `https://sakuyacatcat.github.io/slo-lab/` であること。独自のドメインを設定していなければ、この形になる。
+- 実行して確認。main に入れたあとの最初の実行 (commit `421ff0f`) で、`build`、`deploy`、`verify` の 3 つの job が成功した。始まってから終わるまで 1 分 36 秒だった。公開の URL は `https://sakuyacatcat.github.io/slo-lab/` である。
+- 実行して確認。その `verify` で、公開の URL に対する 3 つのテストが通った。冪等を外すと 6 手の反例が出る、ライセンスの一覧が取れる、転送する量が 2 MB 以下、である。
+- 未確認。公開の URL で転送した実際のバイト数。テストは、400 kB より多く 2 MB 以下であることだけを確かめ、数を出さない。
