@@ -112,7 +112,7 @@ enum FaultTime {
 - 処理能力は入力にしない。`replicas * concurrency / mean` から計算する。
 - 障害の時刻は `Scenario` にしか書けない。`Spec` の外から渡す手段がない。
 
-テンプレートは、利用者の言葉から `Spec` への関数である。`web(WebInput)` と `batch(BatchInput)` の 2 つを持つ。どちらも、作った `Spec` を検証に通し、`Spec` か誤りを返す。値の型の受理範囲と検証の規則は [ADR-0023](adr/0023-value-ranges-and-spec-validation.md) にある。「LB」「Worker」「records」「checkpoint 間隔」という言葉はこの層にだけある。既定の `Scenario` もテンプレートが作る。Web は通常負荷とピーク負荷のそれぞれで、障害なし、処理役 1 台の停止、Store の障害を走らせる。batch は障害なしと、処理役の停止の `Sweep` を走らせる。
+テンプレートは、利用者の言葉から `Spec` への関数である。`web(WebInput)` と `batch(BatchInput)` の 2 つを持つ。どちらも、作った `Spec` を検証に通し、`Spec` か誤りを返す。画面から来た batch の入力は、読んだままの数を受け取る `batch_from_words` に渡す。項目ごとに確かめ、断った項目をすべて返す ([ADR-0036](adr/0036-batch-screen-takes-template-input.md))。値の型の受理範囲と検証の規則は [ADR-0023](adr/0023-value-ranges-and-spec-validation.md) にある。「LB」「Worker」「records」「checkpoint 間隔」という言葉はこの層にだけある。既定の `Scenario` もテンプレートが作る。Web は通常負荷とピーク負荷のそれぞれで、障害なし、処理役 1 台の停止、Store の障害を走らせる。batch は障害なしと、処理役の停止の `Sweep` を走らせる。
 
 ## エンジン
 
@@ -211,7 +211,11 @@ enum Observed {
 	Steady { failed: u32, arrivals: u32 },    // 障害のない場面で、成功しなかった Item
 	Incident(IncidentAllowance),
 	Within { succeeded: u32, arrivals: u32 }, // 閾値以内に成功した Item
-	Completion(Completion),                   // At(Seconds) | AfterMaxSeconds | Never
+	// 完了は At(Seconds) | AfterMaxSeconds | Never。時刻の並びは、`Sweep` の障害ごとに、
+	// 完了がいちばん遅くなった障害の時刻 (ADR-0034)。
+	Completion { completion: Completion, worst_fault_times: Vec<Seconds> },
+	Duplicates(u32),                          // 2 回以上書き込まれた Item。判定には使わない (ADR-0035)
+	Lost(u32),                                // ack のあとで書き込みが失われた Item。判定には使わない
 }
 
 enum CheckOutcome {
@@ -243,7 +247,7 @@ checker は、訪れる状態の数に上限を持つ。上限は 100,000 状態
 | 処理能力 | `Computed` | 障害後の処理能力がピーク負荷以上。到着が続く workload にだけある |
 | Availability | `Simulated`。場面ごとの `IncidentAllowance` | 下の節 |
 | Latency | `Simulated`。全 Item のうち閾値以内に成功した割合 | 障害のないどの場面でも目標以上。障害のある場面の割合は、見せるだけで判定に使わない ([ADR-0030](adr/0030-latency-on-fault-free-scenes.md)) |
-| Completion | `Simulated`。`Sweep` の最悪の完了時刻 | 全 Item が成功し、最悪でも期限以内 |
+| Completion | `Simulated`。`Sweep` の最悪の完了時刻と、そのときの障害の時刻 | 全 Item が成功し、最悪でも期限以内 |
 
 場面ごとの判定は、根拠の `verdict` に入る ([ADR-0029](adr/0029-verdict-per-scene.md))。判定に使う場面のうち、いちばん悪いものを `Finding` の判定にする。測れなかった場面が 1 つでもあり、満たさない場面がなければ、`Undetermined` である。
 

@@ -96,6 +96,10 @@ test.describe("main", () => {
       await expect(worst).toContainText(
         "06:58:53 に完了。いちばん遅くなる障害の時刻は 00:41:34",
       );
+      // 表が列の幅に収まり、観測の文が端で切れない。
+      await expect(worst.getByText(/06:58:53 に完了/)).toBeInViewport({
+        ratio: 1,
+      });
       // ほかの 3 つの要求は、判定が変わらない。
       await expect(page.getByText(/判定が変わった/)).toHaveCount(1);
     });
