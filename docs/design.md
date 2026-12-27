@@ -4,7 +4,7 @@
 >
 > 第 2 版である。2026-12-25 の敵対レビューで見つかった 7 系統の誤りを反映した。対応は「敵対レビューで直したこと」にある。
 >
-> 数字と判定はすべて使い捨てプロトタイプ [`prototype/model_shape.py`](../prototype/model_shape.py) の実行結果である。道具と構造の判断は [ADR](adr/README.md) に、実装の順番は [plan.md](plan.md) にある。
+> 数字と判定は、はじめ使い捨てプロトタイプの実行結果だった。プロトタイプは消した ([ADR-0037](adr/0037-prototypes-deleted-numbers-in-tests.md))。いまは、Rust のテストと `fixtures/` が同じ数字を持つ。どの表がどのテストにあたるかは「数字の出どころ」にある。道具と構造の判断は [ADR](adr/README.md) に、実装の順番は [plan.md](plan.md) にある。
 
 ## この設計が決めること
 
@@ -293,7 +293,7 @@ retry は損失を 4 倍以上にする。failover のあいだ、timeout した
 - 境界は JSON で渡す。Wasm 側は入口で `Spec` に parse し、内側では再検証しない。parse は、`Scenario` の障害が `FaultBounds` を超えないことも確かめる。
 - UI は Web Worker でエンジンを呼ぶ。UI の状態は `Spec` 1 つで、画面は `Spec` と `Finding` の列から描く。
 - GitHub Pages にはサーバーがない。`Spec` を URL に入れて設計を共有する。
-- 画面の配置はここでは決めない。HTML の使い捨てプロトタイプを並べて決める。
+- 画面の配置は、HTML の使い捨てプロトタイプを並べて決めた。決めた配置は [ADR-0032](adr/0032-web-screen-state-and-layout.md) にある。
 
 ## MVP の範囲
 
@@ -324,7 +324,7 @@ MVP に入れないものと理由は次のとおり。
 
 ## プロトタイプが示したこと
 
-再実行するコマンドは `python3 prototype/model_shape.py` である。約 8 秒で終わり、assert がすべて通る。
+プロトタイプは、エンジンを作る前に、モデルの形を確かめるために書いた Python のスクリプトである。エンジンができたので消した。この章の数字は、いまは Rust のテストが確かめる。対応は、章の終わりの「数字の出どころ」にある。
 
 **Web と batch は 1 つの kernel で扱える。** kernel は timeout の数え方、処理時間の分布、workload の種類を読まない。
 
@@ -364,6 +364,27 @@ MVP に入れないものと理由は次のとおり。
 | effect の前に ack、checkpoint なし | | | 0 | 1 Item |
 
 **simulator と checker は、安全性について同じ向きを指す。** 冪等なしの構成で、simulator は crash による重複を数えた。effect の前に ack する構成で、simulator は crash による欠損を数えた。どちらも checker が違反と判定する構成である。
+
+### 数字の出どころ
+
+この章と「Availability SLO の答え方」の表の数字を、いま持っているテストと fixture である。`make rust-test` で走る。
+
+| 表 | fixture | テスト | 一致の形 |
+| --- | --- | --- | --- |
+| checker の判定表 (9 構成、12 行) | `fixtures/check/` の 9 つ。`no-retry`、`retry-without-idempotency`、`retry-with-idempotency`、`single-replica`、`single-store-one-failure`、`async-standby-one-failure`、`sync-standby-one-failure`、`sync-standby-two-failures`、`ack-before-effect` | `crates/check/tests/check/check.rs` の「判定表の 9 構成」。Item 2 個の一致は、同じファイルの「item 2 個で retry なしの 216 構成」 | 判定と、反例の手の並びが、表と同じ |
+| 構想メモの値: 処理能力 300 req/s | なし | `crates/assess/tests/assess/findings.rs` の「既定の web で処理時間が指数分布なら毎秒 300 件」 | 同じ値 |
+| 構想メモの値: 障害中の成功率 100.00% | なし | `crates/sim/tests/sim/simulate_open.rs` の「200 件毎秒で app 1 台が停止」 | 同じ値 |
+| 構想メモの値: 推定処理時間 3 時間 35 分 | `fixtures/sim/default-batch` | `crates/sim/tests/sim/simulate_backlog.rs` の「障害なしなら 3 時間 35 分」 | 100 万分の 1 秒まで同じ |
+| 構想メモの値: 許容停止 21.60 分。バジェット 259,200 requests | `fixtures/assess/default-web` | `crates/assess/tests/assess/findings.rs` の「30 日の 99.95% なら 21.6 分と 259,200 件」 | 同じ値 |
+| 構想メモの値: 消費 46.3%、残り 11.60 分 | なし | なし | **どこにも持っていない。** エンジンは、止まった時間から消費を計算しない |
+| Availability の表 (5 場面) | なし | `crates/assess/tests/assess/assess.rs` の「設計の availability の表の 5 場面を 4 通りの答えに分ける」。`crates/sim/tests/sim/simulate_open.rs` の「構想メモと設計の web の数字を再現する」 | 答えの種類は同じ。損失と回復の秒数は、範囲で確かめる。回数は 5 回と、24 回か 25 回 |
+| batch の表 (4 構成) | `fixtures/sim/default-batch` と `fixtures/assess/default-batch`。1 行目の構成だけ | `crates/sim/tests/sim/simulate_backlog.rs` の「構想メモと設計の batch の表を再現する」 | 完了の時刻は 100 万分の 1 秒まで同じ。重複と欠損の件数は同じ |
+| 敵対レビューの系統 1: Store の障害 | `fixtures/check/single-store-one-failure`、`fixtures/check/sync-standby-two-failures`、`fixtures/sim/single-store-failure` | `crates/sim/tests/sim/simulate_open.rs` の「1 台の store が失われる 120 秒」 | 判定は同じ。成功率は範囲 (45% から 55%) で確かめる。表の 49.87% そのものは持っていない |
+| 敵対レビューの系統 2: あきらめ | なし | `crates/sim/tests/sim/simulate_backlog.rs` の「処理時間より短い visibility timeout」。`crates/assess/tests/assess/assess.rs` の同じ名前のテスト | 仮定が 4 回破れ、Completion が NotMet になることは同じ。表の 10,583 件そのものは持っていない |
+| 敵対レビューの系統 6: Latency の母集団 | なし | `crates/sim/tests/sim/simulate_open.rs` の「timeout 100 ミリ秒の過負荷」。`crates/assess/tests/assess/assess.rs` の「成功率が約 1 パーセントの過負荷」 | 成功した件数と、300 ms 以内に成功した件数が等しいことは同じ。成功率は範囲 (0.3% から 3%) で確かめる。表の 1.20% そのものは持っていない |
+| 敵対レビューの系統 7: 反例が 4 手 | `fixtures/check/async-standby-one-failure` | 判定表のテスト | 同じ |
+
+範囲で確かめる数字があるのは、乱数が違うからである。プロトタイプは Python の乱数を使い、エンジンは自前の乱数を使う (ADR-0026)。同じ seed でも、同じ件数にはならない。表の「平均 48,179」「49.87%」「10,583 件」「1.20%」は、プロトタイプが出した値で、エンジンからは出ない。
 
 ## 敵対レビューで直したこと
 

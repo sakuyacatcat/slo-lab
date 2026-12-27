@@ -5,7 +5,8 @@ mod 判定表の構成に期待どおりの判定と最短の反例を返す {
     use crate::verdict::Verdict::{Holds, Violated};
     use crate::verdict::{AMPLE, ONE, Verdict, outcomes, verdicts};
 
-    /// 期待値は `python3 prototype/model_shape.py quick` の出力。
+    /// 期待値は、使い捨てプロトタイプの `model_shape.py quick` の出力。
+    /// プロトタイプは計画の P14 で消した。git の履歴 (commit `14a7900` まで) にある。
     fn check(table: &[(&str, Setup, [Verdict; 3])]) {
         let actual: Vec<_> = table
             .iter()

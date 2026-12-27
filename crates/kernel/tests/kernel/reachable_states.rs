@@ -41,7 +41,8 @@ pub fn reachable_states(run: &Run, timing: Timing, walks: fn(Action) -> bool) ->
     seen
 }
 
-/// 期待値は `python3 prototype/count_states.py 100000 5` の出力。
+/// 期待値は、使い捨てプロトタイプの `count_states.py 100000 5` の出力。
+/// プロトタイプは計画の P14 で消した。git の履歴 (commit `14a7900` まで) にある。
 mod 状態の数がプロトタイプと同じである {
     use slo_kernel::Timing;
 
