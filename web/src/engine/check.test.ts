@@ -74,13 +74,13 @@ describe("check", () => {
     });
   });
 
-  describe("状態が多すぎる構成を、成り立つと言わずに 10 万状態で打ち切る", () => {
-    it("同値分割: 冪等あり、処理役 100 台 → どの性質も limitReached", async () => {
+  describe("状態が多すぎる構成を、成り立つと言わずに打ち切る。状態の数と処理役の数の積は 200 万まで", () => {
+    it("同値分割: 冪等あり、処理役 100 台 → どの性質も 2 万状態で limitReached", async () => {
       const { stage } = retryWithoutIdempotency;
       const limitReached = {
         kind: "limitReached",
         bounds: { processor_crashes: 1, store_failures: 1 },
-        states: 100_000,
+        states: 20_000,
       };
       expect(
         await check({

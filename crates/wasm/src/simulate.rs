@@ -5,7 +5,9 @@ use crate::parse_spec::{read, validated};
 
 fn run(json: &str) -> Result<Vec<Simulated>, ParseError> {
     let SimulateRequest { spec, seed } = read(json)?;
-    let simulated = slo_sim::simulate(&validated(spec)?, seed, RunLimit::BROWSER);
+    let spec = validated(spec)?;
+    let limit = RunLimit::browser(spec.stage().delivery().max_attempts());
+    let simulated = slo_sim::simulate(&spec, seed, limit);
     Ok(simulated.into_iter().map(Into::into).collect())
 }
 

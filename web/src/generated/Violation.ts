@@ -9,4 +9,7 @@ export type Violation =
   | { kind: "workloadMismatch" }
   | { kind: "faultsExceedBounds"; fault: Fault }
   | { kind: "noScenario" }
-  | { kind: "exceedsShare" };
+  | { kind: "exceedsShare" }
+  | { kind: "tooManyScenarios" }
+  | { kind: "tooManySweepRuns" }
+  | { kind: "tooMuchWork" };

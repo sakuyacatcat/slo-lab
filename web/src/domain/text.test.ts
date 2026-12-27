@@ -147,10 +147,11 @@ describe("observedText", () => {
         "100% が閾値以内 (59,893 / 59,894 件)",
       ]);
     });
-    it("デシジョンテーブル: 5 通りの回数の答え → それぞれの文", () => {
+    it("デシジョンテーブル: 6 通りの回数の答え → それぞれの文", () => {
       const allowances: IncidentAllowance[] = [
         { kind: "baselineOverBudget", failed: 3, arrivals: 8 },
         { kind: "doesNotRecover", observed_seconds: 600 },
+        { kind: "cutShort", observed_seconds: 150 },
         { kind: "faultNotReached", observed_seconds: 600 },
         { kind: "unlimited" },
         { kind: "atMost", times: 22, lost: 11_420, recovered_after: 59 },
@@ -162,6 +163,7 @@ describe("observedText", () => {
       ).toEqual([
         "障害がなくても 37.5% が失敗し、予算を超える",
         "600 秒観測しても回復しない",
+        "150 秒で打ち切った。到着が多く、回復を見届けられなかった",
         "600 秒では障害の時刻に届かなかった",
         "何回でも許容できる (損失 0 件)",
         "期間に 22 回まで (1 回の損失 11,420 件、回復まで 59 秒)",

@@ -73,6 +73,8 @@ pub enum Recovery {
     },
     /// 上限まで走らせても、回復を確かめられなかった。
     DoesNotRecover,
+    /// 障害のあと、秒数の上限より前に、到着の件数の上限に届いた。回復するかどうかは分からない。
+    CutShort,
     /// 最後の障害の時刻より前に上限に届いた。
     FaultNotReached,
 }

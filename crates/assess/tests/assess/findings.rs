@@ -437,12 +437,13 @@ mod 障害のある場面は期間に許容できる回数で答える {
     /// 障害がなくても予算を超える実行は、両方が同じだけ失敗していても「回復した」になる (ADR-0026)。
     /// 回復の結果を読む前に、障害なしの失敗を見る。8 件のうち 2 件までが予算。
     #[test]
-    fn デシジョンテーブル_障害なしの失敗が3件で4通りの回復_なら_どれも障害なしで予算を超えると答えて_not_met()
+    fn デシジョンテーブル_障害なしの失敗が3件で5通りの回復_なら_どれも障害なしで予算を超えると答えて_not_met()
      {
         for recovery in [
             recovered(40.0, 0),
             recovered(40.0, 100),
             Recovery::DoesNotRecover,
+            Recovery::CutShort,
             Recovery::FaultNotReached,
         ] {
             let over = IncidentAllowance::BaselineOverBudget {
@@ -457,10 +458,14 @@ mod 障害のある場面は期間に許容できる回数で答える {
         }
     }
 
+    /// 回復を見届ける前に到着の上限で打ち切った場面は、回復しないとは言わず、判定しない (ADR-0038)。
     #[test]
-    fn デシジョンテーブル_障害なしの失敗が予算ちょうどの2件で3通りの回復_なら_回復の結果ごとの答え()
+    fn デシジョンテーブル_障害なしの失敗が予算ちょうどの2件で4通りの回復_なら_回復の結果ごとの答え()
     {
         let seconds = IncidentAllowance::DoesNotRecover {
+            observed_seconds: 240,
+        };
+        let cut_short = IncidentAllowance::CutShort {
             observed_seconds: 240,
         };
         let unreached = IncidentAllowance::FaultNotReached {
@@ -468,6 +473,7 @@ mod 障害のある場面は期間に許容できる回数で答える {
         };
         for (recovery, allowance, verdict) in [
             (Recovery::DoesNotRecover, seconds, Verdict::NotMet),
+            (Recovery::CutShort, cut_short, Verdict::Undetermined),
             (Recovery::FaultNotReached, unreached, Verdict::Undetermined),
             (
                 recovered(40.0, 0),

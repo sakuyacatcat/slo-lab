@@ -16,4 +16,5 @@ export type Recovery =
       extra_failures: number;
     }
   | { kind: "doesNotRecover" }
+  | { kind: "cutShort" }
   | { kind: "faultNotReached" };

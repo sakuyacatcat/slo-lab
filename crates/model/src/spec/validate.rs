@@ -8,6 +8,17 @@ use crate::value::{Attempts, Count, OutOfRange, Rate, Ratio, Seconds, whole};
 
 type Result<T, E = Vec<SpecError>> = std::result::Result<T, E>;
 
+/// 場面の数の上限 (ADR-0038)。テンプレートが作る場面は、Web が 6 つ、batch が 2 つである。
+const MAX_SCENARIOS: usize = 8;
+
+/// 1 つの場面で、`Sweep` の時刻の組が作る実行の数の上限。
+const MAX_SWEEP_RUNS: f64 = 64.0;
+
+/// `Workload::Backlog` の構成で、全場面の実行が届ける回数の上限。
+///
+/// どの Item も `max_attempts` 回届けるとして数える。処理役の数も足す。実行のたびに、処理役を全部並べるからである。
+const MAX_BACKLOG_DELIVERIES: f64 = 6_000_000.0;
+
 /// 最初の誤りで止まらず、見つけた誤りをすべて返す。
 pub fn validate(spec: &raw::Spec) -> Result<Spec, Vec<SpecError>> {
     let stage = field("stage", check_stage(spec.stage));
@@ -190,9 +201,55 @@ fn check_scenarios(spec: &raw::Spec) -> Result<Vec<Scenario>> {
     if spec.scenarios.is_empty() && !spec.slos.is_empty() {
         return reject(Violation::NoScenario);
     }
-    each(&spec.scenarios, |scenario| {
+    let few = if spec.scenarios.len() > MAX_SCENARIOS {
+        reject(Violation::TooManyScenarios)
+    } else {
+        Ok(())
+    };
+    let scenarios = each(&spec.scenarios, |scenario| {
         check_scenario(scenario, spec.workload, spec.faults)
-    })
+    });
+    both(few, both(light(spec), scenarios)).map(|((), ((), scenarios))| scenarios)
+}
+
+/// `Workload::Backlog` の構成が届ける回数は、ブラウザで走らせられる数までである (ADR-0038)。
+///
+/// 到着が続く構成は、実行を途中で止められるので、ここでは断らない。
+/// 数えるのに使う項目が受理範囲の外なら、その誤りはほかで返すので、ここでは比べない。
+fn light(spec: &raw::Spec) -> Result<()> {
+    let raw::Workload::Backlog { items, .. } = spec.workload else {
+        return Ok(());
+    };
+    let (Ok(items), Ok(max_attempts), Ok(replicas)) = (
+        count(items),
+        attempts(spec.stage.delivery.max_attempts),
+        count(spec.stage.pool.replicas),
+    ) else {
+        return Ok(());
+    };
+    let runs: f64 = spec.scenarios.iter().map(sweep_runs).sum();
+    let per_run =
+        f64::from(items.get()) * f64::from(max_attempts.get()) + f64::from(replicas.get());
+    if runs * per_run > MAX_BACKLOG_DELIVERIES {
+        reject(Violation::TooMuchWork)
+    } else {
+        Ok(())
+    }
+}
+
+/// 場面 1 つを走らせる回数。`Sweep` の点の数の積である。`Sweep` がなければ 1 回。
+///
+/// 受理範囲の外の点の数は、1 として数える。その誤りは `check_fault_time` が返す。
+fn sweep_runs(scenario: &raw::Scenario) -> f64 {
+    scenario
+        .faults
+        .iter()
+        .filter_map(|timed| match timed.at {
+            raw::FaultTime::Sweep { points } => nonzero_count(points).ok(),
+            raw::FaultTime::At(_) => None,
+        })
+        .map(|points| f64::from(points.get()))
+        .product()
 }
 
 fn check_scenario(
@@ -212,13 +269,22 @@ fn check_scenario(
             at_most(bounds.store_failures, Fault::StoreFailure, &scenario.faults),
         ),
     );
+    let few_runs = field(
+        "faults",
+        if sweep_runs(scenario) > MAX_SWEEP_RUNS {
+            reject(Violation::TooManySweepRuns)
+        } else {
+            Ok(())
+        },
+    );
     let faults = field(
         "faults",
         each(&scenario.faults, |fault| {
             check_timed_fault(*fault, workload)
         }),
     );
-    both(load, both(within_bounds, faults)).map(|(load, (_, faults))| Scenario { load, faults })
+    both(load, both(within_bounds, both(few_runs, faults)))
+        .map(|(load, (_, ((), faults)))| Scenario { load, faults })
 }
 
 fn check_load(load: Load, workload: raw::Workload) -> Result<Load> {

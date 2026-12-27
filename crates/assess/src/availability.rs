@@ -132,7 +132,9 @@ fn observe(run: &Simulated, budget: Budget) -> (Observed, Verdict) {
             let verdict = match allowance {
                 IncidentAllowance::BaselineOverBudget { .. }
                 | IncidentAllowance::DoesNotRecover { .. } => Verdict::NotMet,
-                IncidentAllowance::FaultNotReached { .. } => Verdict::Undetermined,
+                IncidentAllowance::FaultNotReached { .. } | IncidentAllowance::CutShort { .. } => {
+                    Verdict::Undetermined
+                }
                 IncidentAllowance::Unlimited => Verdict::Met,
                 IncidentAllowance::AtMost { times, .. } => within_budget(times == 0),
             };
@@ -156,6 +158,7 @@ fn allowance(
     match incident.recovery {
         Recovery::FaultNotReached => IncidentAllowance::FaultNotReached { observed_seconds },
         Recovery::DoesNotRecover => IncidentAllowance::DoesNotRecover { observed_seconds },
+        Recovery::CutShort => IncidentAllowance::CutShort { observed_seconds },
         Recovery::Recovered {
             extra_failures: 0, ..
         } => IncidentAllowance::Unlimited,

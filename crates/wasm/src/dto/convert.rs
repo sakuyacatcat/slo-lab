@@ -506,6 +506,9 @@ impl From<model::Violation> for Violation {
                 fault: fault.into(),
             },
             model::Violation::NoScenario => Violation::NoScenario,
+            model::Violation::TooManyScenarios => Violation::TooManyScenarios,
+            model::Violation::TooManySweepRuns => Violation::TooManySweepRuns,
+            model::Violation::TooMuchWork => Violation::TooMuchWork,
         }
     }
 }
@@ -644,6 +647,7 @@ impl From<sim::Recovery> for Recovery {
                 extra_failures,
             },
             sim::Recovery::DoesNotRecover => Recovery::DoesNotRecover,
+            sim::Recovery::CutShort => Recovery::CutShort,
             sim::Recovery::FaultNotReached => Recovery::FaultNotReached,
         }
     }
@@ -779,6 +783,9 @@ impl From<assess::IncidentAllowance> for IncidentAllowance {
             }
             assess::IncidentAllowance::DoesNotRecover { observed_seconds } => {
                 IncidentAllowance::DoesNotRecover { observed_seconds }
+            }
+            assess::IncidentAllowance::CutShort { observed_seconds } => {
+                IncidentAllowance::CutShort { observed_seconds }
             }
             assess::IncidentAllowance::FaultNotReached { observed_seconds } => {
                 IncidentAllowance::FaultNotReached { observed_seconds }

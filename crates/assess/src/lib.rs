@@ -23,11 +23,16 @@ pub struct Limits {
 }
 
 impl Limits {
-    /// ブラウザの中で答えを返すための上限。
-    pub const BROWSER: Limits = Limits {
-        states: StateLimit::BROWSER,
-        run: RunLimit::BROWSER,
-    };
+    /// `spec` を、ブラウザの中で調べて走らせる上限 (ADR-0038)。
+    ///
+    /// 仕事量は構成で変わる。検査器は処理役の数で、シミュレーターは届ける回数で重くなる。
+    pub fn browser(spec: &Spec) -> Limits {
+        let stage = spec.stage();
+        Limits {
+            states: StateLimit::browser(stage.pool().replicas()),
+            run: RunLimit::browser(stage.delivery().max_attempts()),
+        }
+    }
 }
 
 /// `spec` を検査器とシミュレーターにかけ、要求ごとの所見を返す。

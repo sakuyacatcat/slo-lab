@@ -230,5 +230,11 @@ export function violationText(violation: Violation): string {
       return "SLO を測る場面がない。";
     case "exceedsShare":
       return "Worker 1 台の担当分を超えている。";
+    case "tooManyScenarios":
+      return "場面が多すぎる。";
+    case "tooManySweepRuns":
+      return "1 つの場面で、時刻を変えて試す組が多すぎる。";
+    case "tooMuchWork":
+      return "Item の数と届ける回数が多すぎて、ブラウザでは走らせられない。Item を減らすか、届ける回数を減らす。";
   }
 }

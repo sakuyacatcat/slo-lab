@@ -337,6 +337,7 @@ mod dto_simulated {
                     Some(Recovery::DoesNotRecover),
                     json!({ "kind": "doesNotRecover" }),
                 ),
+                (Some(Recovery::CutShort), json!({ "kind": "cutShort" })),
                 (
                     Some(Recovery::FaultNotReached),
                     json!({ "kind": "faultNotReached" }),
@@ -465,6 +466,7 @@ mod dto_simulated {
                     extra_failures,
                 }),
                 Just(Recovery::DoesNotRecover),
+                Just(Recovery::CutShort),
                 Just(Recovery::FaultNotReached),
             ];
             (any::<u32>(), recovery).prop_map(|(baseline_failures, recovery)| Incident {

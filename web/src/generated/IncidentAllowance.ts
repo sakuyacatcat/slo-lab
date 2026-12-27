@@ -7,5 +7,6 @@ export type IncidentAllowance =
   | { kind: "baselineOverBudget"; failed: number; arrivals: number }
   | { kind: "doesNotRecover"; observed_seconds: number }
   | { kind: "faultNotReached"; observed_seconds: number }
+  | { kind: "cutShort"; observed_seconds: number }
   | { kind: "unlimited" }
   | { kind: "atMost"; times: number; lost: number; recovered_after: number };

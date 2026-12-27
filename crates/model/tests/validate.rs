@@ -531,7 +531,8 @@ mod validate {
             },
         };
 
-        const COUNTS: [Field; 6] = [
+        /// どれも、ほかの項目が既定のままなら、受理範囲の上限まで書ける。
+        const COUNTS: [Field; 5] = [
             Field {
                 path: "stage.pool.replicas",
                 out_of_range: OutOfRange::Count,
@@ -550,6 +551,8 @@ mod validate {
                     spec
                 },
             },
+            // 100 万個の Item を 5 回まで届けると 500 万回で、仕事量の上限の 600 万回に収まる (ADR-0038)。
+            // 場面は、障害のない 1 つにする。
             Field {
                 path: "workload.items",
                 out_of_range: OutOfRange::Count,
@@ -558,6 +561,7 @@ mod validate {
                         items: number,
                         start: 1_800.0,
                     },
+                    scenarios: vec![scenario(Load::Backlog, &[])],
                     ..backlog()
                 },
             },
@@ -581,16 +585,18 @@ mod validate {
                     spec
                 },
             },
-            Field {
-                path: "scenarios[0].faults[0].at.points",
-                out_of_range: OutOfRange::Count,
-                with: |number| {
-                    let mut spec = backlog();
-                    spec.scenarios[0].faults[0].at = raw::FaultTime::Sweep { points: number };
-                    spec
-                },
-            },
         ];
+
+        /// `Sweep` の点の数。型は 100 万まで受け入れるが、試せる組の数の上限が先に効く (ADR-0038)。
+        const POINTS: Field = Field {
+            path: "scenarios[0].faults[0].at.points",
+            out_of_range: OutOfRange::Count,
+            with: |number| {
+                let mut spec = backlog();
+                spec.scenarios[0].faults[0].at = raw::FaultTime::Sweep { points: number };
+                spec
+            },
+        };
 
         fn accepts(field: &Field, number: f64) {
             let spec = (field.with)(number);
@@ -608,6 +614,7 @@ mod validate {
 
         fn every_field_rejects(number: f64) {
             rejects(&ATTEMPTS, number);
+            rejects(&POINTS, number);
             for field in &COUNTS {
                 rejects(field, number);
             }
@@ -648,9 +655,16 @@ mod validate {
             }
         }
 
+        /// 点の数は、1 つの場面で試せる組の数の上限 (64) まで書ける。
+        #[test]
+        fn 境界値_sweep_の点の数が1か64_なら_ok_で同じ個数が読める() {
+            accepts(&POINTS, 1.0);
+            accepts(&POINTS, 64.0);
+        }
+
         #[test]
         fn 境界値_count_の項目が0か1000000の隣の値_なら_out_of_range() {
-            for field in &COUNTS {
+            for field in COUNTS.iter().chain([&POINTS]) {
                 rejects(field, 0.0_f64.next_down());
                 rejects(field, 0.0_f64.next_up());
                 rejects(field, 1_000_000.0_f64.next_down());
@@ -1215,6 +1229,172 @@ mod validate {
                 [
                     error("stage.pool.replicas", Violation::Value(OutOfRange::Count)),
                     error("slos[1].threshold", Violation::Zero),
+                ]
+            );
+        }
+    }
+
+    mod 走らせる仕事量が上限を超える構成を拒否する {
+        use slo_model::unvalidated as raw;
+        use slo_model::{Fault, Load, Violation};
+
+        use super::{error, errors};
+        use crate::specs::{backlog, open, scenario};
+
+        fn sweep(points: f64) -> raw::TimedFault {
+            raw::TimedFault {
+                fault: Fault::ProcessorCrash,
+                at: raw::FaultTime::Sweep { points },
+            }
+        }
+
+        fn swept(faults: &[raw::TimedFault]) -> raw::Scenario {
+            raw::Scenario {
+                load: Load::Backlog,
+                faults: faults.to_vec(),
+            }
+        }
+
+        /// 停止を 3 回まで書ける、既定の batch。
+        fn batch(items: f64, scenarios: Vec<raw::Scenario>) -> raw::Spec {
+            let mut spec = backlog();
+            spec.workload = raw::Workload::Backlog {
+                items,
+                start: 1_800.0,
+            };
+            spec.faults.processor_crashes = 3.0;
+            spec.scenarios = scenarios;
+            spec
+        }
+
+        #[test]
+        fn 境界値_場面が8個と9個_なら_ok_と_too_many_scenarios() {
+            let scenes = |count| {
+                let mut spec = open();
+                spec.scenarios = vec![scenario(Load::Normal, &[]); count];
+                spec
+            };
+            assert_eq!(errors(&scenes(8)), []);
+            assert_eq!(
+                errors(&scenes(9)),
+                [error("scenarios", Violation::TooManyScenarios)]
+            );
+        }
+
+        #[test]
+        fn 境界値_1つの場面の_sweep_が64点と65点_なら_ok_と_too_many_sweep_runs() {
+            assert_eq!(errors(&batch(10.0, vec![swept(&[sweep(64.0)])])), []);
+            assert_eq!(
+                errors(&batch(10.0, vec![swept(&[sweep(65.0)])])),
+                [error("scenarios[0].faults", Violation::TooManySweepRuns)]
+            );
+        }
+
+        /// 組の数は、点の数の積である。時刻を固定した障害は、組を増やさない。
+        #[test]
+        fn 境界値_sweep_が8点と8点と_8点と9点_なら_ok_と_その場面だけ_too_many_sweep_runs() {
+            let fixed = raw::TimedFault {
+                fault: Fault::ProcessorCrash,
+                at: raw::FaultTime::At(2_000.0),
+            };
+            let scenarios = vec![
+                swept(&[sweep(8.0), sweep(8.0), fixed]),
+                swept(&[sweep(8.0), sweep(9.0)]),
+            ];
+            assert_eq!(
+                errors(&batch(10.0, scenarios)),
+                [error("scenarios[1].faults", Violation::TooManySweepRuns)]
+            );
+        }
+
+        /// 1 回の実行は、Item の数 × 5 回 + 処理役 3 台を届ける。障害のない場面と 8 点の `Sweep` で 9 回走る。
+        /// 9 × (133,332 × 5 + 3) = 5,999,967 回で、600 万回以下である。133,333 個なら 6,000,012 回になる。
+        #[test]
+        fn 境界値_既定の2場面で_item_が133332個と133333個_なら_ok_と_too_much_work() {
+            let default_scenes = || vec![swept(&[]), swept(&[sweep(8.0)])];
+            assert_eq!(errors(&batch(133_332.0, default_scenes())), []);
+            assert_eq!(
+                errors(&batch(133_333.0, default_scenes())),
+                [error("scenarios", Violation::TooMuchWork)]
+            );
+        }
+
+        /// 場面 1 つで、100 万個を 5 回届けると 5,000,003 回。6 回なら 6,000,003 回になる。
+        #[test]
+        fn 境界値_届ける回数が5回と6回_なら_ok_と_too_much_work() {
+            let with_attempts = |max_attempts| {
+                let mut spec = batch(1_000_000.0, vec![swept(&[])]);
+                spec.stage.delivery.max_attempts = max_attempts;
+                spec
+            };
+            assert_eq!(errors(&with_attempts(5.0)), []);
+            assert_eq!(
+                errors(&with_attempts(6.0)),
+                [error("scenarios", Violation::TooMuchWork)]
+            );
+        }
+
+        /// 処理役の数も数える。場面 2 つで、50 万個を 5 回届け、処理役が 50 万台なら、ちょうど 600 万回になる。
+        #[test]
+        fn 境界値_処理役が50万台と50万1台_なら_ok_と_too_much_work() {
+            let with_workers = |replicas| {
+                let mut spec = batch(500_000.0, vec![swept(&[]), swept(&[])]);
+                spec.stage.pool.replicas = replicas;
+                spec
+            };
+            assert_eq!(errors(&with_workers(500_000.0)), []);
+            assert_eq!(
+                errors(&with_workers(500_001.0)),
+                [error("scenarios", Violation::TooMuchWork)]
+            );
+        }
+
+        /// 場面の数だけ走る。100 万個を 5 回届ける構成は、場面 1 つなら通り、2 つなら断る。
+        #[test]
+        fn 境界値_場面が1つと2つ_なら_ok_と_too_much_work() {
+            assert_eq!(errors(&batch(1_000_000.0, vec![swept(&[])])), []);
+            assert_eq!(
+                errors(&batch(1_000_000.0, vec![swept(&[]), swept(&[])])),
+                [error("scenarios", Violation::TooMuchWork)]
+            );
+        }
+
+        /// 到着が続く構成は、実行を途中で止められるので、ここでは断らない。
+        #[test]
+        fn 同値分割_到着が続く構成で届ける回数と処理役が上限_なら_ok() {
+            let mut spec = open();
+            spec.stage.delivery.max_attempts = 10.0;
+            spec.stage.pool.replicas = 1_000_000.0;
+            spec.scenarios = vec![scenario(Load::Normal, &[]); 8];
+            assert_eq!(errors(&spec), []);
+        }
+
+        /// 数えるのに使う項目が受理範囲の外なら、その誤りだけを返す。
+        #[test]
+        fn デシジョンテーブル_item_の数と_sweep_の点の数が受理範囲の外_なら_その誤りだけを返し仕事量とは比べない()
+         {
+            use slo_model::OutOfRange;
+            let out_of_range = Violation::Value(OutOfRange::Count);
+            assert_eq!(
+                errors(&batch(1_000_001.0, vec![swept(&[sweep(8.0)])])),
+                [error("workload.items", out_of_range)]
+            );
+            assert_eq!(
+                errors(&batch(10.0, vec![swept(&[sweep(1_000_001.0)])])),
+                [error("scenarios[0].faults[0].at.points", out_of_range)]
+            );
+        }
+
+        #[test]
+        fn 同値分割_場面が9個で_sweep_が65点で_item_も多い_なら_3つの誤りをすべて返す() {
+            let mut scenarios = vec![swept(&[]); 8];
+            scenarios.push(swept(&[sweep(65.0)]));
+            assert_eq!(
+                errors(&batch(100_000.0, scenarios)),
+                [
+                    error("scenarios", Violation::TooManyScenarios),
+                    error("scenarios", Violation::TooMuchWork),
+                    error("scenarios[8].faults", Violation::TooManySweepRuns),
                 ]
             );
         }
