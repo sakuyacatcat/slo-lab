@@ -1,0 +1,12 @@
+/*
+ * スクリーンショットを撮るあいだだけ当てる。文字の塗りを透明にする。
+ * 文字の輪郭は、機械に入っているフォントの描き方で数百画素ずれる。枠、線、色、配置だけを比べる。
+ * 線や印の色 (currentColor) は変えない。
+ */
+* {
+  -webkit-text-fill-color: transparent !important;
+}
+
+svg text {
+  fill: transparent !important;
+}

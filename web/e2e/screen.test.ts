@@ -207,14 +207,16 @@ test.describe("main", () => {
       ).toEqual([]);
     });
 
-    test("同値分割: 既定の構成を開いた直後の画面 → 基準のスクリーンショットと一致する", async ({
+    test("同値分割: 既定の構成を開いた直後の画面 → 文字を除いて、基準のスクリーンショットと一致する", async ({
       page,
     }) => {
       await open(page);
       await settled(page);
+      // 文字は透明にして比べる。文字の輪郭は、機械のフォントの描き方でずれる。
       // 構成図の枠の線は約 1,500 画素。その色が変われば落ちる。
       await expect(page).toHaveScreenshot("default-web.png", {
         maxDiffPixels: 200,
+        stylePath: "e2e/screenshot.css",
       });
     });
   });
