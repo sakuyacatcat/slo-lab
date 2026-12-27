@@ -1,0 +1,523 @@
+use slo_model::unvalidated as raw;
+
+/// 既定の batch。1,000 records ごとの checkpoint で 1,000 Item、Worker 3 台、期限は 06:00。
+fn batch() -> raw::Spec {
+    let mut spec = crate::setup::backlog(1_000);
+    spec.workload = raw::Workload::Backlog {
+        items: 1_000.0,
+        start: 1_800.0,
+    };
+    spec.stage.delivery = raw::Delivery {
+        max_attempts: 5.0,
+        redelivery: raw::Redelivery::Visibility { timeout: 120.0 },
+        ack: raw::AckOrder::AfterEffect { effect_at: 0.0 },
+    };
+    spec.stage.pool = raw::Pool {
+        replicas: 3.0,
+        concurrency: 1.0,
+        service: raw::ServiceTime::Fixed(1_000.0 / 30.0),
+    };
+    spec.stage.store.idempotent_effect = true;
+    spec
+}
+
+/// checkpoint なし。Worker 1 台の担当分が 1 つの Item になる。
+fn batch_without_checkpoint() -> raw::Spec {
+    let service = 1_000_000.0 / 3.0 / 30.0;
+    let mut spec = batch();
+    spec.workload = raw::Workload::Backlog {
+        items: 3.0,
+        start: 1_800.0,
+    };
+    spec.stage.pool.service = raw::ServiceTime::Fixed(service);
+    spec.stage.delivery.redelivery = raw::Redelivery::Visibility {
+        timeout: 1.1 * service,
+    };
+    spec
+}
+
+mod 構想メモと設計の_batch_の表を再現する {
+    use slo_model::unvalidated as raw;
+    use slo_sim::Completion;
+
+    use super::{batch, batch_without_checkpoint};
+    use crate::setup::{CRASH, at, run_backlog, sweep};
+
+    /// 秒の期待値は、`prototype/model_shape.py` の `crash_sweep` の出力。
+    fn assert_completes_at(completion: Completion, expected: f64) {
+        assert!(
+            matches!(completion, Completion::At(at) if (at.get() - expected).abs() < 1e-6),
+            "{completion:?} {expected}"
+        );
+    }
+
+    #[test]
+    fn 同値分割_障害なし_なら_checkpointがあってもなくても3時間35分() {
+        let (_, with) = run_backlog(&batch(), &[]);
+        assert_completes_at(with, 12_933.333_333_333_39);
+        let (_, without) = run_backlog(&batch_without_checkpoint(), &[]);
+        assert_completes_at(without, 12_911.111_111_111_11);
+    }
+
+    #[test]
+    fn 同値分割_checkpointありで8つの時刻の停止_なら_最悪5時間02分で重複も欠損もない() {
+        let (counts, completion) = run_backlog(&batch(), &[sweep(CRASH, 8)]);
+        assert_completes_at(completion, 18_133.333_333_333_39);
+        assert_eq!((counts.duplicates, counts.lost), (0, 0));
+        assert_eq!((counts.succeeded, counts.live_timeouts), (1_000, 0));
+    }
+
+    #[test]
+    fn 同値分割_checkpointなしで8つの時刻の停止_なら_最悪6時間58分で期限を過ぎる() {
+        let (counts, completion) = run_backlog(&batch_without_checkpoint(), &[sweep(CRASH, 8)]);
+        assert_completes_at(completion, 25_133.333_333_333_336);
+        assert_eq!((counts.duplicates, counts.lost), (0, 0));
+    }
+
+    #[test]
+    fn 同値分割_冪等なしで8つの時刻の停止_なら_完了は変わらず1件が重複する() {
+        let mut spec = batch();
+        spec.stage.store.idempotent_effect = false;
+        let (counts, completion) = run_backlog(&spec, &[sweep(CRASH, 8)]);
+        assert_completes_at(completion, 18_133.333_333_333_39);
+        assert_eq!((counts.duplicates, counts.lost), (1, 0));
+    }
+
+    #[test]
+    fn 同値分割_checkpointなしでackが先_なら_停止で1件が失われる() {
+        let mut spec = batch_without_checkpoint();
+        spec.stage.delivery.ack = raw::AckOrder::BeforeEffect;
+        let (counts, completion) = run_backlog(&spec, &[at(CRASH, 5_000.0)]);
+        assert_completes_at(completion, 1_800.0);
+        assert_eq!((counts.duplicates, counts.lost), (0, 1));
+    }
+
+    /// 設計の「敵対レビューで直したこと」の系統 2。checker は `AlwaysCompletable` を `Holds` と言う構成。
+    #[test]
+    fn 同値分割_処理時間より短いvisibility_timeout_なら_仮定が4回破れて2件をあきらめる() {
+        let mut spec = batch_without_checkpoint();
+        spec.workload = raw::Workload::Backlog {
+            items: 2.0,
+            start: 1_800.0,
+        };
+        spec.stage.pool.replicas = 2.0;
+        spec.stage.pool.concurrency = 2.0;
+        spec.stage.delivery.max_attempts = 2.0;
+        spec.stage.delivery.redelivery = raw::Redelivery::Visibility { timeout: 120.0 };
+        let (counts, completion) = run_backlog(&spec, &[]);
+        assert_eq!((counts.gave_up, counts.live_timeouts), (2, 4));
+        assert_eq!(completion, Completion::Never);
+    }
+}
+
+mod 空いた枠に待っている_item_を先頭から入れる {
+    use crate::setup::{backlog, done_at, run_backlog};
+
+    #[test]
+    fn 境界値_枠の数とその1つ上のitem_なら_1周と2周で終わる() {
+        let mut spec = backlog(2);
+        assert_eq!(run_backlog(&spec, &[]).1, done_at(1_100.0));
+        spec = backlog(3);
+        assert_eq!(run_backlog(&spec, &[]).1, done_at(1_200.0));
+        spec.stage.pool.concurrency = 2.0;
+        assert_eq!(run_backlog(&spec, &[]).1, done_at(1_100.0));
+        spec = backlog(5);
+        spec.stage.pool.concurrency = 2.0;
+        assert_eq!(run_backlog(&spec, &[]).1, done_at(1_200.0));
+    }
+}
+
+mod 完了の時刻は_365_日までを返す {
+    use slo_model::unvalidated::Workload;
+    use slo_sim::Completion;
+
+    use crate::setup::{backlog, done_at, run_backlog};
+
+    #[test]
+    fn 境界値_ちょうど365日とその1秒後に終わる_なら_1秒後だけ_after_max_seconds() {
+        let mut spec = backlog(2);
+        for (start, expected) in [
+            (31_535_900.0, done_at(31_536_000.0)),
+            (31_535_901.0, Completion::AfterMaxSeconds),
+        ] {
+            spec.workload = Workload::Backlog { items: 2.0, start };
+            let (counts, completion) = run_backlog(&spec, &[]);
+            assert_eq!((counts.succeeded, completion), (2, expected));
+        }
+    }
+}
+
+mod 処理役が止まると持っていた仕事だけが消え_timeout_で再送される {
+    use slo_model::unvalidated::{Redelivery, ServiceTime};
+    use slo_sim::Completion;
+
+    use crate::setup::{CRASH, at, backlog, done_at, run_backlog};
+
+    /// 1,000 に始まった仕事が消え、1,150 の timeout で再送され、100 秒かかる。
+    #[test]
+    fn 境界値_終わる1秒前と1秒後の停止_なら_1秒前だけ再送のぶん遅れる() {
+        let spec = backlog(2);
+        assert_eq!(
+            run_backlog(&spec, &[at(CRASH, 1_099.0)]).1,
+            done_at(1_250.0)
+        );
+        assert_eq!(
+            run_backlog(&spec, &[at(CRASH, 1_101.0)]).1,
+            done_at(1_100.0)
+        );
+    }
+
+    #[test]
+    fn 境界値_effectの1秒前と1秒後の停止_なら_1秒後だけ重複する() {
+        let spec = backlog(2);
+        assert_eq!(run_backlog(&spec, &[at(CRASH, 1_049.0)]).0.duplicates, 0);
+        assert_eq!(run_backlog(&spec, &[at(CRASH, 1_051.0)]).0.duplicates, 1);
+    }
+
+    /// Item は 1 個。処理役 0、1、2 の順に渡り、1,000、1,150、1,300 に始まる。
+    #[test]
+    fn 状態遷移_仕事を持つ処理役が続けて止まる_なら_3回目で終わり届ける回数を使い切るとあきらめる()
+    {
+        let mut spec = backlog(1);
+        spec.stage.pool.replicas = 4.0;
+        let faults = [at(CRASH, 1_010.0), at(CRASH, 1_160.0), at(CRASH, 1_310.0)];
+        let (counts, completion) = run_backlog(&spec, &faults[..2]);
+        assert_eq!((counts.gave_up, completion), (0, done_at(1_400.0)));
+        assert_eq!(counts.live_timeouts, 0);
+        let (counts, completion) = run_backlog(&spec, &faults);
+        assert_eq!((counts.gave_up, completion), (1, Completion::Never));
+    }
+
+    /// 1 件だけなので、障害なしの完了から 1 回目の処理時間、停止ありの完了から 2 回目の処理時間が分かる。
+    #[test]
+    fn 同値分割_処理時間が指数分布_なら_再送された仕事は別の時間かかる() {
+        let mut spec = backlog(1);
+        spec.stage.pool.service = ServiceTime::Exponential { mean: 100.0 };
+        let service = |faults, started: f64| match run_backlog(&spec, faults).1 {
+            Completion::At(at) => at.get() - started,
+            other => panic!("{other:?}"),
+        };
+        let first = service(&[], 1_000.0);
+        let second = service(&[at(CRASH, 1_000.0)], 1_150.0);
+        assert!(
+            second > 0.0 && (first - second).abs() > 1.0,
+            "{first} {second}"
+        );
+    }
+
+    #[test]
+    fn 同値分割_全部の処理役が止まる_なら_結末が決まらない() {
+        let (counts, completion) =
+            run_backlog(&backlog(3), &[at(CRASH, 1_010.0), at(CRASH, 1_020.0)]);
+        assert_eq!((counts.pending, counts.gave_up), (3, 0));
+        assert_eq!(completion, Completion::Never);
+    }
+
+    /// `ClientRetry` は待っているあいだも数える。1,100 に始まる 2 件は、1,150 に timeout する。
+    #[test]
+    fn デシジョンテーブル_timeoutの数え方と待ち行列_なら_client_retryだけ待った仕事で起きる() {
+        let mut spec = backlog(4);
+        let (counts, completion) = run_backlog(&spec, &[]);
+        assert_eq!((counts.live_timeouts, counts.duplicates), (0, 0));
+        assert_eq!(completion, done_at(1_200.0));
+        spec.stage.delivery.redelivery = Redelivery::ClientRetry { timeout: 150.0 };
+        let (counts, completion) = run_backlog(&spec, &[]);
+        assert_eq!((counts.live_timeouts, counts.duplicates), (2, 2));
+        assert_eq!(completion, done_at(1_200.0));
+    }
+
+    /// あきらめたあとに ack が届いても、成功にはならない。
+    #[test]
+    fn 境界値_処理が終わる前と終わった後の_timeout_なら_前だけあきらめる() {
+        let mut spec = backlog(2);
+        spec.stage.delivery.max_attempts = 1.0;
+        for (timeout, gave_up) in [(99.0, 2), (101.0, 0)] {
+            spec.stage.delivery.redelivery = Redelivery::Visibility { timeout };
+            let (counts, _) = run_backlog(&spec, &[]);
+            assert_eq!((counts.gave_up, counts.live_timeouts), (gave_up, gave_up));
+            assert_eq!(counts.succeeded, 2 - gave_up);
+        }
+    }
+}
+
+mod 同じ時刻のことは予約した順に起きる {
+    use slo_model::unvalidated::Redelivery;
+
+    use crate::setup::{CRASH, at, backlog, done_at, run_backlog};
+
+    /// 障害は、全 Item の到着の次に予約する。期待値はプロトタイプの出力。
+    #[test]
+    fn 境界値_開始とeffectと終わりと同じ時刻の停止_なら_渡したあとeffectの前ackの前に止まる() {
+        for (time, duplicates) in [(1_000.0, 0), (1_050.0, 0), (1_100.0, 1)] {
+            let (counts, completion) = run_backlog(&backlog(2), &[at(CRASH, time)]);
+            assert_eq!(
+                (counts.duplicates, completion),
+                (duplicates, done_at(1_250.0)),
+                "{time}"
+            );
+        }
+    }
+
+    #[test]
+    fn 境界値_処理時間と同じ長さの_timeout_なら_ackより先に起きる() {
+        let mut spec = backlog(2);
+        spec.stage.delivery.max_attempts = 1.0;
+        spec.stage.delivery.redelivery = Redelivery::Visibility { timeout: 100.0 };
+        let (counts, _) = run_backlog(&spec, &[]);
+        assert_eq!((counts.gave_up, counts.live_timeouts), (2, 2));
+    }
+}
+
+mod いちばん空いている処理役に渡す {
+    use slo_model::unvalidated::AckOrder;
+
+    use crate::setup::{CRASH, at, backlog, run_backlog};
+
+    /// ack が先なので、止まった処理役が持っていた件数だけ失われる。
+    #[test]
+    fn 境界値_2件と3件を2台に渡す_なら_停止で失うのは1件と2件() {
+        for (items, lost) in [(2, 1), (3, 2)] {
+            let mut spec = backlog(items);
+            spec.stage.pool.concurrency = 2.0;
+            spec.stage.delivery.ack = AckOrder::BeforeEffect;
+            assert_eq!(run_backlog(&spec, &[at(CRASH, 1_010.0)]).0.lost, lost);
+        }
+    }
+
+    /// 処理役 1 だけが 1,100 に 1 枠空き、5 件目を受け取る。そのあと処理役 0 が止まる。
+    #[test]
+    fn 状態遷移_片方が先に空く_なら_次の仕事は空いた側に渡る() {
+        let mut spec = backlog(5);
+        spec.stage.pool.concurrency = 2.0;
+        spec.stage.delivery.ack = AckOrder::BeforeEffect;
+        let (counts, _) = run_backlog(&spec, &[at(CRASH, 1_010.0), at(CRASH, 1_110.0)]);
+        assert_eq!((counts.succeeded, counts.lost), (5, 3));
+    }
+}
+
+mod store_が応答しないあいだ_effect_は枠を持ったまま待つ {
+    use slo_model::unvalidated::{AckOrder, Redelivery, StoreNodes};
+    use slo_sim::Completion;
+
+    use crate::setup::{CRASH, STORE, at, backlog, done_at, run_backlog};
+
+    /// 1,040 に止まり、1,070 に戻る。1,050 の effect は 1,070 まで待ち、そこから 50 秒で終わる。
+    #[test]
+    fn デシジョンテーブル_effectの前と後のstoreの障害_なら_前だけ遅れる() {
+        assert_eq!(
+            run_backlog(&backlog(2), &[at(STORE, 1_040.0)]).1,
+            done_at(1_120.0)
+        );
+        assert_eq!(
+            run_backlog(&backlog(2), &[at(STORE, 1_060.0)]).1,
+            done_at(1_100.0)
+        );
+        assert_eq!(
+            run_backlog(&backlog(3), &[at(STORE, 1_040.0)]).1,
+            done_at(1_220.0)
+        );
+    }
+
+    #[test]
+    fn 状態遷移_待っているあいだに処理役が止まる_なら_その仕事だけ再送される() {
+        let faults = [at(STORE, 1_040.0), at(CRASH, 1_060.0)];
+        let (counts, completion) = run_backlog(&backlog(2), &faults);
+        assert_eq!((counts.duplicates, completion), (0, done_at(1_250.0)));
+    }
+
+    #[test]
+    fn 同値分割_ackが先でstoreが止まる_なら_effectが残るまで枠を空けない() {
+        let mut spec = backlog(3);
+        spec.stage.delivery.ack = AckOrder::BeforeEffect;
+        assert_eq!(run_backlog(&spec, &[]).1, done_at(1_100.0));
+        let (counts, completion) = run_backlog(&spec, &[at(STORE, 1_090.0)]);
+        assert_eq!((counts.lost, completion), (0, done_at(1_120.0)));
+    }
+
+    /// 応答が戻らないので、2 件が枠をふさぐ。`ClientRetry` なら、待っている 1 件もあきらめる。
+    #[test]
+    fn デシジョンテーブル_1台のstoreが失われる_なら_visibilityは未決のままclient_retryはあきらめる()
+    {
+        let mut spec = backlog(3);
+        spec.stage.store.nodes = StoreNodes::Single;
+        let (counts, completion) = run_backlog(&spec, &[at(STORE, 1_040.0)]);
+        assert_eq!((counts.pending, counts.live_timeouts), (3, 2));
+        assert_eq!(completion, Completion::Never);
+        spec.stage.delivery.redelivery = Redelivery::ClientRetry { timeout: 150.0 };
+        let (counts, completion) = run_backlog(&spec, &[at(STORE, 1_040.0)]);
+        assert_eq!((counts.gave_up, counts.live_timeouts), (3, 9));
+        assert_eq!(completion, Completion::Never);
+    }
+}
+
+mod 残った_node_にない_effect_は失われる {
+    use slo_model::unvalidated::{Replication, StoreNodes};
+
+    use crate::setup::{STORE, at, backlog, run_backlog, sweep};
+
+    /// effect は 1,050。複製は 20 秒遅れて 1,070 に追いつく。ack は 1,100。
+    #[test]
+    fn 境界値_複製が追いつく1秒前と1秒後の障害_なら_1秒前だけ2件とも失われる() {
+        let mut spec = backlog(2);
+        spec.stage.store.nodes = StoreNodes::Standby {
+            replication: Replication::Async { lag: 20.0 },
+            failover: 5.0,
+        };
+        for (time, lost) in [(1_069.0, 2), (1_071.0, 0)] {
+            let (counts, _) = run_backlog(&spec, &[at(STORE, time)]);
+            assert_eq!((counts.succeeded, counts.lost), (2, lost), "{time}");
+        }
+    }
+
+    #[test]
+    fn 境界値_同期複製で障害が1回と2回_なら_2回目で全部失われる() {
+        let faults = [at(STORE, 1_110.0), at(STORE, 1_150.0)];
+        assert_eq!(run_backlog(&backlog(2), &faults[..1]).0.lost, 0);
+        assert_eq!(run_backlog(&backlog(2), &faults).0.lost, 2);
+    }
+
+    /// 引き継ぎの途中の障害は起きない。応答している node がないからである。
+    #[test]
+    fn 状態遷移_引き継ぎの途中で2回目の障害の時刻が来る_なら_何も失われない() {
+        let faults = [at(STORE, 1_110.0), at(STORE, 1_120.0)];
+        assert_eq!(run_backlog(&backlog(2), &faults).0.lost, 0);
+        assert_eq!(run_backlog(&backlog(2), &[sweep(STORE, 1)]).0.lost, 0);
+    }
+}
+
+mod 到着から閾値以内に成功した件数を_latency_の_slo_ごとに返す {
+    use slo_model::unvalidated::Slo;
+
+    use crate::setup::{backlog, latency, run_backlog};
+
+    /// 3 件の所要時間は 100、100、200 秒。
+    #[test]
+    fn 境界値_所要時間ちょうどとその手前の閾値_なら_ちょうどを含む() {
+        let mut spec = backlog(3);
+        spec.slos = vec![
+            latency(200.0),
+            Slo::Completion { deadline: 1_200.0 },
+            latency(99.0),
+            latency(100.0),
+        ];
+        let (counts, _) = run_backlog(&spec, &[]);
+        let within: Vec<_> = counts
+            .within
+            .iter()
+            .map(|within| (within.threshold.get(), within.succeeded))
+            .collect();
+        assert_eq!(within, [(200.0, 3), (99.0, 0), (100.0, 2)]);
+    }
+}
+
+mod sweep_は障害なしの実行時間を等分した時刻をすべて試し数ごとに最悪を返す {
+    use proptest::prelude::*;
+    use slo_model::unvalidated as raw;
+    use slo_model::unvalidated::Redelivery;
+    use slo_sim::{Completion, Counts};
+
+    use crate::setup::{CRASH, STORE, at, backlog, config, done_at, latency, run_backlog, sweep};
+
+    /// 障害なしなら 1,000 から 1,200。4 点は 1,025、1,075、1,125、1,175 で、完了は 1,400、1,400、1,350、1,350。
+    /// effect の時刻は各周の 50 秒なので、2 点目と 4 点目だけ重複する。
+    #[test]
+    fn 同値分割_4件を4つの時刻_なら_最も遅い完了と重複の最大() {
+        let (counts, completion) = run_backlog(&backlog(4), &[sweep(CRASH, 4)]);
+        assert_eq!((counts.duplicates, completion), (1, done_at(1_400.0)));
+        let each = [1_025.0, 1_075.0, 1_125.0, 1_175.0].map(|time| {
+            let (counts, completion) = run_backlog(&backlog(4), &[at(CRASH, time)]);
+            (counts.duplicates, completion)
+        });
+        let expected = [
+            (0, done_at(1_400.0)),
+            (1, done_at(1_400.0)),
+            (0, done_at(1_350.0)),
+            (1, done_at(1_350.0)),
+        ];
+        assert_eq!(each, expected);
+    }
+
+    #[test]
+    fn 同値分割_障害なしでも終わらない_なら_障害なしの結果() {
+        let mut spec = backlog(2);
+        spec.stage.delivery.max_attempts = 1.0;
+        spec.stage.delivery.redelivery = Redelivery::Visibility { timeout: 50.0 };
+        let fault_free = run_backlog(&spec, &[]);
+        assert_eq!(fault_free.1, Completion::Never);
+        assert_eq!(run_backlog(&spec, &[sweep(CRASH, 3)]), fault_free);
+    }
+
+    /// 遅いほうの完了。終わらない実行がいちばん悪い。
+    fn later(a: Completion, b: Completion) -> Completion {
+        match (a, b) {
+            (Completion::At(x), Completion::At(y)) if x.get() < y.get() => b,
+            (Completion::At(_), Completion::At(_)) | (Completion::Never, _) => a,
+            _ => Completion::Never,
+        }
+    }
+
+    fn assert_worst_of(
+        worst: &(Counts, Completion),
+        runs: &[(Counts, Completion)],
+    ) -> Result<(), TestCaseError> {
+        let most = |count: fn(&Counts) -> u32| runs.iter().map(|run| count(&run.0)).max();
+        let least = |count: fn(&Counts) -> u32| runs.iter().map(|run| count(&run.0)).min();
+        let (counts, completion) = worst;
+        prop_assert_eq!(Some(counts.arrivals), least(|counts| counts.arrivals));
+        prop_assert_eq!(Some(counts.succeeded), least(|counts| counts.succeeded));
+        prop_assert_eq!(Some(counts.gave_up), most(|counts| counts.gave_up));
+        prop_assert_eq!(Some(counts.pending), most(|counts| counts.pending));
+        prop_assert_eq!(Some(counts.duplicates), most(|counts| counts.duplicates));
+        prop_assert_eq!(Some(counts.lost), most(|counts| counts.lost));
+        prop_assert_eq!(
+            Some(counts.live_timeouts),
+            most(|counts| counts.live_timeouts)
+        );
+        prop_assert_eq!(
+            Some(counts.within[0].succeeded),
+            least(|counts| counts.within[0].succeeded)
+        );
+        prop_assert_eq!(
+            Some(*completion),
+            runs.iter().map(|run| run.1).reduce(later)
+        );
+        Ok(())
+    }
+
+    proptest! {
+        #![proptest_config(config())]
+
+        #[test]
+        fn 性質_任意の構成と固定の障害1つと等分の障害2つ_なら_すべての組を個別に走らせた最悪に等しい(
+            items in 1..=5_u32,
+            max_attempts in 1..=3_u32,
+            effect_at in prop_oneof![Just(0.0), Just(0.3), Just(1.0)],
+            visibility in prop_oneof![Just(80.0), Just(130.0)],
+            fixed in 900.0..1_400.0_f64,
+            crash_points in 1..=3_u32,
+            store_points in 1..=3_u32,
+        ) {
+            let mut spec = backlog(items);
+            spec.stage.delivery.max_attempts = max_attempts.into();
+            spec.stage.delivery.ack = raw::AckOrder::AfterEffect { effect_at };
+            spec.stage.delivery.redelivery = Redelivery::Visibility { timeout: visibility };
+            spec.slos = vec![latency(150.0)];
+            let Completion::At(end) = run_backlog(&spec, &[]).1 else {
+                return Ok(());
+            };
+            let times = |points: u32| {
+                (0..points).map(move |point| {
+                    1_000.0 + (end.get() - 1_000.0) * ((f64::from(point) + 0.5) / f64::from(points))
+                })
+            };
+            let runs: Vec<_> = times(crash_points)
+                .flat_map(|crash| times(store_points).map(move |store| (crash, store)))
+                .map(|(crash, store)| {
+                    run_backlog(&spec, &[at(CRASH, fixed), at(CRASH, crash), at(STORE, store)])
+                })
+                .collect();
+            let faults = [sweep(CRASH, crash_points), at(CRASH, fixed), sweep(STORE, store_points)];
+            assert_worst_of(&run_backlog(&spec, &faults), &runs)?;
+        }
+    }
+}
