@@ -86,7 +86,7 @@ mod workspace_edges {
             name: "slo-assess",
             internal: &["slo-model", "slo-check", "slo-sim"],
             external: &[],
-            external_in_tests: &[],
+            external_in_tests: &["proptest"],
         },
         Row {
             name: "slo-wasm",

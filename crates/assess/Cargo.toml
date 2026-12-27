@@ -6,3 +6,11 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+slo-check = { path = "../check" }
+slo-model = { path = "../model" }
+slo-sim = { path = "../sim" }
+
+[dev-dependencies]
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }

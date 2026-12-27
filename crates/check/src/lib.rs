@@ -14,6 +14,9 @@ pub use outcome::{CheckOutcome, CheckOutcomes, StateLimit};
 
 use crate::search::System;
 
+/// 所見を作るときに調べる Item の数。設計は、1 個で調べると決めている (ADR-0025)。
+pub const ITEMS: NonZeroU32 = NonZeroU32::MIN;
+
 /// 3 つの性質を、障害が `bounds` の回数まで起きる範囲で調べる。
 ///
 /// `limit` は、安全性の探索と `AlwaysCompletable` の探索のそれぞれにかかる。

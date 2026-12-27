@@ -1,0 +1,168 @@
+use std::iter;
+
+use slo_check::CheckOutcome;
+use slo_model::{Load, Seconds, Slo};
+use slo_sim::Completion;
+
+/// 1 つの要求についての所見。根拠を 1 つ以上持つ。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Finding {
+    pub requirement: Requirement,
+    pub verdict: Verdict,
+    pub evidence: NonEmpty<Evidence>,
+    pub assumptions: Vec<Assumption>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Requirement {
+    /// 二重書き込み禁止。
+    NoDuplicateEffect,
+    /// データ消失なし。
+    NoLostAckedWork,
+    /// 受理した仕事を障害で失わない構造。
+    AlwaysCompletable,
+    /// 処理役が止まったあとも、ピークの負荷を処理できる。到着が続く workload にだけある。
+    Capacity,
+    Slo(Slo),
+}
+
+/// 悪い順に大きい。いくつかの判定をまとめるときは、最大を採る。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Verdict {
+    Met,
+    /// 根拠が足りず、満たすとも満たさないとも言えない。
+    Undetermined,
+    NotMet,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Evidence {
+    /// 構成から計算した値。有限の数だけが入る。
+    Computed {
+        quantity: Quantity,
+        value: f64,
+    },
+    /// 1 つの seed で走らせた場面の観測。`scenario` は `Spec` の `scenarios` の添字。
+    Simulated {
+        scenario: u32,
+        observed: Observed,
+    },
+    Checked(CheckOutcome),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Quantity {
+    /// 処理役が `FaultBounds` の回数だけ止まったあとに、1 秒に処理できる件数。
+    CapacityAfterCrashes,
+    /// 期間のうち、止まっていてよい秒数。
+    ErrorBudgetSeconds,
+    /// 期間に到着する Item のうち、失敗してよい件数。
+    ErrorBudgetItems { load: Load },
+    /// 1 秒に処理できる件数から、全 Item が上限まで再送されたときに 1 秒に届く件数を引いた値。
+    /// 0 以下なら、いちど溜まった待ち行列は減らない。
+    RecoveryMargin { load: Load },
+}
+
+/// 場面 1 つから読んだこと。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Observed {
+    /// この要求を測れる結果がなかった。Item が 1 つも到着しなかった場面がこれにあたる。
+    NotMeasured,
+    /// 障害のない場面で、成功しなかった Item。
+    Steady {
+        failed: u32,
+        arrivals: u32,
+    },
+    Incident(IncidentAllowance),
+    /// 到着した Item のうち、閾値以内に成功したもの。
+    Within {
+        succeeded: u32,
+        arrivals: u32,
+    },
+    Completion(Completion),
+}
+
+/// この場面の障害を、SLO の期間に何回まで許容できるか。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum IncidentAllowance {
+    /// 障害がなくても、失敗の割合がエラーバジェットを超える。障害の損失は切り分けられない。
+    BaselineOverBudget { failed: u32, arrivals: u32 },
+    /// 障害のあと、上限まで走らせても失敗が収まらない。
+    DoesNotRecover { observed_seconds: u32 },
+    /// 障害の時刻より前に、実行の上限に届いた。
+    FaultNotReached { observed_seconds: u32 },
+    /// この障害は Item を失わない。
+    Unlimited,
+    /// 障害 1 回が `lost` 件を失う。障害がなくても失敗する分を引いた残りの予算に、`times` 回まで入る。
+    AtMost {
+        times: u32,
+        lost: u32,
+        recovered_after: Seconds,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Assumption {
+    pub kind: AssumptionKind,
+    pub tested: Tested,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum AssumptionKind {
+    /// timeout は、その Item の attempt がすべて失われたときだけ起きる。`AlwaysCompletable` はこのもとで調べる。
+    TimelyTimeouts,
+    /// 障害と障害のあいだに、構成が元に戻る。`IncidentAllowance::AtMost` の回数はこのもとで数える。
+    RestoredBetweenIncidents,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Tested {
+    NotTested,
+    /// 走らせたどの場面でも破れなかった。
+    Held,
+    /// `scenario` は `Spec` の `scenarios` の添字。
+    Broken {
+        times: u32,
+        scenario: u32,
+    },
+}
+
+/// 1 つ以上の要素の並び。
+///
+/// ```
+/// use slo_assess::NonEmpty;
+/// assert_eq!(NonEmpty::new(1, vec![2]).iter().count(), 2);
+/// assert_eq!(NonEmpty::<u8>::from_vec(Vec::new()), None);
+/// ```
+///
+/// 空の並びは組み立てられない。
+///
+/// ```compile_fail,E0451
+/// use slo_assess::NonEmpty;
+/// NonEmpty { first: 1, rest: Vec::new() };
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+pub struct NonEmpty<T> {
+    first: T,
+    rest: Vec<T>,
+}
+
+impl<T> NonEmpty<T> {
+    pub fn new(first: T, rest: Vec<T>) -> NonEmpty<T> {
+        NonEmpty { first, rest }
+    }
+
+    /// 空なら `None`。
+    pub fn from_vec(items: Vec<T>) -> Option<NonEmpty<T>> {
+        let mut items = items.into_iter();
+        let first = items.next()?;
+        Some(NonEmpty {
+            first,
+            rest: items.collect(),
+        })
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &T> {
+        iter::once(&self.first).chain(&self.rest)
+    }
+}
