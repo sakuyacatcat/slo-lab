@@ -1,0 +1,1 @@
+{"kind":"err","error":{"kind":"invalid","errors":[{"path":"stage.pool.replicas","violation":{"kind":"outOfRange","expected":"count"}},{"path":"slos[0].objective","violation":{"kind":"outOfRange","expected":"ratio"}}]}}

@@ -4,10 +4,19 @@ use slo_model as model;
 use slo_model::unvalidated as raw;
 
 use super::{
-    AckOrder, Delivery, Fault, FaultBounds, FaultTime, Load, Pool, Redelivery, Replication,
+    AckOrder, Delivery, Fault, FaultBounds, FaultTime, Load, Number, Pool, Redelivery, Replication,
     Scenario, ServiceTime, Slo, Spec, SpecError, Stage, Store, StoreNodes, TimedFault, ValueType,
     Violation, Workload,
 };
+
+impl From<Number> for f64 {
+    fn from(number: Number) -> f64 {
+        match number {
+            Number::Integer(integer) => integer.into(),
+            Number::Float(float) => float,
+        }
+    }
+}
 
 impl From<Spec> for raw::Spec {
     fn from(spec: Spec) -> raw::Spec {
@@ -34,7 +43,7 @@ impl From<Stage> for raw::Stage {
 impl From<Delivery> for raw::Delivery {
     fn from(delivery: Delivery) -> raw::Delivery {
         raw::Delivery {
-            max_attempts: delivery.max_attempts,
+            max_attempts: delivery.max_attempts.into(),
             redelivery: delivery.redelivery.into(),
             ack: delivery.ack.into(),
         }
@@ -62,8 +71,8 @@ impl From<AckOrder> for raw::AckOrder {
 impl From<Pool> for raw::Pool {
     fn from(pool: Pool) -> raw::Pool {
         raw::Pool {
-            replicas: pool.replicas,
-            concurrency: pool.concurrency,
+            replicas: pool.replicas.into(),
+            concurrency: pool.concurrency.into(),
             service: pool.service.into(),
         }
     }
@@ -115,7 +124,10 @@ impl From<Workload> for raw::Workload {
     fn from(workload: Workload) -> raw::Workload {
         match workload {
             Workload::Open { normal, peak } => raw::Workload::Open { normal, peak },
-            Workload::Backlog { items, start } => raw::Workload::Backlog { items, start },
+            Workload::Backlog { items, start } => raw::Workload::Backlog {
+                items: items.into(),
+                start,
+            },
         }
     }
 }
@@ -139,8 +151,8 @@ impl From<Slo> for raw::Slo {
 impl From<FaultBounds> for raw::FaultBounds {
     fn from(bounds: FaultBounds) -> raw::FaultBounds {
         raw::FaultBounds {
-            processor_crashes: bounds.processor_crashes,
-            store_failures: bounds.store_failures,
+            processor_crashes: bounds.processor_crashes.into(),
+            store_failures: bounds.store_failures.into(),
         }
     }
 }
@@ -186,7 +198,9 @@ impl From<FaultTime> for raw::FaultTime {
     fn from(at: FaultTime) -> raw::FaultTime {
         match at {
             FaultTime::At { time } => raw::FaultTime::At(time),
-            FaultTime::Sweep { points } => raw::FaultTime::Sweep { points },
+            FaultTime::Sweep { points } => raw::FaultTime::Sweep {
+                points: points.into(),
+            },
         }
     }
 }
@@ -216,7 +230,7 @@ impl From<model::Stage> for Stage {
 impl From<model::Delivery> for Delivery {
     fn from(delivery: model::Delivery) -> Delivery {
         Delivery {
-            max_attempts: delivery.max_attempts().get(),
+            max_attempts: Number::Integer(delivery.max_attempts().get()),
             redelivery: delivery.redelivery().into(),
             ack: delivery.ack().into(),
         }
@@ -250,8 +264,8 @@ impl From<model::AckOrder> for AckOrder {
 impl From<model::Pool> for Pool {
     fn from(pool: model::Pool) -> Pool {
         Pool {
-            replicas: pool.replicas().get(),
-            concurrency: pool.concurrency().get(),
+            replicas: Number::Integer(pool.replicas().get()),
+            concurrency: Number::Integer(pool.concurrency().get()),
             service: pool.service().into(),
         }
     }
@@ -309,7 +323,7 @@ impl From<model::Workload> for Workload {
                 peak: peak.get(),
             },
             model::Workload::Backlog { items, start } => Workload::Backlog {
-                items: items.get(),
+                items: Number::Integer(items.get()),
                 start: start.get(),
             },
         }
@@ -340,8 +354,8 @@ impl From<model::Slo> for Slo {
 impl From<model::FaultBounds> for FaultBounds {
     fn from(bounds: model::FaultBounds) -> FaultBounds {
         FaultBounds {
-            processor_crashes: bounds.processor_crashes().get(),
-            store_failures: bounds.store_failures().get(),
+            processor_crashes: Number::Integer(bounds.processor_crashes().get()),
+            store_failures: Number::Integer(bounds.store_failures().get()),
         }
     }
 }
@@ -388,7 +402,7 @@ impl From<model::FaultTime> for FaultTime {
         match at {
             model::FaultTime::At(time) => FaultTime::At { time: time.get() },
             model::FaultTime::Sweep { points } => FaultTime::Sweep {
-                points: points.get(),
+                points: Number::Integer(points.get()),
             },
         }
     }

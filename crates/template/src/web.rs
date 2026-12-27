@@ -34,7 +34,7 @@ pub fn web(input: WebInput) -> Result<Spec, Vec<SpecError>> {
     validate(&raw::Spec {
         stage: raw::Stage {
             delivery: raw::Delivery {
-                max_attempts: input.max_attempts.get(),
+                max_attempts: input.max_attempts.get().into(),
                 redelivery: raw::Redelivery::ClientRetry {
                     timeout: input.client_timeout.get(),
                 },
@@ -43,8 +43,8 @@ pub fn web(input: WebInput) -> Result<Spec, Vec<SpecError>> {
                 },
             },
             pool: raw::Pool {
-                replicas: input.app_replicas.get(),
-                concurrency: input.app_concurrency.get(),
+                replicas: input.app_replicas.get().into(),
+                concurrency: input.app_concurrency.get().into(),
                 service: raw::ServiceTime::Exponential {
                     mean: input.mean_processing_time.get(),
                 },
@@ -69,8 +69,8 @@ pub fn web(input: WebInput) -> Result<Spec, Vec<SpecError>> {
             },
         ],
         faults: raw::FaultBounds {
-            processor_crashes: 1,
-            store_failures: 1,
+            processor_crashes: 1.0,
+            store_failures: 1.0,
         },
         scenarios: [Load::Normal, Load::Peak]
             .into_iter()

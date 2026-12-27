@@ -66,19 +66,19 @@ mod batch {
 
         use super::{input, records, seconds};
 
-        fn expected(items: u32, service: f64, visibility_timeout: f64) -> raw::Spec {
+        fn expected(items: f64, service: f64, visibility_timeout: f64) -> raw::Spec {
             raw::Spec {
                 stage: raw::Stage {
                     delivery: raw::Delivery {
-                        max_attempts: 5,
+                        max_attempts: 5.0,
                         redelivery: raw::Redelivery::Visibility {
                             timeout: visibility_timeout,
                         },
                         ack: raw::AckOrder::AfterEffect { effect_at: 0.0 },
                     },
                     pool: raw::Pool {
-                        replicas: 3,
-                        concurrency: 1,
+                        replicas: 3.0,
+                        concurrency: 1.0,
                         service: raw::ServiceTime::Fixed(service),
                     },
                     store: raw::Store {
@@ -95,8 +95,8 @@ mod batch {
                 },
                 slos: vec![raw::Slo::Completion { deadline: 21_600.0 }],
                 faults: raw::FaultBounds {
-                    processor_crashes: 1,
-                    store_failures: 0,
+                    processor_crashes: 1.0,
+                    store_failures: 0.0,
                 },
                 scenarios: vec![
                     raw::Scenario {
@@ -107,7 +107,7 @@ mod batch {
                         load: Load::Backlog,
                         faults: vec![raw::TimedFault {
                             fault: Fault::ProcessorCrash,
-                            at: raw::FaultTime::Sweep { points: 8 },
+                            at: raw::FaultTime::Sweep { points: 8.0 },
                         }],
                     },
                 ],
@@ -117,7 +117,7 @@ mod batch {
         #[test]
         fn 同値分割_1000件ごとのcheckpoint_なら_1000個のitemと2場面を持つ() {
             let spec = batch(input()).expect("規則を満たす");
-            assert_eq!(Ok(spec), validate(&expected(1_000, 40.0, 120.0)));
+            assert_eq!(Ok(spec), validate(&expected(1_000.0, 40.0, 120.0)));
         }
 
         #[test]
@@ -129,7 +129,7 @@ mod batch {
                 ..input()
             })
             .expect("規則を満たす");
-            assert_eq!(Ok(spec), validate(&expected(3, 10_000.0, 11_000.0)));
+            assert_eq!(Ok(spec), validate(&expected(3.0, 10_000.0, 11_000.0)));
         }
 
         #[test]
@@ -139,7 +139,7 @@ mod batch {
                 ..input()
             })
             .expect("規則を満たす");
-            assert_eq!(Ok(spec), validate(&expected(1_000, 40.0, 45.0)));
+            assert_eq!(Ok(spec), validate(&expected(1_000.0, 40.0, 45.0)));
         }
     }
 

@@ -10,7 +10,7 @@ use crate::value::{Attempts, Count, Rate, Ratio, Seconds};
 ///
 /// ```
 /// use slo_model::unvalidated::{Pool, ServiceTime};
-/// Pool { replicas: 0, concurrency: 1, service: ServiceTime::Fixed(1.0) };
+/// Pool { replicas: 0.0, concurrency: 1.0, service: ServiceTime::Fixed(1.0) };
 /// ```
 ///
 /// ```compile_fail,E0451

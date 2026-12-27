@@ -16,7 +16,7 @@ fn parse(json: &str) -> Result<Spec, ParseError> {
 pub fn parse_spec(json: &str) -> String {
     let response = match parse(json) {
         Ok(spec) => SpecResponse::Ok {
-            value: dto::Spec::from(&spec),
+            value: Box::new(dto::Spec::from(&spec)),
         },
         Err(error) => SpecResponse::Err { error },
     };

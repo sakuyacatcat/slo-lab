@@ -1,4 +1,4 @@
-//! 検証前の `Spec`。同じ木の形を、素の数値で持つ。`validate` の入力にだけ使う。
+//! 検証前の `Spec`。同じ木の形を、素の `f64` で持つ。個数も、整数とは限らない。`validate` の入力にだけ使う。
 
 use crate::spec::{Fault, Load};
 
@@ -20,7 +20,7 @@ pub struct Stage {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Delivery {
-    pub max_attempts: u32,
+    pub max_attempts: f64,
     pub redelivery: Redelivery,
     pub ack: AckOrder,
 }
@@ -39,8 +39,8 @@ pub enum AckOrder {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pool {
-    pub replicas: u32,
-    pub concurrency: u32,
+    pub replicas: f64,
+    pub concurrency: f64,
     pub service: ServiceTime,
 }
 
@@ -74,7 +74,7 @@ pub enum Replication {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Workload {
     Open { normal: f64, peak: f64 },
-    Backlog { items: u32, start: f64 },
+    Backlog { items: f64, start: f64 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -86,8 +86,8 @@ pub enum Slo {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FaultBounds {
-    pub processor_crashes: u32,
-    pub store_failures: u32,
+    pub processor_crashes: f64,
+    pub store_failures: f64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -105,5 +105,5 @@ pub struct TimedFault {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum FaultTime {
     At(f64),
-    Sweep { points: u32 },
+    Sweep { points: f64 },
 }
