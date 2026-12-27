@@ -226,6 +226,10 @@ version = "0.1.0"
 [[package]]
 name = "slo-kernel"
 version = "0.1.0"
+dependencies = [
+ "proptest",
+ "slo-model",
+]
 
 [[package]]
 name = "slo-model"

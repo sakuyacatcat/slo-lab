@@ -148,12 +148,12 @@ enum Timing { Spurious, Timely }
 
 Store の障害はこう扱う。`StoreFail` は応答中の node を失わせる。複製があれば複製の内容が引き継がれ、`StoreRecover` まで応答できない。複製がなければ内容はすべて失われ、二度と応答しない。失われた node は、検査の範囲内では戻らない。処理役と同じ扱いである。
 
-検証する性質も kernel が持つ。simulator と checker は同じ述語を読む。
+検証する性質も kernel が持つ。simulator と checker は同じ述語を読む。状態の等しさ、Store の状態の持ち方、`apply` の約束は [ADR-0024](adr/0024-kernel-state-identity.md) にある。kernel は `concurrency` を読まない。
 
 | 性質 | 定義 | timing | 調べ方 |
 | --- | --- | --- | --- |
 | `NoDuplicateEffect` | どの Item も、応答中の node の effect 数が 1 以下 | `Spurious` | 不変条件 |
-| `NoLostAckedWork` | 結末が成功の Item はどれも、応答中の node に effect が残っているか、まだ effect していない生きた attempt を持つ | `Spurious` | 不変条件 |
+| `NoLostAckedWork` | 結末が成功の Item はどれも、応答中の node か引き継ぎ中の node の内容に effect が残っているか、まだ effect していない生きた attempt を持つ | `Spurious` | 不変条件 |
 | `AlwaysCompletable` | 障害を含めて到達できるどの状態からも、それ以上の障害なしで、全 Item が成功し effect が残っている状態へ行ける | `Timely` | 逆向きの到達性 |
 
 `Timing` は timeout の扱いを決める。`Spurious` は、attempt がまだ生きていても再送やあきらめが起きうる世界である。`Timely` は、その Item の attempt がすべて消えたときだけ再送やあきらめが起きる世界である。`Spurious` の振る舞いは `Timely` の振る舞いを含む。
