@@ -1,7 +1,14 @@
+import type { CheckResponse } from "../generated/CheckResponse";
 import type { EchoRequest } from "../generated/EchoRequest";
 import type { EchoResponse } from "../generated/EchoResponse";
+import type { Spec } from "../generated/Spec";
 import type { SpecResponse } from "../generated/SpecResponse";
-import { type Call, parseEchoResponse, parseSpecResponse } from "./parse";
+import {
+  type Call,
+  parseCheckResponse,
+  parseEchoResponse,
+  parseSpecResponse,
+} from "./parse";
 
 const worker = new Worker(new URL("./worker.ts", import.meta.url), {
   type: "module",
@@ -34,4 +41,10 @@ export async function echo(request: EchoRequest): Promise<EchoResponse> {
 /** `json` は、URL から来た文字列のように、中身の分からないものでよい。 */
 export async function parseSpec(json: string): Promise<SpecResponse> {
   return parseSpecResponse(await send({ name: "parseSpec", request: json }));
+}
+
+export async function check(spec: Spec): Promise<CheckResponse> {
+  return parseCheckResponse(
+    await send({ name: "check", request: JSON.stringify(spec) }),
+  );
 }
