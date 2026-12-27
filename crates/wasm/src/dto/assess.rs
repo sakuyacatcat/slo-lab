@@ -1,0 +1,147 @@
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+use super::{CheckOutcome, Completion, Load, Slo, Spec};
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+pub struct AssessRequest {
+    pub spec: Spec,
+    pub seed: u32,
+}
+
+/// 1 つの要求についての所見。`evidence` は 1 つ以上ある。
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+pub struct Finding {
+    pub requirement: Requirement,
+    pub verdict: Verdict,
+    pub evidence: Vec<Evidence>,
+    pub assumptions: Vec<Assumption>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Requirement {
+    /// 二重書き込み禁止。
+    NoDuplicateEffect,
+    /// データ消失なし。
+    NoLostAckedWork,
+    /// 受理した仕事を障害で失わない構造。
+    AlwaysCompletable,
+    /// 処理役が止まったあとも、ピークの負荷を処理できる。
+    Capacity,
+    Slo {
+        slo: Slo,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum Verdict {
+    Met,
+    NotMet,
+    /// 根拠が足りず、満たすとも満たさないとも言えない。
+    Undetermined,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Evidence {
+    /// 構成から計算した値。
+    Computed {
+        quantity: Quantity,
+        value: f64,
+    },
+    /// 1 つの seed で走らせた場面の観測。`scenario` は `Spec` の `scenarios` の添字。
+    Simulated {
+        scenario: u32,
+        observed: Observed,
+    },
+    Checked {
+        outcome: CheckOutcome,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Quantity {
+    /// 処理役が `faults` の回数だけ止まったあとに、1 秒に処理できる件数。
+    CapacityAfterCrashes,
+    /// 期間のうち、止まっていてよい秒数。
+    ErrorBudgetSeconds,
+    /// 期間に到着する Item のうち、失敗してよい件数。
+    ErrorBudgetItems { load: Load },
+    /// 1 秒に処理できる件数から、全 Item が上限まで再送されたときに 1 秒に届く件数を引いた値。
+    /// 0 以下なら、いちど溜まった待ち行列は減らない。
+    RecoveryMargin { load: Load },
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Observed {
+    /// この要求を測れる結果がなかった。Item が 1 つも到着しなかった場面がこれにあたる。
+    NotMeasured,
+    /// 障害のない場面で、成功しなかった Item。
+    Steady {
+        failed: u32,
+        arrivals: u32,
+    },
+    Incident {
+        allowance: IncidentAllowance,
+    },
+    /// 到着した Item のうち、閾値以内に成功したもの。
+    Within {
+        succeeded: u32,
+        arrivals: u32,
+    },
+    Completion {
+        completion: Completion,
+    },
+}
+
+/// この場面の障害を、SLO の期間に何回まで許容できるか。
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum IncidentAllowance {
+    /// 障害がなくても、失敗の割合がエラーバジェットを超える。
+    BaselineOverBudget { failed: u32, arrivals: u32 },
+    /// 障害のあと、上限まで走らせても失敗が収まらない。
+    DoesNotRecover { observed_seconds: u32 },
+    /// 障害の時刻より前に、実行の上限に届いた。
+    FaultNotReached { observed_seconds: u32 },
+    /// この障害は Item を失わない。
+    Unlimited,
+    /// 障害 1 回が `lost` 件を失い、期間に `times` 回まで入る。`recovered_after` は障害から回復までの秒数。
+    AtMost {
+        times: u32,
+        lost: u32,
+        recovered_after: f64,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+pub struct Assumption {
+    pub kind: AssumptionKind,
+    pub tested: Tested,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum AssumptionKind {
+    /// timeout は、その Item の attempt がすべて失われたときだけ起きる。
+    TimelyTimeouts,
+    /// 障害と障害のあいだに、構成が元に戻る。
+    RestoredBetweenIncidents,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Tested {
+    NotTested,
+    /// 走らせたどの場面でも破れなかった。
+    Held,
+    /// `scenario` は `Spec` の `scenarios` の添字。
+    Broken {
+        times: u32,
+        scenario: u32,
+    },
+}

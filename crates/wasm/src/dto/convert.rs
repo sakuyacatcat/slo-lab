@@ -1,5 +1,6 @@
 //! コアの型との変換。項目を写すだけにする。
 
+use slo_assess as assess;
 use slo_check as check;
 use slo_kernel as kernel;
 use slo_model as model;
@@ -7,10 +8,11 @@ use slo_model::unvalidated as raw;
 use slo_sim as sim;
 
 use super::{
-    AckOrder, Action, CheckOutcome, CheckOutcomes, Completion, Counts, Delivery, Fault,
-    FaultBounds, FaultTime, Incident, Load, Number, Pool, Recovery, Redelivery, Replication,
-    Scenario, ServiceTime, Simulated, Slo, Spec, SpecError, Stage, Store, StoreNodes, TimedFault,
-    ValueType, Violation, Within, Workload,
+    AckOrder, Action, Assumption, AssumptionKind, CheckOutcome, CheckOutcomes, Completion, Counts,
+    Delivery, Evidence, Fault, FaultBounds, FaultTime, Finding, Incident, IncidentAllowance, Load,
+    Number, Observed, Pool, Quantity, Recovery, Redelivery, Replication, Requirement, Scenario,
+    ServiceTime, Simulated, Slo, Spec, SpecError, Stage, Store, StoreNodes, Tested, TimedFault,
+    ValueType, Verdict, Violation, Within, Workload,
 };
 
 impl From<Number> for f64 {
@@ -575,6 +577,143 @@ impl From<sim::Completion> for Completion {
             sim::Completion::At(time) => Completion::At { time: time.get() },
             sim::Completion::AfterMaxSeconds => Completion::AfterMaxSeconds,
             sim::Completion::Never => Completion::Never,
+        }
+    }
+}
+
+impl From<&assess::Finding> for Finding {
+    fn from(finding: &assess::Finding) -> Finding {
+        Finding {
+            requirement: finding.requirement.into(),
+            verdict: finding.verdict.into(),
+            evidence: finding.evidence.iter().map(Into::into).collect(),
+            assumptions: finding
+                .assumptions
+                .iter()
+                .copied()
+                .map(Into::into)
+                .collect(),
+        }
+    }
+}
+
+impl From<assess::Requirement> for Requirement {
+    fn from(requirement: assess::Requirement) -> Requirement {
+        match requirement {
+            assess::Requirement::NoDuplicateEffect => Requirement::NoDuplicateEffect,
+            assess::Requirement::NoLostAckedWork => Requirement::NoLostAckedWork,
+            assess::Requirement::AlwaysCompletable => Requirement::AlwaysCompletable,
+            assess::Requirement::Capacity => Requirement::Capacity,
+            assess::Requirement::Slo(slo) => Requirement::Slo { slo: slo.into() },
+        }
+    }
+}
+
+impl From<assess::Verdict> for Verdict {
+    fn from(verdict: assess::Verdict) -> Verdict {
+        match verdict {
+            assess::Verdict::Met => Verdict::Met,
+            assess::Verdict::NotMet => Verdict::NotMet,
+            assess::Verdict::Undetermined => Verdict::Undetermined,
+        }
+    }
+}
+
+impl From<&assess::Evidence> for Evidence {
+    fn from(evidence: &assess::Evidence) -> Evidence {
+        match evidence {
+            &assess::Evidence::Computed { quantity, value } => Evidence::Computed {
+                quantity: quantity.into(),
+                value,
+            },
+            &assess::Evidence::Simulated { scenario, observed } => Evidence::Simulated {
+                scenario,
+                observed: observed.into(),
+            },
+            assess::Evidence::Checked(outcome) => Evidence::Checked {
+                outcome: outcome.clone().into(),
+            },
+        }
+    }
+}
+
+impl From<assess::Quantity> for Quantity {
+    fn from(quantity: assess::Quantity) -> Quantity {
+        match quantity {
+            assess::Quantity::CapacityAfterCrashes => Quantity::CapacityAfterCrashes,
+            assess::Quantity::ErrorBudgetSeconds => Quantity::ErrorBudgetSeconds,
+            assess::Quantity::ErrorBudgetItems { load } => {
+                Quantity::ErrorBudgetItems { load: load.into() }
+            }
+            assess::Quantity::RecoveryMargin { load } => {
+                Quantity::RecoveryMargin { load: load.into() }
+            }
+        }
+    }
+}
+
+impl From<assess::Observed> for Observed {
+    fn from(observed: assess::Observed) -> Observed {
+        match observed {
+            assess::Observed::NotMeasured => Observed::NotMeasured,
+            assess::Observed::Steady { failed, arrivals } => Observed::Steady { failed, arrivals },
+            assess::Observed::Incident(allowance) => Observed::Incident {
+                allowance: allowance.into(),
+            },
+            assess::Observed::Within {
+                succeeded,
+                arrivals,
+            } => Observed::Within {
+                succeeded,
+                arrivals,
+            },
+            assess::Observed::Completion(completion) => Observed::Completion {
+                completion: completion.into(),
+            },
+        }
+    }
+}
+
+impl From<assess::IncidentAllowance> for IncidentAllowance {
+    fn from(allowance: assess::IncidentAllowance) -> IncidentAllowance {
+        match allowance {
+            assess::IncidentAllowance::BaselineOverBudget { failed, arrivals } => {
+                IncidentAllowance::BaselineOverBudget { failed, arrivals }
+            }
+            assess::IncidentAllowance::DoesNotRecover { observed_seconds } => {
+                IncidentAllowance::DoesNotRecover { observed_seconds }
+            }
+            assess::IncidentAllowance::FaultNotReached { observed_seconds } => {
+                IncidentAllowance::FaultNotReached { observed_seconds }
+            }
+            assess::IncidentAllowance::Unlimited => IncidentAllowance::Unlimited,
+            assess::IncidentAllowance::AtMost {
+                times,
+                lost,
+                recovered_after,
+            } => IncidentAllowance::AtMost {
+                times,
+                lost,
+                recovered_after: recovered_after.get(),
+            },
+        }
+    }
+}
+
+impl From<assess::Assumption> for Assumption {
+    fn from(assumption: assess::Assumption) -> Assumption {
+        Assumption {
+            kind: match assumption.kind {
+                assess::AssumptionKind::TimelyTimeouts => AssumptionKind::TimelyTimeouts,
+                assess::AssumptionKind::RestoredBetweenIncidents => {
+                    AssumptionKind::RestoredBetweenIncidents
+                }
+            },
+            tested: match assumption.tested {
+                assess::Tested::NotTested => Tested::NotTested,
+                assess::Tested::Held => Tested::Held,
+                assess::Tested::Broken { times, scenario } => Tested::Broken { times, scenario },
+            },
         }
     }
 }

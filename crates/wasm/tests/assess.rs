@@ -1,0 +1,644 @@
+#[cfg(test)]
+mod fixtures;
+#[cfg(test)]
+mod shared;
+
+#[cfg(test)]
+mod setup {
+    use serde_json::Value;
+    use slo_wasm::dto::{AssessRequest, Spec};
+
+    pub fn request(spec: Spec, seed: u32) -> String {
+        serde_json::to_string_pretty(&AssessRequest { spec, seed }).expect("request is JSON")
+    }
+
+    /// `ok` の応答の `value`。
+    pub fn findings(spec: Spec, seed: u32) -> Vec<Value> {
+        let response = slo_wasm::assess(&request(spec, seed));
+        let mut response: Value = serde_json::from_str(&response).expect("response is JSON");
+        assert_eq!(response["kind"], "ok", "{response}");
+        match response["value"].take() {
+            Value::Array(findings) => findings,
+            value => panic!("所見の列が返る: {value}"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod assess {
+    /// `output.json` は `assess` に作らせた応答で、変化に気づくためにある。要求ではない。
+    /// 同じ入力を実物の Wasm に渡す `web/src/engine/assess.test.ts` と、バイト列を揃える役目もある。
+    mod 入力と応答が_fixtures_と一致する {
+        use crate::fixtures::{assert_fixture, spec};
+        use crate::setup::request;
+
+        fn assert_pinned(name: &str, seed: u32) {
+            let input = request(spec(name), seed);
+            assert_fixture(&format!("assess/{name}/input.json"), &input);
+            assert_fixture(
+                &format!("assess/{name}/output.json"),
+                &slo_wasm::assess(&input),
+            );
+        }
+
+        #[test]
+        fn 同値分割_既定の_web_なら_同じバイト列() {
+            assert_pinned("default-web", 1);
+        }
+
+        #[test]
+        fn 同値分割_既定の_batch_なら_同じバイト列() {
+            assert_pinned("default-batch", 2);
+        }
+    }
+
+    mod spec_を渡すと要求ごとの所見を返す {
+        use serde_json::{Value, json};
+
+        use crate::fixtures::spec;
+        use crate::setup::findings;
+
+        fn verdicts(findings: &[Value]) -> Vec<(&str, &str)> {
+            findings
+                .iter()
+                .map(|finding| {
+                    let requirement = &finding["requirement"];
+                    let slo = requirement["slo"]["kind"].as_str();
+                    let kind = slo.or(requirement["kind"].as_str()).expect("kind がある");
+                    (kind, finding["verdict"].as_str().expect("verdict がある"))
+                })
+                .collect()
+        }
+
+        /// 既定の Web は、App 3 台、retry 1 回、冪等あり、DB は同期複製。3 つの性質は成り立つ (`docs/design.md`)。
+        /// App が 1 台止まると処理能力は 300 req/s で、ピークの 450 req/s に足りない。
+        /// ピークの場面は障害がなくても溢れ、DB failover の場面は 300 ms 以内の割合を下げる。
+        #[test]
+        fn 同値分割_既定の_web_なら_性質は_met_で処理能力と2つの_slo_は_not_met() {
+            let findings = findings(spec("default-web"), 1);
+            assert_eq!(
+                verdicts(&findings),
+                [
+                    ("noDuplicateEffect", "met"),
+                    ("noLostAckedWork", "met"),
+                    ("alwaysCompletable", "met"),
+                    ("capacity", "notMet"),
+                    ("availability", "notMet"),
+                    ("latency", "notMet"),
+                ]
+            );
+        }
+
+        /// `docs/design.md` の「Availability SLO の答え方」の表。場面は通常とピークの 3 つずつ。
+        #[test]
+        fn 同値分割_既定の_web_なら_通常の負荷の停止は何回でも_failover_は5回まで() {
+            let findings = findings(spec("default-web"), 1);
+            let evidence = findings[4]["evidence"].as_array().expect("根拠の列");
+            let scenes: Vec<_> = evidence
+                .iter()
+                .filter(|evidence| evidence["kind"] == "simulated")
+                .collect();
+            assert_eq!(scenes.len(), 6);
+            assert_eq!(
+                (&scenes[0]["scenario"], &scenes[0]["observed"]["kind"]),
+                (&json!(0), &json!("steady"))
+            );
+            assert_eq!(
+                scenes[1]["observed"],
+                json!({ "kind": "incident", "allowance": { "kind": "unlimited" } })
+            );
+            let failover = &scenes[2]["observed"]["allowance"];
+            assert_eq!(
+                (&failover["kind"], &failover["times"]),
+                (&json!("atMost"), &json!(5))
+            );
+            assert_eq!(scenes[5]["scenario"], 5);
+        }
+
+        /// 既定の batch は、checkpoint あり、冪等あり、Worker 3 台。期限は 06:00 で、最悪でも 5 時間 02 分に終わる。
+        #[test]
+        fn 同値分割_既定の_batch_なら_性質も_completion_も_met_で処理能力の所見はない() {
+            let findings = findings(spec("default-batch"), 1);
+            assert_eq!(
+                verdicts(&findings),
+                [
+                    ("noDuplicateEffect", "met"),
+                    ("noLostAckedWork", "met"),
+                    ("alwaysCompletable", "met"),
+                    ("completion", "met"),
+                ]
+            );
+        }
+
+        /// 計画の P9 の「実物」と同じ条件を、ネイティブでも確かめる。
+        #[test]
+        fn 同値分割_既定の_web_と_batch_なら_根拠が空の所見が1つもない() {
+            for name in ["default-web", "default-batch"] {
+                for finding in findings(spec(name), 1) {
+                    let evidence = finding["evidence"].as_array().expect("根拠の列");
+                    assert!(!evidence.is_empty(), "{finding}");
+                }
+            }
+        }
+    }
+
+    mod seed_だけで乱数の列が決まる {
+        use crate::fixtures::spec;
+        use crate::setup::findings;
+
+        #[test]
+        fn 同値分割_同じseedと違うseed_なら_同じ所見と違う所見() {
+            let mut web = spec("default-web");
+            web.scenarios.truncate(1);
+            let run = |seed| findings(web.clone(), seed);
+            assert_eq!(run(1), run(1));
+            assert_ne!(run(1), run(2));
+        }
+    }
+
+    mod 読めない入力と検証で断る入力には_parse_spec_と同じ誤りを返す {
+        use crate::fixtures::read;
+
+        #[test]
+        fn デシジョンテーブル_fixtures_spec_の誤りの入力_なら_同じ場所の出力とバイト列が一致() {
+            for name in [
+                "invalid-json",
+                "wrong-shape",
+                "negative-count",
+                "three-errors",
+            ] {
+                let input = read(&format!("spec/{name}/input.json"));
+                let request = format!(r#"{{"spec":{input},"seed":1}}"#);
+                let actual = format!("{}\n", slo_wasm::assess(&request));
+                assert_eq!(actual, read(&format!("spec/{name}/output.json")), "{name}");
+            }
+        }
+    }
+
+    mod seed_は_u32_の整数だけを受け入れる {
+        use serde_json::{Value, json};
+
+        use crate::fixtures::spec;
+
+        fn response(seed: &Value) -> Value {
+            let request = json!({ "spec": spec("default-batch"), "seed": seed });
+            serde_json::from_str(&slo_wasm::assess(&request.to_string())).expect("response is JSON")
+        }
+
+        #[test]
+        fn 境界値_0とu32の最大値_なら_ok() {
+            for seed in [0, u32::MAX] {
+                assert_eq!(response(&json!(seed))["kind"], "ok", "{seed}");
+            }
+        }
+
+        #[test]
+        fn 境界値_負の数と最大値の1つ上と小数と_null_なら_wrong_shape() {
+            for seed in [json!(-1), json!(4_294_967_296_u64), json!(0.5), json!(null)] {
+                assert_eq!(
+                    response(&seed),
+                    json!({ "kind": "err", "error": { "kind": "wrongShape" } }),
+                    "{seed}"
+                );
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod dto_finding {
+    use slo_assess::{Finding, findings};
+    use slo_check::{CheckOutcome, CheckOutcomes};
+    use slo_model::{Spec, validate};
+    use slo_sim::Simulated;
+    use slo_wasm::dto;
+
+    use crate::fixtures::spec;
+
+    pub fn validated(spec: dto::Spec) -> Spec {
+        validate(&spec.into()).expect("規則を満たす構成")
+    }
+
+    /// 3 つの性質が、訪れた状態の数 1、2、3 で成り立つとして、所見を作る。
+    pub fn findings_of(spec: &Spec, simulated: &[Simulated]) -> Vec<Finding> {
+        let holds = |states| CheckOutcome::Holds {
+            bounds: spec.faults(),
+            states,
+        };
+        let checked = CheckOutcomes {
+            no_duplicate_effect: holds(1),
+            no_lost_acked_work: holds(2),
+            always_completable: holds(3),
+        };
+        findings(spec, &checked, simulated)
+    }
+
+    pub fn web() -> Spec {
+        validated(spec("default-web"))
+    }
+
+    mod 所見を取り違えずに写す {
+        use serde_json::{Value, json};
+        use slo_assess::{
+            Assumption, AssumptionKind, Evidence, Finding, IncidentAllowance, NonEmpty, Observed,
+            Quantity, Requirement, Tested, Verdict,
+        };
+        use slo_check::CheckOutcome;
+        use slo_model::{Load, Seconds};
+        use slo_sim::Completion;
+        use slo_wasm::dto;
+
+        use super::web;
+
+        fn copied(finding: &Finding) -> Value {
+            serde_json::to_value(dto::Finding::from(finding)).expect("finding is JSON")
+        }
+
+        fn finding(evidence: Evidence) -> Finding {
+            Finding {
+                requirement: Requirement::Capacity,
+                verdict: Verdict::Met,
+                evidence: NonEmpty::new(evidence, Vec::new()),
+                assumptions: Vec::new(),
+            }
+        }
+
+        fn seconds(value: f64) -> Seconds {
+            Seconds::try_new(value).expect("365 日以内")
+        }
+
+        #[test]
+        fn デシジョンテーブル_5通りの要求と3通りの判定_なら_それぞれの_kind_と名前() {
+            let spec = web();
+            let slo = json!({ "kind": "availability", "objective": 0.9995, "window": 2_592_000.0 });
+            for (requirement, verdict, expected) in [
+                (
+                    Requirement::NoDuplicateEffect,
+                    Verdict::Met,
+                    (json!({ "kind": "noDuplicateEffect" }), "met"),
+                ),
+                (
+                    Requirement::NoLostAckedWork,
+                    Verdict::NotMet,
+                    (json!({ "kind": "noLostAckedWork" }), "notMet"),
+                ),
+                (
+                    Requirement::AlwaysCompletable,
+                    Verdict::Undetermined,
+                    (json!({ "kind": "alwaysCompletable" }), "undetermined"),
+                ),
+                (
+                    Requirement::Capacity,
+                    Verdict::Met,
+                    (json!({ "kind": "capacity" }), "met"),
+                ),
+                (
+                    Requirement::Slo(spec.slos()[0]),
+                    Verdict::Met,
+                    (json!({ "kind": "slo", "slo": slo }), "met"),
+                ),
+            ] {
+                let computed = Evidence::Computed {
+                    quantity: Quantity::ErrorBudgetSeconds,
+                    value: 1.5,
+                };
+                let finding = Finding {
+                    requirement,
+                    verdict,
+                    ..finding(computed)
+                };
+                assert_eq!(
+                    copied(&finding),
+                    json!({
+                        "requirement": expected.0,
+                        "verdict": expected.1,
+                        "evidence": [{
+                            "kind": "computed",
+                            "quantity": { "kind": "errorBudgetSeconds" },
+                            "value": 1.5,
+                        }],
+                        "assumptions": [],
+                    })
+                );
+            }
+        }
+
+        #[test]
+        fn デシジョンテーブル_4通りの計算した量_なら_それぞれの_kind_と負荷と値() {
+            for (quantity, expected) in [
+                (
+                    Quantity::CapacityAfterCrashes,
+                    json!({ "kind": "capacityAfterCrashes" }),
+                ),
+                (
+                    Quantity::ErrorBudgetSeconds,
+                    json!({ "kind": "errorBudgetSeconds" }),
+                ),
+                (
+                    Quantity::ErrorBudgetItems { load: Load::Normal },
+                    json!({ "kind": "errorBudgetItems", "load": "normal" }),
+                ),
+                (
+                    Quantity::RecoveryMargin { load: Load::Peak },
+                    json!({ "kind": "recoveryMargin", "load": "peak" }),
+                ),
+            ] {
+                let value = -2.5;
+                assert_eq!(
+                    copied(&finding(Evidence::Computed { quantity, value }))["evidence"],
+                    json!([{ "kind": "computed", "quantity": expected, "value": -2.5 }])
+                );
+            }
+        }
+
+        #[test]
+        fn デシジョンテーブル_5通りの観測と5通りの回数の答え_なら_場面の添字とそれぞれの_kind_と数()
+        {
+            let allowance = |allowance| Observed::Incident(allowance);
+            let incident = |allowance: Value| json!({ "kind": "incident", "allowance": allowance });
+            for (observed, expected) in [
+                (Observed::NotMeasured, json!({ "kind": "notMeasured" })),
+                (
+                    Observed::Steady {
+                        failed: 11,
+                        arrivals: 12,
+                    },
+                    json!({ "kind": "steady", "failed": 11, "arrivals": 12 }),
+                ),
+                (
+                    Observed::Within {
+                        succeeded: 13,
+                        arrivals: 14,
+                    },
+                    json!({ "kind": "within", "succeeded": 13, "arrivals": 14 }),
+                ),
+                (
+                    Observed::Completion(Completion::At(seconds(15.5))),
+                    json!({ "kind": "completion", "completion": { "kind": "at", "time": 15.5 } }),
+                ),
+                (
+                    allowance(IncidentAllowance::BaselineOverBudget {
+                        failed: 16,
+                        arrivals: 17,
+                    }),
+                    incident(json!({ "kind": "baselineOverBudget", "failed": 16, "arrivals": 17 })),
+                ),
+                (
+                    allowance(IncidentAllowance::DoesNotRecover {
+                        observed_seconds: 18,
+                    }),
+                    incident(json!({ "kind": "doesNotRecover", "observed_seconds": 18 })),
+                ),
+                (
+                    allowance(IncidentAllowance::FaultNotReached {
+                        observed_seconds: 19,
+                    }),
+                    incident(json!({ "kind": "faultNotReached", "observed_seconds": 19 })),
+                ),
+                (
+                    allowance(IncidentAllowance::Unlimited),
+                    incident(json!({ "kind": "unlimited" })),
+                ),
+                (
+                    allowance(IncidentAllowance::AtMost {
+                        times: 20,
+                        lost: 21,
+                        recovered_after: seconds(22.5),
+                    }),
+                    incident(json!({
+                        "kind": "atMost",
+                        "times": 20,
+                        "lost": 21,
+                        "recovered_after": 22.5,
+                    })),
+                ),
+            ] {
+                let scenario = 23;
+                assert_eq!(
+                    copied(&finding(Evidence::Simulated { scenario, observed }))["evidence"],
+                    json!([{ "kind": "simulated", "scenario": 23, "observed": expected }])
+                );
+            }
+        }
+
+        #[test]
+        fn 同値分割_検査の結果と計算の2つの根拠_なら_検査の応答と同じ形で順に並ぶ() {
+            let bounds = web().faults();
+            let checked = Evidence::Checked(CheckOutcome::Holds { bounds, states: 24 });
+            let quantity = Quantity::CapacityAfterCrashes;
+            let value = 25.0;
+            let mut finding = finding(checked.clone());
+            finding.evidence = NonEmpty::new(checked, vec![Evidence::Computed { quantity, value }]);
+            assert_eq!(
+                copied(&finding)["evidence"],
+                json!([
+                    {
+                        "kind": "checked",
+                        "outcome": {
+                            "kind": "holds",
+                            "bounds": { "processor_crashes": 1, "store_failures": 1 },
+                            "states": 24,
+                        },
+                    },
+                    {
+                        "kind": "computed",
+                        "quantity": { "kind": "capacityAfterCrashes" },
+                        "value": 25.0,
+                    },
+                ])
+            );
+        }
+
+        #[test]
+        fn デシジョンテーブル_2通りの仮定と3通りの確かめた結果_なら_それぞれの名前と_kind_と数() {
+            let computed = Evidence::Computed {
+                quantity: Quantity::ErrorBudgetSeconds,
+                value: 1.5,
+            };
+            let mut finding = finding(computed);
+            let (timely, restored) = (
+                AssumptionKind::TimelyTimeouts,
+                AssumptionKind::RestoredBetweenIncidents,
+            );
+            finding.assumptions = [
+                (timely, Tested::NotTested),
+                (restored, Tested::Held),
+                (
+                    timely,
+                    Tested::Broken {
+                        times: 26,
+                        scenario: 27,
+                    },
+                ),
+            ]
+            .map(|(kind, tested)| Assumption { kind, tested })
+            .to_vec();
+            assert_eq!(
+                copied(&finding)["assumptions"],
+                json!([
+                    { "kind": "timelyTimeouts", "tested": { "kind": "notTested" } },
+                    { "kind": "restoredBetweenIncidents", "tested": { "kind": "held" } },
+                    {
+                        "kind": "timelyTimeouts",
+                        "tested": { "kind": "broken", "times": 26, "scenario": 27 },
+                    },
+                ])
+            );
+        }
+    }
+
+    mod どの構成と結果からも無限大と_nan_のない_json_を作り読み戻せる {
+        use proptest::collection::vec;
+        use proptest::option;
+        use proptest::prelude::*;
+        use serde_json::Value;
+        use slo_model::Seconds;
+        use slo_sim::{Completion, Counts, Incident, Recovery, Simulated, Within};
+        use slo_wasm::dto::{self, Number, ServiceTime, Slo, Workload};
+
+        use super::{findings_of, validated};
+        use crate::fixtures::spec;
+        use crate::shared::config;
+
+        /// `serde_json` は、無限大と NaN を `null` と書く。所見の型に `null` になる項目はない。
+        fn has_null(value: &Value) -> bool {
+            match value {
+                Value::Null => true,
+                Value::Array(values) => values.iter().any(has_null),
+                Value::Object(fields) => fields.values().any(has_null),
+                Value::Bool(_) | Value::Number(_) | Value::String(_) => false,
+            }
+        }
+
+        fn seconds() -> impl Strategy<Value = Seconds> {
+            (0.0..=Seconds::MAX.get()).prop_map(|value| Seconds::try_new(value).expect("範囲内"))
+        }
+
+        fn counts() -> impl Strategy<Value = Counts> {
+            let within = (seconds(), any::<u32>()).prop_map(|(threshold, succeeded)| Within {
+                threshold,
+                succeeded,
+            });
+            let small = prop_oneof![Just(0), Just(1), any::<u32>()];
+            (vec(small, 7), vec(within, 0..3)).prop_map(|(numbers, within)| Counts {
+                arrivals: numbers[0],
+                succeeded: numbers[1],
+                gave_up: numbers[2],
+                pending: numbers[3],
+                duplicates: numbers[4],
+                lost: numbers[5],
+                within,
+                live_timeouts: numbers[6],
+            })
+        }
+
+        fn incident() -> impl Strategy<Value = Incident> {
+            let recovery = prop_oneof![
+                (seconds(), prop_oneof![Just(0), Just(1), any::<u32>()]).prop_map(
+                    |(after, extra_failures)| Recovery::Recovered {
+                        after,
+                        extra_failures,
+                    }
+                ),
+                Just(Recovery::DoesNotRecover),
+                Just(Recovery::FaultNotReached),
+            ];
+            (prop_oneof![Just(0), any::<u32>()], recovery).prop_map(
+                |(baseline_failures, recovery)| Incident {
+                    baseline_failures,
+                    recovery,
+                },
+            )
+        }
+
+        fn simulated() -> impl Strategy<Value = Simulated> {
+            let completion = prop_oneof![
+                seconds().prop_map(Completion::At),
+                Just(Completion::AfterMaxSeconds),
+                Just(Completion::Never),
+            ];
+            prop_oneof![
+                (any::<u32>(), counts(), option::of(incident())).prop_map(
+                    |(observed_seconds, counts, incident)| Simulated::Open {
+                        observed_seconds,
+                        counts,
+                        incident,
+                    }
+                ),
+                (counts(), completion)
+                    .prop_map(|(counts, completion)| Simulated::Backlog { counts, completion }),
+            ]
+        }
+
+        /// 既定の Web の数を、値の型の受理範囲の端まで動かす (ADR-0023)。
+        fn extreme_web() -> impl Strategy<Value = dto::Spec> {
+            let positive = |max: f64| prop_oneof![Just(5e-324), Just(max), 5e-324..=max];
+            let count = prop_oneof![Just(1), Just(1_000_000), 1..=1_000_000_u32];
+            let ratio = prop_oneof![Just(0.0), Just(1.0), 0.0..=1.0];
+            (
+                (positive(31_536_000.0), count.clone(), count, 1..=10_u32),
+                (positive(10_000.0), positive(10_000.0), 0..=1_000_000_u32),
+                (ratio.clone(), positive(31_536_000.0), ratio),
+                any::<bool>(),
+            )
+                .prop_map(
+                    |(
+                        (mean, replicas, concurrency, max_attempts),
+                        (rate_a, rate_b, crashes),
+                        (objective, window, latency_objective),
+                        fixed,
+                    )| {
+                        let mut spec = spec("default-web");
+                        spec.stage.pool.service = if fixed {
+                            ServiceTime::Fixed { time: mean }
+                        } else {
+                            ServiceTime::Exponential { mean }
+                        };
+                        spec.stage.pool.replicas = Number::Integer(replicas);
+                        spec.stage.pool.concurrency = Number::Integer(concurrency);
+                        spec.stage.delivery.max_attempts = Number::Integer(max_attempts);
+                        spec.workload = Workload::Open {
+                            normal: rate_a.min(rate_b),
+                            peak: rate_a.max(rate_b),
+                        };
+                        spec.faults.processor_crashes = Number::Integer(crashes);
+                        spec.slos = vec![
+                            Slo::Availability { objective, window },
+                            Slo::Latency {
+                                threshold: window,
+                                objective: latency_objective,
+                            },
+                        ];
+                        spec.scenarios
+                            .iter_mut()
+                            .for_each(|scenario| scenario.faults.clear());
+                        spec
+                    },
+                )
+        }
+
+        proptest! {
+            #![proptest_config(config())]
+
+            #[test]
+            fn 性質_受理範囲の端までの_web_と任意の6場面の結果_なら_null_がなく元の値と等しい(
+                spec in extreme_web(),
+                simulated in vec(simulated(), 6),
+            ) {
+                let findings = findings_of(&validated(spec), &simulated);
+                let findings: Vec<_> = findings.iter().map(dto::Finding::from).collect();
+                let json = serde_json::to_string(&findings).expect("findings are JSON");
+                let value: Value = serde_json::from_str(&json).expect("JSON");
+                prop_assert!(!has_null(&value), "{}", json);
+                prop_assert_eq!(serde_json::from_str::<Vec<dto::Finding>>(&json).expect("same shape"), findings);
+            }
+
+            #[test]
+            fn 性質_任意のseedの依頼_なら_元の値と等しい(seed in any::<u32>()) {
+                let request = dto::AssessRequest { spec: spec("default-web"), seed };
+                let json = serde_json::to_string(&request).expect("request is JSON");
+                prop_assert_eq!(serde_json::from_str::<dto::AssessRequest>(&json).expect("same shape"), request);
+            }
+        }
+    }
+}

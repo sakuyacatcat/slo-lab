@@ -1,3 +1,4 @@
+mod assess;
 mod check;
 pub mod dto;
 pub mod echo;
@@ -24,4 +25,9 @@ pub fn check(json: &str) -> String {
 #[wasm_bindgen]
 pub fn simulate(json: &str) -> String {
     simulate::simulate(json)
+}
+
+#[wasm_bindgen]
+pub fn assess(json: &str) -> String {
+    assess::assess(json)
 }

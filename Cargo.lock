@@ -280,6 +280,7 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
+ "slo-assess",
  "slo-check",
  "slo-kernel",
  "slo-model",
