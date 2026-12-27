@@ -220,6 +220,12 @@ dependencies = [
 [[package]]
 name = "slo-assess"
 version = "0.1.0"
+dependencies = [
+ "proptest",
+ "slo-check",
+ "slo-model",
+ "slo-sim",
+]
 
 [[package]]
 name = "slo-canary"
@@ -274,6 +280,7 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
+ "slo-assess",
  "slo-check",
  "slo-kernel",
  "slo-model",

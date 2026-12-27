@@ -13,6 +13,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+slo-assess = { path = "../assess" }
 slo-check = { path = "../check" }
 slo-kernel = { path = "../kernel" }
 slo-model = { path = "../model" }

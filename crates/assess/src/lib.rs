@@ -1,1 +1,76 @@
 #![forbid(unsafe_code)]
+
+mod availability;
+mod capacity;
+mod finding;
+mod measured;
+mod structure;
+
+use slo_check::{CheckOutcomes, StateLimit};
+use slo_model::{Slo, Spec, Workload};
+use slo_sim::{RunLimit, Simulated};
+
+pub use finding::{
+    Assumption, AssumptionKind, Evidence, Finding, IncidentAllowance, NonEmpty, Observed, Quantity,
+    Requirement, Tested, Verdict,
+};
+
+/// 検査器とシミュレーターを止める上限。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    pub states: StateLimit,
+    pub run: RunLimit,
+}
+
+impl Limits {
+    /// ブラウザの中で答えを返すための上限。
+    pub const BROWSER: Limits = Limits {
+        states: StateLimit::BROWSER,
+        run: RunLimit::BROWSER,
+    };
+}
+
+/// `spec` を検査器とシミュレーターにかけ、要求ごとの所見を返す。
+///
+/// 同じ入力と seed からは、いつも同じ所見が出る。シミュレーターは、この 1 つの seed でだけ走らせる。
+pub fn assess(spec: &Spec, seed: u32, limits: Limits) -> Vec<Finding> {
+    let checked = slo_check::check(
+        &spec.stage(),
+        spec.faults(),
+        slo_check::ITEMS,
+        limits.states,
+    );
+    findings(spec, &checked, &slo_sim::simulate(spec, seed, limits.run))
+}
+
+/// 検査器とシミュレーターの結果から所見を作る。`simulated` は `spec.scenarios()` と同じ順に並べる。
+///
+/// 並びは、3 つの性質、処理能力、`spec.slos()` の順。場面のない `Slo::Latency` と `Slo::Completion` には
+/// 根拠がないので、所見も作らない。
+pub fn findings(spec: &Spec, checked: &CheckOutcomes, simulated: &[Simulated]) -> Vec<Finding> {
+    let mut findings = structure::findings(checked, simulated).to_vec();
+    if let Workload::Open { peak, .. } = spec.workload() {
+        findings.push(capacity::finding(spec, peak));
+    }
+    // `Counts::within` は、`Slo::Latency` ごとに 1 つ、`Spec` に書いた順に並ぶ。
+    let mut latency_slos = 0;
+    for &slo in spec.slos() {
+        let requirement = Requirement::Slo(slo);
+        findings.extend(match slo {
+            Slo::Availability { objective, window } => Some(availability::finding(
+                spec,
+                requirement,
+                objective,
+                window,
+                simulated,
+            )),
+            Slo::Latency { objective, .. } => {
+                let index = latency_slos;
+                latency_slos += 1;
+                measured::latency(requirement, objective, index, simulated)
+            }
+            Slo::Completion { deadline } => measured::completion(requirement, deadline, simulated),
+        });
+    }
+    findings
+}

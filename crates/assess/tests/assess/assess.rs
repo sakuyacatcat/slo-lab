@@ -1,0 +1,447 @@
+use slo_assess::{Finding, IncidentAllowance, Limits, Observed, assess};
+use slo_model::unvalidated as raw;
+use slo_model::{Fault, Load};
+
+use crate::setup::{failing, is_availability, observed, validated};
+
+/// 30 日の 99.95%。200 req/s なら、バジェットは 259,200 requests (`docs/design.md`)。
+const AVAILABILITY: raw::Slo = raw::Slo::Availability {
+    objective: 0.9995,
+    window: 2_592_000.0,
+};
+
+/// 既定の Web に、60 秒に障害が 1 つ起きる場面を 1 つ書いて、seed 1 で走らせる。
+fn allowance(mut spec: raw::Spec, load: Load, fault: Fault) -> IncidentAllowance {
+    spec.slos = vec![AVAILABILITY];
+    spec.scenarios = vec![failing(load, fault, 60.0)];
+    let findings = assess(&validated(&spec), 1, Limits::BROWSER);
+    let finding = slo(&findings);
+    match observed(finding)[..] {
+        [Observed::Incident(allowance)] => allowance,
+        _ => panic!("障害の場面が 1 つ: {finding:?}"),
+    }
+}
+
+fn slo(findings: &[Finding]) -> &Finding {
+    findings
+        .iter()
+        .find(|finding| is_availability(finding.requirement))
+        .expect("Availability の所見がある")
+}
+
+/// `docs/design.md` の「Availability SLO の答え方」の表。回数と損失は seed で変わる。
+/// 損失の幅は、表の「5 seeds で 45,235 から 53,878」と、プロトタイプの retry なしの平均 10,346 の前後 5%。
+mod 設計の_availability_の表の5場面を4通りの答えに分ける {
+    use slo_assess::IncidentAllowance;
+    use slo_model::Load;
+    use slo_model::unvalidated as raw;
+
+    use super::allowance;
+    use crate::setup::{CRASH, STORE, web};
+
+    #[test]
+    fn 同値分割_db_failover_30秒_なら_約4万8千件を失い5回まで() {
+        let IncidentAllowance::AtMost {
+            times,
+            lost,
+            recovered_after,
+        } = allowance(web(), Load::Normal, STORE)
+        else {
+            panic!("回数で答える");
+        };
+        assert_eq!(times, 5);
+        assert!((45_235..=53_878).contains(&lost), "{lost}");
+        assert!((228.0..=272.0).contains(&recovered_after.get()));
+    }
+
+    #[test]
+    fn 同値分割_app_1台停止_なら_何回でも() {
+        assert_eq!(
+            allowance(web(), Load::Normal, CRASH),
+            IncidentAllowance::Unlimited
+        );
+    }
+
+    #[test]
+    fn 同値分割_retry_3回の_db_failover_30秒_なら_600秒たっても回復しない() {
+        let mut spec = web();
+        spec.stage.delivery.max_attempts = 3.0;
+        assert_eq!(
+            allowance(spec, Load::Normal, STORE),
+            IncidentAllowance::DoesNotRecover {
+                observed_seconds: 600
+            }
+        );
+    }
+
+    /// 処理能力は 450 req/s。表は「障害なしの 240 秒の観測で 95% が失敗」と書く。
+    #[test]
+    fn 同値分割_ピーク500件毎秒で_app_1台停止_なら_障害なしで9割以上が失敗して予算を超える() {
+        let mut spec = web();
+        spec.workload = raw::Workload::Open {
+            normal: 200.0,
+            peak: 500.0,
+        };
+        let IncidentAllowance::BaselineOverBudget { failed, arrivals } =
+            allowance(spec, Load::Peak, CRASH)
+        else {
+            panic!("障害なしで予算を超える");
+        };
+        let share = f64::from(failed) / f64::from(arrivals);
+        assert!((0.90..0.99).contains(&share), "{share}");
+    }
+
+    /// 表は 24 回と書く。259,200 を平均の損失 10,346 で割ると 25 で、seed によって 24 か 25 になる。
+    #[test]
+    fn 同値分割_retry_なしの_db_failover_30秒_なら_約1万件を失い24回か25回まで() {
+        let mut spec = web();
+        spec.stage.delivery.max_attempts = 1.0;
+        let IncidentAllowance::AtMost {
+            times,
+            lost,
+            recovered_after,
+        } = allowance(spec, Load::Normal, STORE)
+        else {
+            panic!("回数で答える");
+        };
+        assert!((24..=25).contains(&times), "{times}");
+        assert!((9_829..=10_863).contains(&lost), "{lost}");
+        assert!((48.0..=58.0).contains(&recovered_after.get()));
+    }
+}
+
+mod 構造の検査が通っても時間の設定で失う構成を仮定の破れと_completion_で示す {
+    use slo_assess::{
+        Assumption, AssumptionKind, Limits, Observed, Requirement, Tested, Verdict, assess,
+    };
+    use slo_model::Load;
+    use slo_model::unvalidated as raw;
+    use slo_sim::Completion;
+
+    use crate::setup::{backlog, observed, requirement, scene, validated};
+
+    /// `docs/design.md` の「敵対レビューで直したこと」の系統 2。Item の処理に約 3 時間かかり、
+    /// visibility timeout は 120 秒。checker は Holds、仮定が 4 回 Broken、Completion は NotMet。
+    #[test]
+    fn 同値分割_処理時間より短い_visibility_timeout_なら_構造は_met_のまま仮定が4回破れて_completion_は_not_met()
+     {
+        let mut spec = backlog(2);
+        spec.workload = raw::Workload::Backlog {
+            items: 2.0,
+            start: 1_800.0,
+        };
+        spec.stage.delivery = raw::Delivery {
+            max_attempts: 2.0,
+            redelivery: raw::Redelivery::Visibility { timeout: 120.0 },
+            ack: raw::AckOrder::AfterEffect { effect_at: 0.0 },
+        };
+        spec.stage.pool = raw::Pool {
+            replicas: 2.0,
+            concurrency: 2.0,
+            service: raw::ServiceTime::Fixed(1_000_000.0 / 3.0 / 30.0),
+        };
+        spec.faults.store_failures = 0.0;
+        spec.slos = vec![raw::Slo::Completion { deadline: 21_600.0 }];
+        spec.scenarios = vec![scene(Load::Backlog)];
+        let spec = validated(&spec);
+        let findings = assess(&spec, 1, Limits::BROWSER);
+
+        let structure = requirement(&findings, Requirement::AlwaysCompletable);
+        assert_eq!(structure.verdict, Verdict::Met);
+        assert_eq!(
+            structure.assumptions,
+            [Assumption {
+                kind: AssumptionKind::TimelyTimeouts,
+                tested: Tested::Broken {
+                    times: 4,
+                    scenario: 0
+                },
+            }]
+        );
+        let completion = requirement(&findings, Requirement::Slo(spec.slos()[0]));
+        assert_eq!(completion.verdict, Verdict::NotMet);
+        assert_eq!(
+            observed(completion),
+            [Observed::Completion(Completion::Never)]
+        );
+    }
+
+    /// `docs/design.md` の batch の表。1,000 Item を 3 台で処理し、06:00 が期限。
+    /// 停止の時刻を 8 通り試した最悪は 5 時間 02 分で、期限に間に合う。
+    #[test]
+    fn 同値分割_既定の_batch_で停止の_sweep_なら_最悪でも5時間02分で_completion_は_met() {
+        let mut spec = backlog(1_000);
+        spec.workload = raw::Workload::Backlog {
+            items: 1_000.0,
+            start: 1_800.0,
+        };
+        spec.stage.delivery = raw::Delivery {
+            max_attempts: 5.0,
+            redelivery: raw::Redelivery::Visibility { timeout: 120.0 },
+            ack: raw::AckOrder::AfterEffect { effect_at: 0.0 },
+        };
+        spec.stage.pool = raw::Pool {
+            replicas: 3.0,
+            concurrency: 1.0,
+            service: raw::ServiceTime::Fixed(1_000.0 / 30.0),
+        };
+        spec.stage.store.idempotent_effect = true;
+        spec.faults.store_failures = 0.0;
+        spec.slos = vec![raw::Slo::Completion { deadline: 21_600.0 }];
+        let sweep = raw::TimedFault {
+            fault: slo_model::Fault::ProcessorCrash,
+            at: raw::FaultTime::Sweep { points: 8.0 },
+        };
+        spec.scenarios = vec![
+            scene(Load::Backlog),
+            raw::Scenario {
+                load: Load::Backlog,
+                faults: vec![sweep],
+            },
+        ];
+        let spec = validated(&spec);
+        let findings = assess(&spec, 1, Limits::BROWSER);
+        let completion = requirement(&findings, Requirement::Slo(spec.slos()[0]));
+        assert_eq!(completion.verdict, Verdict::Met);
+        let [
+            Observed::Completion(Completion::At(healthy)),
+            Observed::Completion(Completion::At(worst)),
+        ] = observed(completion)[..]
+        else {
+            panic!("2 つの場面が終わる: {completion:?}");
+        };
+        let hours_minutes = |time: slo_model::Seconds| {
+            let minutes = time.get() / 60.0;
+            ((minutes / 60.0).floor(), (minutes % 60.0).floor())
+        };
+        assert_eq!(hours_minutes(healthy), (3.0, 35.0));
+        assert_eq!(hours_minutes(worst), (5.0, 2.0));
+    }
+}
+
+mod 失敗した_item_も母集団に入れて_latency_を判定する {
+    use slo_assess::{Limits, Observed, Requirement, Verdict, assess};
+    use slo_model::Load;
+    use slo_model::unvalidated as raw;
+    use slo_sim::RunLimit;
+
+    use crate::setup::{CRASH, failing, observed, requirement, validated, web};
+
+    /// `docs/design.md` の「敵対レビューで直したこと」の系統 6。timeout 0.1 秒、500 req/s の過負荷を 20 秒。
+    /// 成功率は約 1.2% で、300 ms 以内も全体の約 1.2%。プロトタイプの seed 1 から 10 は 0.9% から 1.7%。
+    #[test]
+    fn 同値分割_成功率が約1パーセントの過負荷_なら_閾値以内も約1パーセントで_not_met() {
+        let mut spec = web();
+        spec.stage.delivery.redelivery = raw::Redelivery::ClientRetry { timeout: 0.1 };
+        spec.workload = raw::Workload::Open {
+            normal: 500.0,
+            peak: 500.0,
+        };
+        spec.slos = vec![raw::Slo::Latency {
+            threshold: 0.3,
+            objective: 0.99,
+        }];
+        spec.scenarios = vec![failing(Load::Normal, CRASH, 0.0)];
+        let spec = validated(&spec);
+        let limits = Limits {
+            run: RunLimit::try_new(20, 12_500).expect("OPEN 以下"),
+            ..Limits::BROWSER
+        };
+        let findings = assess(&spec, 1, limits);
+        let latency = requirement(&findings, Requirement::Slo(spec.slos()[0]));
+        assert_eq!(latency.verdict, Verdict::NotMet);
+        let [
+            Observed::Within {
+                succeeded,
+                arrivals,
+            },
+        ] = observed(latency)[..]
+        else {
+            panic!("場面は 1 つ: {latency:?}");
+        };
+        let share = f64::from(succeeded) / f64::from(arrivals);
+        assert!((0.003..0.03).contains(&share), "{share}");
+    }
+}
+
+mod 渡した上限と_seed_で検査器とシミュレーターを走らせる {
+    use slo_assess::{Limits, Requirement, Verdict, assess, findings};
+    use slo_check::{ITEMS, StateLimit, check};
+    use slo_model::Load;
+    use slo_model::unvalidated as raw;
+    use slo_sim::{RunLimit, simulate};
+
+    use super::AVAILABILITY;
+    use crate::setup::{STORE, failing, requirement, scene, validated, web};
+
+    fn spec() -> slo_model::Spec {
+        let mut spec = web();
+        spec.workload = raw::Workload::Open {
+            normal: 20.0,
+            peak: 45.0,
+        };
+        spec.stage.pool.concurrency = 1.0;
+        spec.stage.pool.service = raw::ServiceTime::Exponential { mean: 0.06 };
+        spec.slos = vec![AVAILABILITY];
+        spec.scenarios = vec![scene(Load::Normal), failing(Load::Peak, STORE, 60.0)];
+        validated(&spec)
+    }
+
+    /// 既定の Web は 828 状態と 189 状態 (ADR-0025 の数え方で、Store の障害 1 回を含む)。
+    #[test]
+    fn 境界値_状態の上限が827と828_なら_安全性は_undetermined_と_met() {
+        for (states, verdict) in [(827, Verdict::Undetermined), (828, Verdict::Met)] {
+            let limits = Limits {
+                states: StateLimit(states),
+                ..Limits::BROWSER
+            };
+            let findings = assess(&spec(), 1, limits);
+            for safety in [Requirement::NoDuplicateEffect, Requirement::NoLostAckedWork] {
+                assert_eq!(requirement(&findings, safety).verdict, verdict, "{states}");
+            }
+            let structure = requirement(&findings, Requirement::AlwaysCompletable);
+            assert_eq!(structure.verdict, Verdict::Met);
+        }
+    }
+
+    #[test]
+    fn 同値分割_seed_が1と2で実行の上限が300秒と100秒_なら_同じ引数で調べて走らせた結果から作る所見と等しい()
+     {
+        let spec = spec();
+        let short = RunLimit::try_new(100, 10_000).expect("OPEN 以下");
+        let long = RunLimit::try_new(300, 30_000).expect("OPEN 以下");
+        let mut all = Vec::new();
+        for (seed, run) in [(1, long), (2, long), (1, short)] {
+            let states = StateLimit::BROWSER;
+            let checked = check(&spec.stage(), spec.faults(), ITEMS, states);
+            let expected = findings(&spec, &checked, &simulate(&spec, seed, run));
+            assert_eq!(assess(&spec, seed, Limits { states, run }), expected);
+            all.push(expected);
+        }
+        assert_ne!(all[0], all[1]);
+        assert_ne!(all[0], all[2]);
+    }
+
+    #[test]
+    fn 同値分割_browser_の上限_なら_検査器とシミュレーターのブラウザ用の上限() {
+        assert_eq!(
+            Limits::BROWSER,
+            Limits {
+                states: StateLimit::BROWSER,
+                run: RunLimit::BROWSER
+            }
+        );
+    }
+}
+
+mod simulator_が安全性の違反を観測した構成は_checker_でも違反になる {
+    use proptest::prelude::*;
+    use slo_assess::{Limits, Requirement, Verdict, assess};
+    use slo_model::Load;
+    use slo_model::unvalidated as raw;
+    use slo_sim::{RunLimit, Simulated, simulate};
+
+    use crate::setup::{CRASH, STORE, backlog, config, requirement, validated};
+
+    fn at(fault: slo_model::Fault, time: f64) -> raw::TimedFault {
+        let at = raw::FaultTime::At(time);
+        raw::TimedFault { fault, at }
+    }
+
+    /// 重複と欠損の件数を、場面をまたいで足す。
+    fn violations(spec: &slo_model::Spec) -> (u32, u32) {
+        simulate(spec, 1, RunLimit::BROWSER)
+            .iter()
+            .map(|run| {
+                let (Simulated::Open { counts, .. } | Simulated::Backlog { counts, .. }) = run;
+                (counts.duplicates, counts.lost)
+            })
+            .fold((0, 0), |sum, run| (sum.0 + run.0, sum.1 + run.1))
+    }
+
+    fn verdicts(spec: &slo_model::Spec) -> (Verdict, Verdict) {
+        let findings = assess(spec, 1, Limits::BROWSER);
+        (
+            requirement(&findings, Requirement::NoDuplicateEffect).verdict,
+            requirement(&findings, Requirement::NoLostAckedWork).verdict,
+        )
+    }
+
+    /// 性質テストが空振りでないことを確かめる。冪等なしで、effect と ack のあいだに処理役が止まる。
+    #[test]
+    fn 同値分割_冪等なしで_effect_のあとに停止_なら_simulator_が重複を数え所見は_not_met() {
+        let mut spec = backlog(1);
+        spec.stage.store.idempotent_effect = false;
+        spec.scenarios = vec![raw::Scenario {
+            load: Load::Backlog,
+            faults: vec![at(CRASH, 1_075.0)],
+        }];
+        let spec = validated(&spec);
+        assert_eq!(violations(&spec), (1, 0));
+        assert_eq!(verdicts(&spec).0, Verdict::NotMet);
+    }
+
+    /// 同じく、effect の前に ack する構成で、ack のあとに処理役が止まる。
+    #[test]
+    fn 同値分割_effect_の前に_ack_して停止_なら_simulator_が欠損を数え所見は_not_met() {
+        let mut spec = backlog(1);
+        spec.stage.delivery.ack = raw::AckOrder::BeforeEffect;
+        spec.scenarios = vec![raw::Scenario {
+            load: Load::Backlog,
+            faults: vec![at(CRASH, 1_075.0)],
+        }];
+        let spec = validated(&spec);
+        assert_eq!(violations(&spec), (0, 1));
+        assert_eq!(verdicts(&spec).1, Verdict::NotMet);
+    }
+
+    proptest! {
+        #![proptest_config(config())]
+
+        /// 検査器は Item 1 個で調べ、simulator は書かれた数の Item を走らせる。
+        #[test]
+        fn 性質_任意の小さい_batch_と上限以内の障害_なら_重複や欠損を数えた要求は_met_にならない(
+            items in 1..=4_u32,
+            replicas in 1..=2_u32,
+            max_attempts in 1..=3_u32,
+            visibility in prop_oneof![Just(50.0), Just(150.0)],
+            ack in prop_oneof![
+                Just(raw::AckOrder::BeforeEffect),
+                Just(raw::AckOrder::AfterEffect { effect_at: 0.0 }),
+                Just(raw::AckOrder::AfterEffect { effect_at: 0.5 }),
+            ],
+            nodes in prop_oneof![
+                Just(raw::StoreNodes::Single),
+                Just(raw::Replication::Sync).prop_map(standby),
+                Just(raw::Replication::Async { lag: 20.0 }).prop_map(standby),
+            ],
+            idempotent in any::<bool>(),
+            crashes in proptest::collection::vec(1_000.0..1_400.0_f64, 0..=2),
+            store_failures in proptest::collection::vec(1_000.0..1_400.0_f64, 0..=2),
+        ) {
+            let mut spec = backlog(items);
+            spec.stage.pool.replicas = replicas.into();
+            spec.stage.delivery.max_attempts = max_attempts.into();
+            spec.stage.delivery.redelivery = raw::Redelivery::Visibility { timeout: visibility };
+            spec.stage.delivery.ack = ack;
+            spec.stage.store = raw::Store { nodes, idempotent_effect: idempotent };
+            spec.faults = raw::FaultBounds { processor_crashes: 2.0, store_failures: 2.0 };
+            let faults = crashes.iter().map(|&time| at(CRASH, time));
+            let faults = faults.chain(store_failures.iter().map(|&time| at(STORE, time)));
+            spec.scenarios = vec![raw::Scenario { load: Load::Backlog, faults: faults.collect() }];
+            let spec = validated(&spec);
+
+            let (duplicates, lost) = violations(&spec);
+            let (no_duplicate, no_lost) = verdicts(&spec);
+            prop_assert!(duplicates == 0 || no_duplicate == Verdict::NotMet, "重複 {}", duplicates);
+            prop_assert!(lost == 0 || no_lost == Verdict::NotMet, "欠損 {}", lost);
+        }
+    }
+
+    fn standby(replication: raw::Replication) -> raw::StoreNodes {
+        raw::StoreNodes::Standby {
+            replication,
+            failover: 30.0,
+        }
+    }
+}

@@ -1,7 +1,7 @@
 use serde::Serialize;
 use ts_rs::TS;
 
-use super::{CheckOutcomes, Fault, Simulated, Spec};
+use super::{CheckOutcomes, Fault, Finding, Simulated, Spec};
 
 /// `web/src/domain/result.ts` の `Result` と同じ形。
 #[derive(Serialize, TS)]
@@ -24,6 +24,14 @@ pub enum CheckResponse {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SimulateResponse {
     Ok { value: Vec<Simulated> },
+    Err { error: ParseError },
+}
+
+/// `web/src/domain/result.ts` の `Result` と同じ形。`value` は、3 つの性質、処理能力、`Spec` の `slos` の順。
+#[derive(Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum AssessResponse {
+    Ok { value: Vec<Finding> },
     Err { error: ParseError },
 }
 

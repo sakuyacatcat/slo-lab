@@ -1,4 +1,10 @@
-import init, { check, echo, parseSpec, simulate } from "../../wasm/slo_wasm.js";
+import init, {
+  assess,
+  check,
+  echo,
+  parseSpec,
+  simulate,
+} from "../../wasm/slo_wasm.js";
 import { type Call, parseCall } from "./parse";
 
 const functions: Record<Call["name"], (request: string) => string> = {
@@ -6,6 +12,7 @@ const functions: Record<Call["name"], (request: string) => string> = {
   parseSpec,
   check,
   simulate,
+  assess,
 };
 
 const ready = init();

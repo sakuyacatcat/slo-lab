@@ -31,3 +31,4 @@
 | [0025](0025-checker-soundness-and-limit.md) | checker は上限のもとでも誤った答えを返さない。上限は 100,000 状態にする | 採用 |
 | [0026](0026-simulator-generator-recovery-limit.md) | simulator は自前の乱数で動き、回復は観測の最後まで静かなときだけ言う | 採用 |
 | [0027](0027-mutants-in-parallel-jobs.md) | 定期実行の変異テストは、変異を 4 つの job に分けて並べて走らせる | 採用 |
+| [0028](0028-findings-from-one-seed-and-baseline-first.md) | 所見は 1 つの seed の観測を件数で持ち、障害なしの失敗を回復より先に読む | 採用 |
