@@ -1,0 +1,2010 @@
+{
+ "spec": {
+  "stage": {
+   "delivery": {
+    "max_attempts": 2,
+    "redelivery": {
+     "kind": "clientRetry",
+     "timeout": 1
+    },
+    "ack": {
+     "kind": "afterEffect",
+     "effect_at": 0.8
+    }
+   },
+   "pool": {
+    "replicas": 3,
+    "concurrency": 3,
+    "service": {
+     "kind": "exponential",
+     "mean": 0.02
+    }
+   },
+   "store": {
+    "nodes": {
+     "kind": "standby",
+     "replication": {
+      "kind": "sync"
+     },
+     "failover": 30
+    },
+    "idempotent_effect": true
+   }
+  },
+  "workload": {
+   "kind": "open",
+   "normal": 200,
+   "peak": 450
+  },
+  "slos": [
+   {
+    "kind": "availability",
+    "objective": 0.9995,
+    "window": 2592000
+   },
+   {
+    "kind": "latency",
+    "threshold": 0.3,
+    "objective": 0.99
+   }
+  ],
+  "faults": {
+   "processor_crashes": 1,
+   "store_failures": 1
+  },
+  "scenarios": [
+   {
+    "load": "normal",
+    "faults": []
+   },
+   {
+    "load": "normal",
+    "faults": [
+     {
+      "fault": "processorCrash",
+      "at": {
+       "kind": "at",
+       "time": 60
+      }
+     }
+    ]
+   },
+   {
+    "load": "normal",
+    "faults": [
+     {
+      "fault": "storeFailure",
+      "at": {
+       "kind": "at",
+       "time": 60
+      }
+     }
+    ]
+   },
+   {
+    "load": "peak",
+    "faults": []
+   },
+   {
+    "load": "peak",
+    "faults": [
+     {
+      "fault": "processorCrash",
+      "at": {
+       "kind": "at",
+       "time": 60
+      }
+     }
+    ]
+   },
+   {
+    "load": "peak",
+    "faults": [
+     {
+      "fault": "storeFailure",
+      "at": {
+       "kind": "at",
+       "time": 60
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "variants": {
+  "true-1": [
+   {
+    "requirement": {
+     "kind": "noDuplicateEffect"
+    },
+    "verdict": "met",
+    "evidence": [
+     {
+      "kind": "checked",
+      "outcome": {
+       "kind": "holds",
+       "bounds": {
+        "processor_crashes": 1,
+        "store_failures": 1
+       },
+       "states": 195
+      }
+     }
+    ],
+    "assumptions": []
+   },
+   {
+    "requirement": {
+     "kind": "noLostAckedWork"
+    },
+    "verdict": "met",
+    "evidence": [
+     {
+      "kind": "checked",
+      "outcome": {
+       "kind": "holds",
+       "bounds": {
+        "processor_crashes": 1,
+        "store_failures": 1
+       },
+       "states": 195
+      }
+     }
+    ],
+    "assumptions": []
+   },
+   {
+    "requirement": {
+     "kind": "alwaysCompletable"
+    },
+    "verdict": "notMet",
+    "evidence": [
+     {
+      "kind": "checked",
+      "outcome": {
+       "kind": "violated",
+       "bounds": {
+        "processor_crashes": 1,
+        "store_failures": 1
+       },
+       "trace": [
+        {
+         "kind": "dispatch",
+         "item": 0
+        },
+        {
+         "kind": "start",
+         "attempt": 0,
+         "processor": 0
+        },
+        {
+         "kind": "crash",
+         "processor": 0
+        }
+       ]
+      }
+     }
+    ],
+    "assumptions": [
+     {
+      "kind": "timelyTimeouts",
+      "tested": {
+       "kind": "broken",
+       "times": 10145,
+       "scenario": 2
+      }
+     },
+     {
+      "kind": "timelyTimeouts",
+      "tested": {
+       "kind": "broken",
+       "times": 1793,
+       "scenario": 3
+      }
+     },
+     {
+      "kind": "timelyTimeouts",
+      "tested": {
+       "kind": "broken",
+       "times": 241699,
+       "scenario": 4
+      }
+     },
+     {
+      "kind": "timelyTimeouts",
+      "tested": {
+       "kind": "broken",
+       "times": 242634,
+       "scenario": 5
+      }
+     }
+    ]
+   },
+   {
+    "requirement": {
+     "kind": "capacity"
+    },
+    "verdict": "notMet",
+    "evidence": [
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "capacityAfterCrashes"
+      },
+      "value": 300
+     }
+    ],
+    "assumptions": []
+   },
+   {
+    "requirement": {
+     "kind": "slo",
+     "slo": {
+      "kind": "availability",
+      "objective": 0.9995,
+      "window": 2592000
+     }
+    },
+    "verdict": "notMet",
+    "evidence": [
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "errorBudgetSeconds"
+      },
+      "value": 1295.9999999998572
+     },
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "errorBudgetItems",
+       "load": "normal"
+      },
+      "value": 259199.99999997145
+     },
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "recoveryMargin",
+       "load": "normal"
+      },
+      "value": 250
+     },
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "errorBudgetItems",
+       "load": "peak"
+      },
+      "value": 583199.9999999357
+     },
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "recoveryMargin",
+       "load": "peak"
+      },
+      "value": 0
+     },
+     {
+      "kind": "simulated",
+      "scenario": 0,
+      "observed": {
+       "kind": "steady",
+       "failed": 0,
+       "arrivals": 47951
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 1,
+      "observed": {
+       "kind": "incident",
+       "allowance": {
+        "kind": "atMost",
+        "times": 259199,
+        "lost": 1,
+        "recovered_after": 0
+       }
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 2,
+      "observed": {
+       "kind": "incident",
+       "allowance": {
+        "kind": "atMost",
+        "times": 25,
+        "lost": 10145,
+        "recovered_after": 53
+       }
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 3,
+      "observed": {
+       "kind": "steady",
+       "failed": 1793,
+       "arrivals": 107747
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 4,
+      "observed": {
+       "kind": "incident",
+       "allowance": {
+        "kind": "baselineOverBudget",
+        "failed": 24435,
+        "arrivals": 269751
+       }
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 5,
+      "observed": {
+       "kind": "incident",
+       "allowance": {
+        "kind": "baselineOverBudget",
+        "failed": 24435,
+        "arrivals": 269751
+       }
+      }
+     }
+    ],
+    "assumptions": [
+     {
+      "kind": "restoredBetweenIncidents",
+      "tested": {
+       "kind": "notTested"
+      }
+     }
+    ]
+   },
+   {
+    "requirement": {
+     "kind": "slo",
+     "slo": {
+      "kind": "latency",
+      "threshold": 0.3,
+      "objective": 0.99
+     }
+    },
+    "verdict": "notMet",
+    "evidence": [
+     {
+      "kind": "simulated",
+      "scenario": 0,
+      "observed": {
+       "kind": "within",
+       "succeeded": 47951,
+       "arrivals": 47951
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 1,
+      "observed": {
+       "kind": "within",
+       "succeeded": 59893,
+       "arrivals": 59894
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 2,
+      "observed": {
+       "kind": "within",
+       "succeeded": 49507,
+       "arrivals": 59894
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 3,
+      "observed": {
+       "kind": "within",
+       "succeeded": 38707,
+       "arrivals": 107747
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 4,
+      "observed": {
+       "kind": "within",
+       "succeeded": 8707,
+       "arrivals": 269751
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 5,
+      "observed": {
+       "kind": "within",
+       "succeeded": 8407,
+       "arrivals": 269751
+      }
+     }
+    ],
+    "assumptions": []
+   }
+  ],
+  "true-2": [
+   {
+    "requirement": {
+     "kind": "noDuplicateEffect"
+    },
+    "verdict": "met",
+    "evidence": [
+     {
+      "kind": "checked",
+      "outcome": {
+       "kind": "holds",
+       "bounds": {
+        "processor_crashes": 1,
+        "store_failures": 1
+       },
+       "states": 828
+      }
+     }
+    ],
+    "assumptions": []
+   },
+   {
+    "requirement": {
+     "kind": "noLostAckedWork"
+    },
+    "verdict": "met",
+    "evidence": [
+     {
+      "kind": "checked",
+      "outcome": {
+       "kind": "holds",
+       "bounds": {
+        "processor_crashes": 1,
+        "store_failures": 1
+       },
+       "states": 828
+      }
+     }
+    ],
+    "assumptions": []
+   },
+   {
+    "requirement": {
+     "kind": "alwaysCompletable"
+    },
+    "verdict": "met",
+    "evidence": [
+     {
+      "kind": "checked",
+      "outcome": {
+       "kind": "holds",
+       "bounds": {
+        "processor_crashes": 1,
+        "store_failures": 1
+       },
+       "states": 189
+      }
+     }
+    ],
+    "assumptions": [
+     {
+      "kind": "timelyTimeouts",
+      "tested": {
+       "kind": "broken",
+       "times": 97363,
+       "scenario": 2
+      }
+     },
+     {
+      "kind": "timelyTimeouts",
+      "tested": {
+       "kind": "broken",
+       "times": 47688,
+       "scenario": 3
+      }
+     },
+     {
+      "kind": "timelyTimeouts",
+      "tested": {
+       "kind": "broken",
+       "times": 213432,
+       "scenario": 4
+      }
+     },
+     {
+      "kind": "timelyTimeouts",
+      "tested": {
+       "kind": "broken",
+       "times": 215838,
+       "scenario": 5
+      }
+     }
+    ]
+   },
+   {
+    "requirement": {
+     "kind": "capacity"
+    },
+    "verdict": "notMet",
+    "evidence": [
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "capacityAfterCrashes"
+      },
+      "value": 300
+     }
+    ],
+    "assumptions": []
+   },
+   {
+    "requirement": {
+     "kind": "slo",
+     "slo": {
+      "kind": "availability",
+      "objective": 0.9995,
+      "window": 2592000
+     }
+    },
+    "verdict": "notMet",
+    "evidence": [
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "errorBudgetSeconds"
+      },
+      "value": 1295.9999999998572
+     },
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "errorBudgetItems",
+       "load": "normal"
+      },
+      "value": 259199.99999997145
+     },
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "recoveryMargin",
+       "load": "normal"
+      },
+      "value": 50
+     },
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "errorBudgetItems",
+       "load": "peak"
+      },
+      "value": 583199.9999999357
+     },
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "recoveryMargin",
+       "load": "peak"
+      },
+      "value": -450
+     },
+     {
+      "kind": "simulated",
+      "scenario": 0,
+      "observed": {
+       "kind": "steady",
+       "failed": 0,
+       "arrivals": 47951
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 1,
+      "observed": {
+       "kind": "incident",
+       "allowance": {
+        "kind": "unlimited"
+       }
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 2,
+      "observed": {
+       "kind": "incident",
+       "allowance": {
+        "kind": "atMost",
+        "times": 5,
+        "lost": 48083,
+        "recovered_after": 242
+       }
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 3,
+      "observed": {
+       "kind": "steady",
+       "failed": 23385,
+       "arrivals": 107747
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 4,
+      "observed": {
+       "kind": "incident",
+       "allowance": {
+        "kind": "baselineOverBudget",
+        "failed": 50226,
+        "arrivals": 134588
+       }
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 5,
+      "observed": {
+       "kind": "incident",
+       "allowance": {
+        "kind": "baselineOverBudget",
+        "failed": 50226,
+        "arrivals": 134588
+       }
+      }
+     }
+    ],
+    "assumptions": [
+     {
+      "kind": "restoredBetweenIncidents",
+      "tested": {
+       "kind": "notTested"
+      }
+     }
+    ]
+   },
+   {
+    "requirement": {
+     "kind": "slo",
+     "slo": {
+      "kind": "latency",
+      "threshold": 0.3,
+      "objective": 0.99
+     }
+    },
+    "verdict": "notMet",
+    "evidence": [
+     {
+      "kind": "simulated",
+      "scenario": 0,
+      "observed": {
+       "kind": "within",
+       "succeeded": 47951,
+       "arrivals": 47951
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 1,
+      "observed": {
+       "kind": "within",
+       "succeeded": 59893,
+       "arrivals": 59894
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 2,
+      "observed": {
+       "kind": "within",
+       "succeeded": 16645,
+       "arrivals": 66305
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 3,
+      "observed": {
+       "kind": "within",
+       "succeeded": 38707,
+       "arrivals": 107747
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 4,
+      "observed": {
+       "kind": "within",
+       "succeeded": 8707,
+       "arrivals": 134588
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 5,
+      "observed": {
+       "kind": "within",
+       "succeeded": 8407,
+       "arrivals": 134588
+      }
+     }
+    ],
+    "assumptions": []
+   }
+  ],
+  "true-3": [
+   {
+    "requirement": {
+     "kind": "noDuplicateEffect"
+    },
+    "verdict": "met",
+    "evidence": [
+     {
+      "kind": "checked",
+      "outcome": {
+       "kind": "holds",
+       "bounds": {
+        "processor_crashes": 1,
+        "store_failures": 1
+       },
+       "states": 2592
+      }
+     }
+    ],
+    "assumptions": []
+   },
+   {
+    "requirement": {
+     "kind": "noLostAckedWork"
+    },
+    "verdict": "met",
+    "evidence": [
+     {
+      "kind": "checked",
+      "outcome": {
+       "kind": "holds",
+       "bounds": {
+        "processor_crashes": 1,
+        "store_failures": 1
+       },
+       "states": 2592
+      }
+     }
+    ],
+    "assumptions": []
+   },
+   {
+    "requirement": {
+     "kind": "alwaysCompletable"
+    },
+    "verdict": "met",
+    "evidence": [
+     {
+      "kind": "checked",
+      "outcome": {
+       "kind": "holds",
+       "bounds": {
+        "processor_crashes": 1,
+        "store_failures": 1
+       },
+       "states": 189
+      }
+     }
+    ],
+    "assumptions": [
+     {
+      "kind": "timelyTimeouts",
+      "tested": {
+       "kind": "broken",
+       "times": 321722,
+       "scenario": 2
+      }
+     },
+     {
+      "kind": "timelyTimeouts",
+      "tested": {
+       "kind": "broken",
+       "times": 70627,
+       "scenario": 3
+      }
+     },
+     {
+      "kind": "timelyTimeouts",
+      "tested": {
+       "kind": "broken",
+       "times": 319627,
+       "scenario": 4
+      }
+     },
+     {
+      "kind": "timelyTimeouts",
+      "tested": {
+       "kind": "broken",
+       "times": 323757,
+       "scenario": 5
+      }
+     }
+    ]
+   },
+   {
+    "requirement": {
+     "kind": "capacity"
+    },
+    "verdict": "notMet",
+    "evidence": [
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "capacityAfterCrashes"
+      },
+      "value": 300
+     }
+    ],
+    "assumptions": []
+   },
+   {
+    "requirement": {
+     "kind": "slo",
+     "slo": {
+      "kind": "availability",
+      "objective": 0.9995,
+      "window": 2592000
+     }
+    },
+    "verdict": "notMet",
+    "evidence": [
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "errorBudgetSeconds"
+      },
+      "value": 1295.9999999998572
+     },
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "errorBudgetItems",
+       "load": "normal"
+      },
+      "value": 259199.99999997145
+     },
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "recoveryMargin",
+       "load": "normal"
+      },
+      "value": -150
+     },
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "errorBudgetItems",
+       "load": "peak"
+      },
+      "value": 583199.9999999357
+     },
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "recoveryMargin",
+       "load": "peak"
+      },
+      "value": -900
+     },
+     {
+      "kind": "simulated",
+      "scenario": 0,
+      "observed": {
+       "kind": "steady",
+       "failed": 0,
+       "arrivals": 47951
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 1,
+      "observed": {
+       "kind": "incident",
+       "allowance": {
+        "kind": "unlimited"
+       }
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 2,
+      "observed": {
+       "kind": "incident",
+       "allowance": {
+        "kind": "doesNotRecover",
+        "observed_seconds": 600
+       }
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 3,
+      "observed": {
+       "kind": "steady",
+       "failed": 22939,
+       "arrivals": 107747
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 4,
+      "observed": {
+       "kind": "incident",
+       "allowance": {
+        "kind": "baselineOverBudget",
+        "failed": 49780,
+        "arrivals": 134588
+       }
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 5,
+      "observed": {
+       "kind": "incident",
+       "allowance": {
+        "kind": "baselineOverBudget",
+        "failed": 49780,
+        "arrivals": 134588
+       }
+      }
+     }
+    ],
+    "assumptions": []
+   },
+   {
+    "requirement": {
+     "kind": "slo",
+     "slo": {
+      "kind": "latency",
+      "threshold": 0.3,
+      "objective": 0.99
+     }
+    },
+    "verdict": "notMet",
+    "evidence": [
+     {
+      "kind": "simulated",
+      "scenario": 0,
+      "observed": {
+       "kind": "within",
+       "succeeded": 47951,
+       "arrivals": 47951
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 1,
+      "observed": {
+       "kind": "within",
+       "succeeded": 59893,
+       "arrivals": 59894
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 2,
+      "observed": {
+       "kind": "within",
+       "succeeded": 12043,
+       "arrivals": 119739
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 3,
+      "observed": {
+       "kind": "within",
+       "succeeded": 38707,
+       "arrivals": 107747
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 4,
+      "observed": {
+       "kind": "within",
+       "succeeded": 8707,
+       "arrivals": 134588
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 5,
+      "observed": {
+       "kind": "within",
+       "succeeded": 8407,
+       "arrivals": 134588
+      }
+     }
+    ],
+    "assumptions": []
+   }
+  ],
+  "false-1": [
+   {
+    "requirement": {
+     "kind": "noDuplicateEffect"
+    },
+    "verdict": "met",
+    "evidence": [
+     {
+      "kind": "checked",
+      "outcome": {
+       "kind": "holds",
+       "bounds": {
+        "processor_crashes": 1,
+        "store_failures": 1
+       },
+       "states": 195
+      }
+     }
+    ],
+    "assumptions": []
+   },
+   {
+    "requirement": {
+     "kind": "noLostAckedWork"
+    },
+    "verdict": "met",
+    "evidence": [
+     {
+      "kind": "checked",
+      "outcome": {
+       "kind": "holds",
+       "bounds": {
+        "processor_crashes": 1,
+        "store_failures": 1
+       },
+       "states": 195
+      }
+     }
+    ],
+    "assumptions": []
+   },
+   {
+    "requirement": {
+     "kind": "alwaysCompletable"
+    },
+    "verdict": "notMet",
+    "evidence": [
+     {
+      "kind": "checked",
+      "outcome": {
+       "kind": "violated",
+       "bounds": {
+        "processor_crashes": 1,
+        "store_failures": 1
+       },
+       "trace": [
+        {
+         "kind": "dispatch",
+         "item": 0
+        },
+        {
+         "kind": "start",
+         "attempt": 0,
+         "processor": 0
+        },
+        {
+         "kind": "crash",
+         "processor": 0
+        }
+       ]
+      }
+     }
+    ],
+    "assumptions": [
+     {
+      "kind": "timelyTimeouts",
+      "tested": {
+       "kind": "broken",
+       "times": 10145,
+       "scenario": 2
+      }
+     },
+     {
+      "kind": "timelyTimeouts",
+      "tested": {
+       "kind": "broken",
+       "times": 1793,
+       "scenario": 3
+      }
+     },
+     {
+      "kind": "timelyTimeouts",
+      "tested": {
+       "kind": "broken",
+       "times": 241699,
+       "scenario": 4
+      }
+     },
+     {
+      "kind": "timelyTimeouts",
+      "tested": {
+       "kind": "broken",
+       "times": 242634,
+       "scenario": 5
+      }
+     }
+    ]
+   },
+   {
+    "requirement": {
+     "kind": "capacity"
+    },
+    "verdict": "notMet",
+    "evidence": [
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "capacityAfterCrashes"
+      },
+      "value": 300
+     }
+    ],
+    "assumptions": []
+   },
+   {
+    "requirement": {
+     "kind": "slo",
+     "slo": {
+      "kind": "availability",
+      "objective": 0.9995,
+      "window": 2592000
+     }
+    },
+    "verdict": "notMet",
+    "evidence": [
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "errorBudgetSeconds"
+      },
+      "value": 1295.9999999998572
+     },
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "errorBudgetItems",
+       "load": "normal"
+      },
+      "value": 259199.99999997145
+     },
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "recoveryMargin",
+       "load": "normal"
+      },
+      "value": 250
+     },
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "errorBudgetItems",
+       "load": "peak"
+      },
+      "value": 583199.9999999357
+     },
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "recoveryMargin",
+       "load": "peak"
+      },
+      "value": 0
+     },
+     {
+      "kind": "simulated",
+      "scenario": 0,
+      "observed": {
+       "kind": "steady",
+       "failed": 0,
+       "arrivals": 47951
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 1,
+      "observed": {
+       "kind": "incident",
+       "allowance": {
+        "kind": "atMost",
+        "times": 259199,
+        "lost": 1,
+        "recovered_after": 0
+       }
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 2,
+      "observed": {
+       "kind": "incident",
+       "allowance": {
+        "kind": "atMost",
+        "times": 25,
+        "lost": 10145,
+        "recovered_after": 53
+       }
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 3,
+      "observed": {
+       "kind": "steady",
+       "failed": 1793,
+       "arrivals": 107747
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 4,
+      "observed": {
+       "kind": "incident",
+       "allowance": {
+        "kind": "baselineOverBudget",
+        "failed": 24435,
+        "arrivals": 269751
+       }
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 5,
+      "observed": {
+       "kind": "incident",
+       "allowance": {
+        "kind": "baselineOverBudget",
+        "failed": 24435,
+        "arrivals": 269751
+       }
+      }
+     }
+    ],
+    "assumptions": [
+     {
+      "kind": "restoredBetweenIncidents",
+      "tested": {
+       "kind": "notTested"
+      }
+     }
+    ]
+   },
+   {
+    "requirement": {
+     "kind": "slo",
+     "slo": {
+      "kind": "latency",
+      "threshold": 0.3,
+      "objective": 0.99
+     }
+    },
+    "verdict": "notMet",
+    "evidence": [
+     {
+      "kind": "simulated",
+      "scenario": 0,
+      "observed": {
+       "kind": "within",
+       "succeeded": 47951,
+       "arrivals": 47951
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 1,
+      "observed": {
+       "kind": "within",
+       "succeeded": 59893,
+       "arrivals": 59894
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 2,
+      "observed": {
+       "kind": "within",
+       "succeeded": 49507,
+       "arrivals": 59894
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 3,
+      "observed": {
+       "kind": "within",
+       "succeeded": 38707,
+       "arrivals": 107747
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 4,
+      "observed": {
+       "kind": "within",
+       "succeeded": 8707,
+       "arrivals": 269751
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 5,
+      "observed": {
+       "kind": "within",
+       "succeeded": 8407,
+       "arrivals": 269751
+      }
+     }
+    ],
+    "assumptions": []
+   }
+  ],
+  "false-2": [
+   {
+    "requirement": {
+     "kind": "noDuplicateEffect"
+    },
+    "verdict": "notMet",
+    "evidence": [
+     {
+      "kind": "checked",
+      "outcome": {
+       "kind": "violated",
+       "bounds": {
+        "processor_crashes": 1,
+        "store_failures": 1
+       },
+       "trace": [
+        {
+         "kind": "dispatch",
+         "item": 0
+        },
+        {
+         "kind": "dispatch",
+         "item": 0
+        },
+        {
+         "kind": "start",
+         "attempt": 0,
+         "processor": 0
+        },
+        {
+         "kind": "effect",
+         "attempt": 0
+        },
+        {
+         "kind": "start",
+         "attempt": 1,
+         "processor": 0
+        },
+        {
+         "kind": "effect",
+         "attempt": 1
+        }
+       ]
+      }
+     }
+    ],
+    "assumptions": []
+   },
+   {
+    "requirement": {
+     "kind": "noLostAckedWork"
+    },
+    "verdict": "met",
+    "evidence": [
+     {
+      "kind": "checked",
+      "outcome": {
+       "kind": "holds",
+       "bounds": {
+        "processor_crashes": 1,
+        "store_failures": 1
+       },
+       "states": 891
+      }
+     }
+    ],
+    "assumptions": []
+   },
+   {
+    "requirement": {
+     "kind": "alwaysCompletable"
+    },
+    "verdict": "met",
+    "evidence": [
+     {
+      "kind": "checked",
+      "outcome": {
+       "kind": "holds",
+       "bounds": {
+        "processor_crashes": 1,
+        "store_failures": 1
+       },
+       "states": 216
+      }
+     }
+    ],
+    "assumptions": [
+     {
+      "kind": "timelyTimeouts",
+      "tested": {
+       "kind": "broken",
+       "times": 97363,
+       "scenario": 2
+      }
+     },
+     {
+      "kind": "timelyTimeouts",
+      "tested": {
+       "kind": "broken",
+       "times": 47688,
+       "scenario": 3
+      }
+     },
+     {
+      "kind": "timelyTimeouts",
+      "tested": {
+       "kind": "broken",
+       "times": 213432,
+       "scenario": 4
+      }
+     },
+     {
+      "kind": "timelyTimeouts",
+      "tested": {
+       "kind": "broken",
+       "times": 215838,
+       "scenario": 5
+      }
+     }
+    ]
+   },
+   {
+    "requirement": {
+     "kind": "capacity"
+    },
+    "verdict": "notMet",
+    "evidence": [
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "capacityAfterCrashes"
+      },
+      "value": 300
+     }
+    ],
+    "assumptions": []
+   },
+   {
+    "requirement": {
+     "kind": "slo",
+     "slo": {
+      "kind": "availability",
+      "objective": 0.9995,
+      "window": 2592000
+     }
+    },
+    "verdict": "notMet",
+    "evidence": [
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "errorBudgetSeconds"
+      },
+      "value": 1295.9999999998572
+     },
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "errorBudgetItems",
+       "load": "normal"
+      },
+      "value": 259199.99999997145
+     },
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "recoveryMargin",
+       "load": "normal"
+      },
+      "value": 50
+     },
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "errorBudgetItems",
+       "load": "peak"
+      },
+      "value": 583199.9999999357
+     },
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "recoveryMargin",
+       "load": "peak"
+      },
+      "value": -450
+     },
+     {
+      "kind": "simulated",
+      "scenario": 0,
+      "observed": {
+       "kind": "steady",
+       "failed": 0,
+       "arrivals": 47951
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 1,
+      "observed": {
+       "kind": "incident",
+       "allowance": {
+        "kind": "unlimited"
+       }
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 2,
+      "observed": {
+       "kind": "incident",
+       "allowance": {
+        "kind": "atMost",
+        "times": 5,
+        "lost": 48083,
+        "recovered_after": 242
+       }
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 3,
+      "observed": {
+       "kind": "steady",
+       "failed": 23385,
+       "arrivals": 107747
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 4,
+      "observed": {
+       "kind": "incident",
+       "allowance": {
+        "kind": "baselineOverBudget",
+        "failed": 50226,
+        "arrivals": 134588
+       }
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 5,
+      "observed": {
+       "kind": "incident",
+       "allowance": {
+        "kind": "baselineOverBudget",
+        "failed": 50226,
+        "arrivals": 134588
+       }
+      }
+     }
+    ],
+    "assumptions": [
+     {
+      "kind": "restoredBetweenIncidents",
+      "tested": {
+       "kind": "notTested"
+      }
+     }
+    ]
+   },
+   {
+    "requirement": {
+     "kind": "slo",
+     "slo": {
+      "kind": "latency",
+      "threshold": 0.3,
+      "objective": 0.99
+     }
+    },
+    "verdict": "notMet",
+    "evidence": [
+     {
+      "kind": "simulated",
+      "scenario": 0,
+      "observed": {
+       "kind": "within",
+       "succeeded": 47951,
+       "arrivals": 47951
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 1,
+      "observed": {
+       "kind": "within",
+       "succeeded": 59893,
+       "arrivals": 59894
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 2,
+      "observed": {
+       "kind": "within",
+       "succeeded": 16645,
+       "arrivals": 66305
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 3,
+      "observed": {
+       "kind": "within",
+       "succeeded": 38707,
+       "arrivals": 107747
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 4,
+      "observed": {
+       "kind": "within",
+       "succeeded": 8707,
+       "arrivals": 134588
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 5,
+      "observed": {
+       "kind": "within",
+       "succeeded": 8407,
+       "arrivals": 134588
+      }
+     }
+    ],
+    "assumptions": []
+   }
+  ],
+  "false-3": [
+   {
+    "requirement": {
+     "kind": "noDuplicateEffect"
+    },
+    "verdict": "notMet",
+    "evidence": [
+     {
+      "kind": "checked",
+      "outcome": {
+       "kind": "violated",
+       "bounds": {
+        "processor_crashes": 1,
+        "store_failures": 1
+       },
+       "trace": [
+        {
+         "kind": "dispatch",
+         "item": 0
+        },
+        {
+         "kind": "dispatch",
+         "item": 0
+        },
+        {
+         "kind": "start",
+         "attempt": 0,
+         "processor": 0
+        },
+        {
+         "kind": "effect",
+         "attempt": 0
+        },
+        {
+         "kind": "start",
+         "attempt": 1,
+         "processor": 0
+        },
+        {
+         "kind": "effect",
+         "attempt": 1
+        }
+       ]
+      }
+     }
+    ],
+    "assumptions": []
+   },
+   {
+    "requirement": {
+     "kind": "noLostAckedWork"
+    },
+    "verdict": "met",
+    "evidence": [
+     {
+      "kind": "checked",
+      "outcome": {
+       "kind": "holds",
+       "bounds": {
+        "processor_crashes": 1,
+        "store_failures": 1
+       },
+       "states": 3015
+      }
+     }
+    ],
+    "assumptions": []
+   },
+   {
+    "requirement": {
+     "kind": "alwaysCompletable"
+    },
+    "verdict": "met",
+    "evidence": [
+     {
+      "kind": "checked",
+      "outcome": {
+       "kind": "holds",
+       "bounds": {
+        "processor_crashes": 1,
+        "store_failures": 1
+       },
+       "states": 216
+      }
+     }
+    ],
+    "assumptions": [
+     {
+      "kind": "timelyTimeouts",
+      "tested": {
+       "kind": "broken",
+       "times": 321722,
+       "scenario": 2
+      }
+     },
+     {
+      "kind": "timelyTimeouts",
+      "tested": {
+       "kind": "broken",
+       "times": 70627,
+       "scenario": 3
+      }
+     },
+     {
+      "kind": "timelyTimeouts",
+      "tested": {
+       "kind": "broken",
+       "times": 319627,
+       "scenario": 4
+      }
+     },
+     {
+      "kind": "timelyTimeouts",
+      "tested": {
+       "kind": "broken",
+       "times": 323757,
+       "scenario": 5
+      }
+     }
+    ]
+   },
+   {
+    "requirement": {
+     "kind": "capacity"
+    },
+    "verdict": "notMet",
+    "evidence": [
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "capacityAfterCrashes"
+      },
+      "value": 300
+     }
+    ],
+    "assumptions": []
+   },
+   {
+    "requirement": {
+     "kind": "slo",
+     "slo": {
+      "kind": "availability",
+      "objective": 0.9995,
+      "window": 2592000
+     }
+    },
+    "verdict": "notMet",
+    "evidence": [
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "errorBudgetSeconds"
+      },
+      "value": 1295.9999999998572
+     },
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "errorBudgetItems",
+       "load": "normal"
+      },
+      "value": 259199.99999997145
+     },
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "recoveryMargin",
+       "load": "normal"
+      },
+      "value": -150
+     },
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "errorBudgetItems",
+       "load": "peak"
+      },
+      "value": 583199.9999999357
+     },
+     {
+      "kind": "computed",
+      "quantity": {
+       "kind": "recoveryMargin",
+       "load": "peak"
+      },
+      "value": -900
+     },
+     {
+      "kind": "simulated",
+      "scenario": 0,
+      "observed": {
+       "kind": "steady",
+       "failed": 0,
+       "arrivals": 47951
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 1,
+      "observed": {
+       "kind": "incident",
+       "allowance": {
+        "kind": "unlimited"
+       }
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 2,
+      "observed": {
+       "kind": "incident",
+       "allowance": {
+        "kind": "doesNotRecover",
+        "observed_seconds": 600
+       }
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 3,
+      "observed": {
+       "kind": "steady",
+       "failed": 22939,
+       "arrivals": 107747
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 4,
+      "observed": {
+       "kind": "incident",
+       "allowance": {
+        "kind": "baselineOverBudget",
+        "failed": 49780,
+        "arrivals": 134588
+       }
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 5,
+      "observed": {
+       "kind": "incident",
+       "allowance": {
+        "kind": "baselineOverBudget",
+        "failed": 49780,
+        "arrivals": 134588
+       }
+      }
+     }
+    ],
+    "assumptions": []
+   },
+   {
+    "requirement": {
+     "kind": "slo",
+     "slo": {
+      "kind": "latency",
+      "threshold": 0.3,
+      "objective": 0.99
+     }
+    },
+    "verdict": "notMet",
+    "evidence": [
+     {
+      "kind": "simulated",
+      "scenario": 0,
+      "observed": {
+       "kind": "within",
+       "succeeded": 47951,
+       "arrivals": 47951
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 1,
+      "observed": {
+       "kind": "within",
+       "succeeded": 59893,
+       "arrivals": 59894
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 2,
+      "observed": {
+       "kind": "within",
+       "succeeded": 12043,
+       "arrivals": 119739
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 3,
+      "observed": {
+       "kind": "within",
+       "succeeded": 38707,
+       "arrivals": 107747
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 4,
+      "observed": {
+       "kind": "within",
+       "succeeded": 8707,
+       "arrivals": 134588
+      }
+     },
+     {
+      "kind": "simulated",
+      "scenario": 5,
+      "observed": {
+       "kind": "within",
+       "succeeded": 8407,
+       "arrivals": 134588
+      }
+     }
+    ],
+    "assumptions": []
+   }
+  ]
+ }
+}
