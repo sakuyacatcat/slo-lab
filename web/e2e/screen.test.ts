@@ -1,0 +1,220 @@
+import AxeBuilder from "@axe-core/playwright";
+import { type Page, expect, test } from "@playwright/test";
+import threeErrors from "../../fixtures/spec/three-errors/input.json" with { type: "json" };
+
+const DUPLICATE = "二重書き込み禁止";
+const CAPACITY = "処理能力";
+const AVAILABILITY = "Availability 99.95% (30 日)";
+const LATENCY = "Latency 300 ms 以内が 99%";
+const REQUIREMENTS = [
+  DUPLICATE,
+  "データ消失なし",
+  "受理した仕事を障害で失わない構造",
+  CAPACITY,
+  AVAILABILITY,
+  LATENCY,
+];
+const CHANGED = "判定が変わった: 満たす → 満たさない";
+const STALE = "入力を直すまで、前の構成の結果を出している";
+
+/** 要求 1 つの行。見出し、判定、開いた根拠を含む。 */
+function requirement(page: Page, name: string) {
+  return page.getByRole("article", { name, exact: true });
+}
+
+function diagram(page: Page) {
+  return page.getByRole("img", { name: /いまの構成/ });
+}
+
+/** 画面を開き、最初の所見が出るまで待つ。 */
+async function open(page: Page, path = "/") {
+  await page.goto(path);
+  await expect(requirement(page, CAPACITY)).toBeVisible({ timeout: 20_000 });
+}
+
+/** エンジンの答えが出て、画面が落ち着くまで待つ。 */
+async function settled(page: Page) {
+  await expect(page.getByText("計算している")).toBeHidden({ timeout: 20_000 });
+}
+
+/** 要求の行を開いて、根拠を出す。 */
+async function expand(page: Page, name: string) {
+  await requirement(page, name).getByRole("button").first().click();
+}
+
+test.describe("main", () => {
+  test.describe("URL に構成がなければ、既定の Web の構成を開いて所見を出す", () => {
+    test("同値分割: 何も付けない URL → 6 つの要求がどれも「満たす」で、URL に構成が入る", async ({
+      page,
+    }) => {
+      await open(page);
+      for (const name of REQUIREMENTS) {
+        const verdicts = requirement(page, name).getByText(/^満た(す|さない)$/);
+        await expect(verdicts.first()).toHaveText("満たす");
+        // 閉じている根拠の中の、場面ごとの判定も数える。
+        await expect(
+          requirement(page, name).getByText("満たさない", { exact: true }),
+        ).toHaveCount(0);
+      }
+      await expect(page.getByLabel("App の台数")).toHaveValue("5");
+      expect(page.url()).toContain("#spec=%7B");
+    });
+  });
+
+  test.describe("対策を 1 つ変えると、影響を受ける要求と、その根拠を示す", () => {
+    test("同値分割: 冪等を外す → 「二重書き込み禁止」が「満たさない」に変わり、開くと 6 手の反例が出る", async ({
+      page,
+    }) => {
+      await open(page);
+      await page.getByText("冪等にする").click();
+      const duplicate = requirement(page, DUPLICATE);
+      await expect(duplicate).toContainText(CHANGED, { timeout: 20_000 });
+      await expect(diagram(page)).toContainText("書き込みは冪等でない");
+      await expand(page, DUPLICATE);
+      await expect(duplicate).toContainText("6 手の反例がある");
+      await expect(duplicate).toContainText("6. 送信 1 が DB に書き込む");
+      await expect(duplicate).not.toContainText("7. ");
+    });
+
+    test("同値分割: 送信回数を 3 回にする → Availability を開くと、ピークの DB の障害が「回復しない」", async ({
+      page,
+    }) => {
+      await open(page);
+      await page.getByLabel("送信回数の上限").click();
+      await page.getByRole("option", { name: "3 回" }).click();
+      const availability = requirement(page, AVAILABILITY);
+      await expect(availability).toContainText(CHANGED, { timeout: 20_000 });
+      await expand(page, AVAILABILITY);
+      await expect(
+        availability.getByRole("row", {
+          name: /ピーク 300 件\/秒、60 秒に DB/,
+        }),
+      ).toContainText("600 秒観測しても回復しない");
+    });
+  });
+
+  test.describe("画面の URL を渡すと、同じ構成と同じ所見を開ける", () => {
+    test("同値分割: App を 3 台、DB を非同期複製にした画面の URL を、別のページで開く → 同じ入力欄と同じ所見", async ({
+      page,
+      context,
+    }) => {
+      await open(page);
+      await page.getByLabel("App の台数").fill("3");
+      await page.getByLabel("DB の組み方").click();
+      await page.getByRole("option", { name: "2 台、非同期複製" }).click();
+      await expect(requirement(page, "データ消失なし")).toContainText(CHANGED, {
+        timeout: 20_000,
+      });
+      await settled(page);
+
+      const other = await context.newPage();
+      await open(other, page.url());
+      await settled(other);
+      await expect(other.getByLabel("App の台数")).toHaveValue("3");
+      await expect(other.getByLabel("複製の遅れ (秒)")).toHaveValue("1");
+      for (const name of REQUIREMENTS) {
+        const shown = await requirement(page, name).innerText();
+        // 別のページには「直前との違い」がない。
+        const expected = shown.replace(/(判定|場面の答え)が変わった.*\n/, "");
+        await expect(requirement(other, name)).toHaveText(expected, {
+          useInnerText: true,
+        });
+      }
+    });
+  });
+
+  test.describe("検証を通らない構成を、誤りの場所つきで知らせる", () => {
+    test("同値分割: fixtures/spec/three-errors の Spec を URL に置く → 3 つの誤りの場所が出て、所見は出ない", async ({
+      page,
+    }) => {
+      const spec = encodeURIComponent(JSON.stringify(threeErrors));
+      await page.goto(`/#spec=${spec}`);
+      await expect(page.getByText("URL の構成は検証を通らない")).toBeVisible();
+      for (const path of [
+        "stage.pool.replicas",
+        "slos[1].objective",
+        "scenarios[2].faults[0].at",
+      ]) {
+        await expect(page.getByText(path, { exact: true })).toBeVisible();
+      }
+      await expect(page.getByText("まだ結果がない。")).toBeVisible();
+    });
+
+    test("デシジョンテーブル: App の台数を 0 にする、空にする → 欄の下に「0 は書けない。」、「数を書く。」が出て、前の結果を残す", async ({
+      page,
+    }) => {
+      await open(page);
+      const replicas = page.getByLabel("App の台数");
+      await replicas.fill("0");
+      await expect(page.getByText("0 は書けない。")).toBeVisible();
+      await expect(page.getByText(STALE)).toBeVisible();
+      await expect(requirement(page, CAPACITY)).toContainText("600 件/秒");
+      await replicas.fill("");
+      await expect(page.getByText("数を書く。")).toBeVisible();
+      await replicas.fill("5");
+      await expect(page.getByText("数を書く。")).toBeHidden();
+      await expect(page.getByText(STALE)).toBeHidden({ timeout: 20_000 });
+    });
+  });
+
+  test.describe("構成の入力、構成図、要求の結果が、一目で見える", () => {
+    test.use({ viewport: { width: 1440, height: 900 } });
+
+    test("同値分割: 幅 1440、高さ 900 の画面で開いた直後 → 最後の入力欄、構成図、最後の要求が、どれも画面の中にある", async ({
+      page,
+    }) => {
+      await open(page);
+      for (const part of [
+        page.getByLabel("Latency の目標 (%)"),
+        diagram(page),
+        requirement(page, LATENCY),
+      ]) {
+        await expect(part).toBeInViewport({ ratio: 1 });
+      }
+    });
+
+    test("同値分割: 根拠を 2 つ開いて、いちばん下まで送る → 入力欄と構成図は画面に留まる", async ({
+      page,
+    }) => {
+      await open(page);
+      await expand(page, AVAILABILITY);
+      await expand(page, LATENCY);
+      await page.evaluate(() => {
+        window.scrollTo(0, document.documentElement.scrollHeight);
+      });
+      expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+      for (const part of [
+        page.getByLabel("通常の到着率 (件/秒)"),
+        diagram(page),
+      ]) {
+        await expect(part).toBeInViewport({ ratio: 1 });
+      }
+    });
+  });
+
+  test.describe("アクセシビリティの検査を通り、見た目が基準と一致する", () => {
+    test.use({ viewport: { width: 1440, height: 900 } });
+
+    test("同値分割: 既定の構成で、Availability の根拠を開いた画面 → axe の違反が 0 件", async ({
+      page,
+    }) => {
+      await open(page);
+      await expand(page, AVAILABILITY);
+      await settled(page);
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      expect(
+        violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`),
+      ).toEqual([]);
+    });
+
+    test("同値分割: 既定の構成を開いた直後の画面 → 基準のスクリーンショットと一致する", async ({
+      page,
+    }) => {
+      await open(page);
+      await settled(page);
+      await expect(page).toHaveScreenshot("default-web.png", {
+        maxDiffPixelRatio: 0.01,
+      });
+    });
+  });
+});

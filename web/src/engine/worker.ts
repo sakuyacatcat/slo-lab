@@ -1,6 +1,7 @@
 import init, {
   assess,
   check,
+  defaultWebSpec,
   echo,
   parseSpec,
   simulate,
@@ -10,6 +11,8 @@ import { type Call, parseCall } from "./parse";
 const functions: Record<Call["name"], (request: string) => string> = {
   echo,
   parseSpec,
+  // 引数を取らない。依頼の中身は読まない。
+  defaultWebSpec: () => defaultWebSpec(),
   check,
   simulate,
   assess,
