@@ -107,7 +107,7 @@ toolchain の版は `rust-toolchain.toml` と `.node-version` が決める。Git
 ### 依存の更新と定期実行
 
 - Dependabot が週 1 回、`cargo`、`npm`、GitHub Actions、Rust の toolchain を見る。公開から 3 日たたない版は待つ。プルリクエストは同じ CI を通る。CI が通ればマージしてよい状態を目指している ([ADR-0010](docs/adr/0010-dependency-updates-mergeable-on-green-ci.md))。
-- `.github/workflows/scheduled.yml` が週 1 回、`make scheduled` を走らせる。日本時間の月曜 6 時 23 分である。失敗すると issue を作る。同じ issue が開いていれば、コメントを足す。
+- `.github/workflows/scheduled.yml` が週 1 回、`make scheduled` の検査を走らせる。日本時間の月曜 6 時 23 分である。変異テストは、変異を 4 つの job に分けて並べる ([ADR-0027](docs/adr/0027-mutants-in-parallel-jobs.md))。失敗すると issue を作る。同じ issue が開いていれば、コメントを足す。
 
 ### issue の登録
 

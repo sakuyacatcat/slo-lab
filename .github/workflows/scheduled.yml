@@ -21,25 +21,21 @@ on:
       - web/vitest.config.ts
       - web/vitest.setup.ts
 
+permissions:
+  contents: read
+
 jobs:
-  scheduled:
+  # 変異テスト以外の検査。
+  rest:
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      issues: write
     env:
       CARGO_DENY_VERSION: 0.22.3
       CARGO_DENY_SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
-      CARGO_MUTANTS_VERSION: 27.1.0
-      CARGO_MUTANTS_SHA256: dfe6dc37d0342c891d2829b5a695aa57c2d0edecef7e7d0399a30cc6e206411e
     steps:
       - name: Fail on request
         if: inputs.fail
         run: exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # issue を書ける token を、検査が動かす依存のコードから見えるところに残さない。
-          persist-credentials: false
       - name: Install the toolchain in rust-toolchain.toml
         run: rustup toolchain install
       - name: Install cargo-deny
@@ -49,6 +45,31 @@ jobs:
           curl -fsSLO "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/${name}.tar.gz"
           echo "${CARGO_DENY_SHA256}  ${name}.tar.gz" | sha256sum --check
           tar -xzf "${name}.tar.gz" -C "$HOME/.cargo/bin" --strip-components=1 "${name}/cargo-deny"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - run: npm ci
+        working-directory: web
+      # job の時間切れは失敗ではなく中止になり、issue ができない。step に上限を付ける。
+      - run: make --keep-going scheduled-rest
+        timeout-minutes: 30
+
+  # 変異テスト。1 つの job では 30 分に収まらないので、変異を分けて並べて走らせる (ADR-0027)。
+  mutants:
+    runs-on: ubuntu-24.04
+    strategy:
+      # 1 つが落ちても残りを止めない。見逃した変異を 1 回の実行で全部出す。
+      fail-fast: false
+      matrix:
+        # job の数は、この並びの長さで決まる。分ける数も同じ長さから決まるので、試さない変異は出ない。
+        shard: [0, 1, 2, 3]
+    env:
+      CARGO_MUTANTS_VERSION: 27.1.0
+      CARGO_MUTANTS_SHA256: dfe6dc37d0342c891d2829b5a695aa57c2d0edecef7e7d0399a30cc6e206411e
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the toolchain in rust-toolchain.toml
+        run: rustup toolchain install
       - name: Install cargo-mutants
         working-directory: ${{ runner.temp }}
         run: |
@@ -56,23 +77,26 @@ jobs:
           curl -fsSLO "https://github.com/sourcefrog/cargo-mutants/releases/download/v${CARGO_MUTANTS_VERSION}/${name}.tar.gz"
           echo "${CARGO_MUTANTS_SHA256}  ${name}.tar.gz" | sha256sum --check
           tar -xzf "${name}.tar.gz" -C "$HOME/.cargo/bin" cargo-mutants
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-      - run: npm ci
-        working-directory: web
-      # job の時間切れは失敗ではなく中止になり、issue ができない。step に上限を付ける。
-      - run: make --keep-going scheduled
+      - run: make --keep-going scheduled-rust-mutants MUTANTS_SHARD=${{ strategy.job-index }}/${{ strategy.job-total }}
         timeout-minutes: 30
+
+  # issue を書ける token は、この job だけが持つ。検査が動かす依存のコードは、この job では動かない。
+  report:
+    needs: [rest, mutants]
+    if: failure() && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    steps:
       - name: Report the failure in an issue
-        if: failure() && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TITLE: 週 1 回の定期実行が失敗した
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          body="${RUN_URL} が失敗した。落ちた検査は、ログの「make: *** [検査の名前]」の行にある。"
+          body="${RUN_URL} が失敗した。落ちた検査は、失敗した job のログの「make: *** [検査の名前]」の行にある。"
           issues="$(gh issue list --state open --limit 1000 --json number,title)"
           number="$(jq --raw-output 'map(select(.title == env.TITLE)) | first | .number // empty' <<< "$issues")"
           if [ -n "$number" ]; then

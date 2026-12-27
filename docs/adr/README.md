@@ -30,3 +30,4 @@
 | [0024](0024-kernel-state-identity.md) | kernel の状態は、attempt の番号を無視して比べる | 採用 |
 | [0025](0025-checker-soundness-and-limit.md) | checker は上限のもとでも誤った答えを返さない。上限は 100,000 状態にする | 採用 |
 | [0026](0026-simulator-generator-recovery-limit.md) | simulator は自前の乱数で動き、回復は観測の最後まで静かなときだけ言う | 採用 |
+| [0027](0027-mutants-in-parallel-jobs.md) | 定期実行の変異テストは、変異を 4 つの job に分けて並べて走らせる | 採用 |

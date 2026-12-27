@@ -1,6 +1,6 @@
 # ADR-0020: 決定的にできない検査は週 1 回の定期実行に置き、依存の更新は Dependabot に任せる
 
-- 状態: 採用。ADR-0008 の「TypeScript は StrykerJS で変異テストをする」と「コアを変更するプルリクエストでも変異テストを走らせる」を改める。Rust の性質テストを seed を変えて走らせる `scheduled-rust-pbt` は ADR-0023 で足した
+- 状態: 採用。ADR-0008 の「TypeScript は StrykerJS で変異テストをする」と「コアを変更するプルリクエストでも変異テストを走らせる」を改める。Rust の性質テストを seed を変えて走らせる `scheduled-rust-pbt` は ADR-0023 で足した。workflow の job を 1 つから、変異テストを 4 つに分けた 6 つに改めたのは ADR-0027 である
 - 日付: 2026-12-26
 
 ## 背景
