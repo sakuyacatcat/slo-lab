@@ -84,5 +84,5 @@ Rust 1.101.0、cargo-mutants 27.1.0、cargo-deny 0.22.3 で確かめた。手元
 - 実行して確認。`make --keep-going scheduled-rest` は 4 つの検査を走らせて成功した。`advisories ok` と、`npm audit` の 0 件が出た。
 - 実行して確認。`make -n scheduled-rust-mutants` は `cargo mutants` を、`MUTANTS_SHARD=1/4` を付けると `cargo mutants --shard 1/4 --sharding round-robin` を出した。
 - 実行して確認。actionlint 1.7.12 は、2 つの workflow に指摘を出さなかった。
-- 未確認。GitHub の上で、どの job も 30 分に収まること。push のあとに手動で起動して確かめる。
+- 未確認。GitHub の上で、どの job も 30 分に収まること。GitHub の実行環境は手元より遅い。打ち切られた実行では、壊していないコードのビルドとテストが 85 秒で、手元の約 2 倍だった。この変更のプルリクエストで workflow が走るので、そこで確かめる。
 - 未確認。`report` が issue を立てること。失敗する実行でしか動かない。merge のあとに `fail` を付けて起動して確かめる。
