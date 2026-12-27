@@ -155,7 +155,7 @@ flowchart LR
 - 画面の状態は、React の外の store が持つ ([ADR-0032](docs/adr/0032-web-screen-state-and-layout.md))。入力が止まってからエンジンを呼び、古い応答は捨てる。値の範囲は画面に書かず、エンジンが返した誤りを入力欄の下に出す。
 - Worker は Wasm を 1 回だけ初期化し、要求を Wasm に渡して、応答の文字列を返す。
 - Wasm の境界を通るのは文字列だけである。型は Rust から生成するので、両側で同じ形になる。
-- コアは 6 つの crate である。`Spec` の型と検証 (`slo-model`)、テンプレート (`slo-template`)、動き方の定義 (`slo-kernel`)、検査器 (`slo-check`)、シミュレーター (`slo-sim`)、所見 (`slo-assess`)。`slo-wasm` の入口は、`parseSpec`、`defaultWebSpec`、`batchSpec`、`defaultBatchSpec`、`check`、`simulate`、`assess` の 7 つと、経路の確認用の `echo` である。
+- コアは 6 つの crate である。`Spec` の型と検証 (`slo-model`)、テンプレート (`slo-template`)、動き方の定義 (`slo-kernel`)、検査器 (`slo-check`)、シミュレーター (`slo-sim`)、所見 (`slo-assess`)。`slo-wasm` の入口は、`parseSpec`、`defaultWebSpec`、`batchSpec`、`defaultBatchSpec`、`check`、`simulate`、`assess` の 7 つである。
 
 ビルドは 2 段である。`wasm-pack` が `crates/wasm` を `web/wasm/` に出し、Vite が `web/dist/` にまとめる。成果物は 5 つのファイルである。
 

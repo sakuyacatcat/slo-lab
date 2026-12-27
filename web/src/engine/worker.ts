@@ -4,14 +4,12 @@ import init, {
   check,
   defaultBatchSpec,
   defaultWebSpec,
-  echo,
   parseSpec,
   simulate,
 } from "../../wasm/slo_wasm.js";
 import { type Call, parseCall } from "./parse";
 
 const functions: Record<Call["name"], (request: string) => string> = {
-  echo,
   parseSpec,
   // 引数を取らない。依頼の中身は読まない。
   defaultWebSpec: () => defaultWebSpec(),
