@@ -29,7 +29,7 @@ mod defaults {
             normal_traffic: rate(200.0),
             peak_traffic: rate(450.0),
             app_replicas: count(3),
-            app_concurrency: count(4),
+            app_concurrency: count(3),
             mean_processing_time: seconds(0.02),
             client_timeout: seconds(1.0),
             max_attempts: Attempts::try_new(2).unwrap(),
