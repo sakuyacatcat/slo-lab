@@ -1,8 +1,8 @@
 import FormField from "@cloudscape-design/components/form-field";
-import KeyValuePairs from "@cloudscape-design/components/key-value-pairs";
 import Select from "@cloudscape-design/components/select";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import Toggle from "@cloudscape-design/components/toggle";
+import { Diagram } from "./Diagram.jsx";
 
 const ATTEMPTS = [
   { value: "1", label: "1 回 (retry なし)" },
@@ -10,9 +10,8 @@ const ATTEMPTS = [
   { value: "3", label: "3 回 (retry 2 回)" },
 ];
 
-/** 動かせる対策は 2 つだけ。残りの構成は読むだけにする。 */
+/** 動かせる対策は 2 つだけ。残りの構成は、図で読むだけにする。 */
 export function Inputs({ spec, countermeasures, onChange, direction = "vertical" }) {
-  const { pool, delivery, store } = spec.stage;
   return (
     <SpaceBetween size="l" direction={direction}>
       <FormField label="送信回数の上限" description="初回を含む。client が timeout で再送する。">
@@ -37,23 +36,11 @@ export function Inputs({ spec, countermeasures, onChange, direction = "vertical"
           冪等にする
         </Toggle>
       </FormField>
-      <KeyValuePairs
-        columns={direction === "vertical" ? 1 : 3}
-        items={[
-          {
-            label: "負荷",
-            value: `通常 ${spec.workload.normal} 件/秒、ピーク ${spec.workload.peak} 件/秒`,
-          },
-          {
-            label: "App",
-            value: `${pool.replicas} 台 × 同時 ${pool.concurrency} 件、処理 ${pool.service.mean * 1000} ms`,
-          },
-          {
-            label: "DB",
-            value: `同期複製、failover ${store.nodes.failover} 秒、client timeout ${delivery.redelivery.timeout} 秒`,
-          },
-        ]}
-      />
+      <FormField label="構成の概要">
+        <div style={{ maxWidth: 400 }}>
+          <Diagram spec={spec} countermeasures={countermeasures} />
+        </div>
+      </FormField>
     </SpaceBetween>
   );
 }

@@ -49,6 +49,7 @@ try {
 
     // 冪等を外すと、二重書き込み禁止が満たさないに変わり、6 手の反例が開ける。
     await page.getByText("冪等にする").click();
+    await visible(page, "書き込みは冪等でない");
     await visible(page, "満たす → 満たさない");
     await open(page, id, DUPLICATE);
     await visible(page, "6. 送信 1 が DB に書き込む");
@@ -57,6 +58,7 @@ try {
     // 送信回数を 3 回にすると、DB の障害から回復しなくなる。
     await page.getByRole("button", { name: /送信回数の上限/ }).click();
     await page.getByRole("option", { name: "3 回 (retry 2 回)" }).click();
+    await visible(page, "送信は 3 回まで、timeout 1 秒");
     await visible(page, "根拠が変わった");
     await open(page, id, AVAILABILITY);
     await visible(page, "600 秒観測しても回復しない");
