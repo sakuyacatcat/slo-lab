@@ -1,0 +1,248 @@
+#[cfg(test)]
+mod fixtures;
+#[cfg(test)]
+mod shared;
+
+#[cfg(test)]
+mod default_batch_spec {
+    mod 画面を開いた直後に出す_batch_の入力とその構成を返す {
+        use serde_json::Value;
+
+        use crate::fixtures::{assert_fixture, read, spec};
+
+        /// `make fixtures-write` は、環境変数 `WRITE_FIXTURES` を付けてこのテストを走らせる。
+        #[test]
+        fn 同値分割_引数なし_なら_fixtures_batch_default_の出力と同じで個数は整数で書く() {
+            let output = slo_wasm::default_batch_spec();
+            assert_fixture("batch/default/output.json", &output);
+            assert!(
+                output.contains(r#""input":{"records":1000000,"workers":3,"#),
+                "{output}"
+            );
+        }
+
+        #[test]
+        fn 同値分割_引数なし_なら_構成は_fixtures_spec_default_batch_と同じ() {
+            let response: Value =
+                serde_json::from_str(&slo_wasm::default_batch_spec()).expect("JSON");
+            let value = serde_json::from_value(response["value"]["spec"].clone()).ok();
+            assert_eq!(value, Some(spec("default-batch")));
+        }
+
+        /// 応答の入力を `batch_spec` に渡すと、同じ応答が返る。画面は、URL に置いた入力をこうして読み戻す。
+        #[test]
+        fn 同値分割_応答の入力を_batch_spec_に渡す_なら_同じバイト列() {
+            let output = slo_wasm::default_batch_spec();
+            let response: Value = serde_json::from_str(&output).expect("JSON");
+            let input = response["value"]["input"].to_string();
+            assert_eq!(slo_wasm::batch_spec(&input), output);
+            assert_eq!(
+                format!(
+                    "{}\n",
+                    slo_wasm::batch_spec(&read("batch/default/input.json"))
+                ),
+                read("batch/default/output.json")
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod batch_spec {
+    use serde_json::{Value, json};
+
+    fn response(input: &Value) -> Value {
+        serde_json::from_str(&slo_wasm::batch_spec(&input.to_string())).expect("response is JSON")
+    }
+
+    /// 10 件を Worker 2 台が 5 件ごとの checkpoint で処理する。
+    fn input() -> Value {
+        json!({
+            "records": 10,
+            "workers": 2,
+            "records_per_second": 1.0,
+            "checkpoint_interval": 5,
+            "start": 100.0,
+            "deadline": 200.0,
+            "visibility_timeout": null,
+            "max_attempts": 3,
+            "idempotent_write": true,
+        })
+    }
+
+    fn with(field: &str, value: Value) -> Value {
+        let mut input = input();
+        input[field] = value;
+        input
+    }
+
+    mod batch_の入力から_spec_を作り読んだ入力と一緒に返す {
+        use serde_json::json;
+
+        use super::{input, response, with};
+        use crate::fixtures::{assert_fixture, read};
+
+        #[test]
+        fn 同値分割_10件を2台で5件ごと_なら_item_が2個で処理時間5秒の_ok() {
+            let response = response(&input());
+            assert_eq!(response["kind"], "ok");
+            assert_eq!(response["value"]["input"], input());
+            assert_eq!(
+                response["value"]["spec"]["workload"],
+                json!({ "kind": "backlog", "items": 2, "start": 100.0 })
+            );
+            assert_eq!(
+                response["value"]["spec"]["stage"]["pool"],
+                json!({ "replicas": 2, "concurrency": 1, "service": { "kind": "fixed", "time": 5.0 } })
+            );
+        }
+
+        #[test]
+        fn 同値分割_checkpoint_が_null_と小数点つきの個数_なら_どちらも_ok() {
+            assert_eq!(
+                response(&with("checkpoint_interval", json!(null)))["kind"],
+                "ok"
+            );
+            assert_eq!(response(&with("workers", json!(2.0)))["kind"], "ok");
+        }
+
+        #[test]
+        fn デシジョンテーブル_json_でない文字列と形の違う_json_なら_parse_spec_と同じ誤り() {
+            for name in ["invalid-json", "wrong-shape"] {
+                let input = read(&format!("spec/{name}/input.json"));
+                let output = read(&format!("spec/{name}/output.json"));
+                assert_eq!(
+                    format!("{}\n", slo_wasm::batch_spec(&input)),
+                    output,
+                    "{name}"
+                );
+            }
+        }
+
+        /// `make fixtures-write` は、環境変数 `WRITE_FIXTURES` を付けてこのテストを走らせる。
+        #[test]
+        fn デシジョンテーブル_fixtures_batch_の誤りの入力_なら_期待する出力とバイト列が一致() {
+            for name in ["all-errors", "exceeds-share", "too-many-items"] {
+                let input = read(&format!("batch/{name}/input.json"));
+                let output = slo_wasm::batch_spec(&input);
+                assert_fixture(&format!("batch/{name}/output.json"), &output);
+            }
+        }
+    }
+
+    mod 断った項目の場所を入力の_field_の名前で返す {
+        use serde_json::json;
+
+        use super::{input, response, with};
+
+        #[test]
+        fn デシジョンテーブル_8つの項目がどれも範囲の外_なら_field_の名前と_kind_が項目の順に並ぶ()
+        {
+            let all_wrong = json!({
+                "records": 0,
+                "workers": 1.5,
+                "records_per_second": -1,
+                "checkpoint_interval": 0.5,
+                "start": -1,
+                "deadline": 40_000_000,
+                "visibility_timeout": -1,
+                "max_attempts": 11,
+                "idempotent_write": false,
+            });
+            let out_of_range = |path: &str, expected: &str| json!({ "path": path, "violation": { "kind": "outOfRange", "expected": expected } });
+            assert_eq!(
+                response(&all_wrong),
+                json!({ "kind": "err", "error": { "kind": "invalid", "errors": [
+                    out_of_range("records", "records"),
+                    out_of_range("workers", "count"),
+                    out_of_range("records_per_second", "rate"),
+                    out_of_range("checkpoint_interval", "records"),
+                    out_of_range("start", "seconds"),
+                    out_of_range("deadline", "seconds"),
+                    out_of_range("visibility_timeout", "seconds"),
+                    out_of_range("max_attempts", "attempts"),
+                ] } })
+            );
+        }
+
+        #[test]
+        fn デシジョンテーブル_worker_が0台と間隔が担当分を超える_なら_zero_と_exceeds_share() {
+            let invalid = |path: &str, kind: &str| {
+                json!({ "kind": "err", "error": { "kind": "invalid", "errors": [
+                    { "path": path, "violation": { "kind": kind } },
+                ] } })
+            };
+            let mut zero_workers = with("checkpoint_interval", json!(null));
+            zero_workers["workers"] = json!(0);
+            assert_eq!(response(&zero_workers), invalid("workers", "zero"));
+            assert_eq!(
+                response(&with("checkpoint_interval", json!(6))),
+                invalid("checkpoint_interval", "exceedsShare")
+            );
+        }
+
+        #[test]
+        fn 同値分割_item_が100万個を超える_なら_spec_の中の場所() {
+            let mut too_many = input();
+            too_many["records"] = json!(1_000_001);
+            too_many["checkpoint_interval"] = json!(1);
+            assert_eq!(
+                response(&too_many)["error"]["errors"],
+                json!([{
+                    "path": "workload.items",
+                    "violation": { "kind": "outOfRange", "expected": "count" },
+                }])
+            );
+        }
+    }
+
+    mod json_にして戻すと元の値に等しい {
+        use proptest::option;
+        use proptest::prelude::*;
+        use slo_wasm::dto::{BatchInput, Number};
+
+        use crate::shared::config;
+
+        fn number() -> impl Strategy<Value = Number> {
+            prop_oneof![
+                any::<u32>().prop_map(Number::Integer),
+                // 整数に等しい小数は、読み戻すと整数になる。
+                any::<f64>()
+                    .prop_filter("有限で整数でない", |float| float.is_finite()
+                        && float.fract() != 0.0)
+                    .prop_map(Number::Float),
+            ]
+        }
+
+        fn finite() -> impl Strategy<Value = f64> {
+            any::<f64>().prop_filter("有限", |float| float.is_finite())
+        }
+
+        proptest! {
+            #![proptest_config(config())]
+
+            #[test]
+            fn 性質_任意の入力_なら_元の値と等しい(
+                (records, workers, max_attempts) in (number(), number(), number()),
+                checkpoint_interval in option::of(number()),
+                (records_per_second, start, deadline) in (finite(), finite(), finite()),
+                visibility_timeout in option::of(finite()),
+                idempotent_write in any::<bool>(),
+            ) {
+                let input = BatchInput {
+                    records,
+                    workers,
+                    records_per_second,
+                    checkpoint_interval,
+                    start,
+                    deadline,
+                    visibility_timeout,
+                    max_attempts,
+                    idempotent_write,
+                };
+                let json = serde_json::to_string(&input).expect("input is JSON");
+                prop_assert_eq!(serde_json::from_str::<BatchInput>(&json).ok(), Some(input));
+            }
+        }
+    }
+}

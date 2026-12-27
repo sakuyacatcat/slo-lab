@@ -1,6 +1,8 @@
 import init, {
   assess,
+  batchSpec,
   check,
+  defaultBatchSpec,
   defaultWebSpec,
   echo,
   parseSpec,
@@ -13,6 +15,8 @@ const functions: Record<Call["name"], (request: string) => string> = {
   parseSpec,
   // 引数を取らない。依頼の中身は読まない。
   defaultWebSpec: () => defaultWebSpec(),
+  batchSpec,
+  defaultBatchSpec: () => defaultBatchSpec(),
   check,
   simulate,
   assess,

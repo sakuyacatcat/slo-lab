@@ -3,4 +3,5 @@
 /**
  * 値を断った型。
  */
-export type ValueType = "seconds" | "rate" | "ratio" | "count" | "attempts";
+export type ValueType =
+  "seconds" | "rate" | "ratio" | "count" | "attempts" | "records";

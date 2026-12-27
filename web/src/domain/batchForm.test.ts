@@ -1,0 +1,193 @@
+import { describe, expect, it } from "vitest";
+import {
+  BATCH_TEXT_FIELDS,
+  batchDraftOf,
+  batchFieldAt,
+  batchFieldsInUse,
+  batchInputOf,
+} from "./batchForm";
+import { batchInput } from "./sample";
+
+const defaults = batchDraftOf(batchInput);
+
+describe("batchDraftOf", () => {
+  describe("入力を、入力欄の文字列と切り替えにする", () => {
+    it("同値分割: 見本の入力 → 数はそのまま、時刻は時:分、間隔があるので checkpoint は入", () => {
+      expect(defaults).toEqual({
+        records: "1000000",
+        workers: "3",
+        recordsPerSecond: "30",
+        checkpointInterval: "1000",
+        start: "00:30",
+        deadline: "06:00",
+        visibilityTimeout: "120",
+        maxAttempts: 5,
+        checkpoint: true,
+        ownTimeout: false,
+        idempotent: true,
+      });
+    });
+    it("デシジョンテーブル: 間隔が null で再配信が 300 秒、間隔が 500 で再配信が null → 切り替えと、使わない欄の既定の値", () => {
+      const without = batchDraftOf({
+        ...batchInput,
+        checkpoint_interval: null,
+        visibility_timeout: 300,
+      });
+      const withInterval = batchDraftOf({
+        ...batchInput,
+        checkpoint_interval: 500,
+      });
+      expect([
+        without.checkpoint,
+        without.checkpointInterval,
+        without.ownTimeout,
+        without.visibilityTimeout,
+      ]).toEqual([false, "1000", true, "300"]);
+      expect([
+        withInterval.checkpoint,
+        withInterval.checkpointInterval,
+        withInterval.ownTimeout,
+        withInterval.visibilityTimeout,
+      ]).toEqual([true, "500", false, "120"]);
+    });
+  });
+});
+
+describe("batchFieldsInUse", () => {
+  describe("切り替えを外した欄を、読まれる欄から外す", () => {
+    it("デシジョンテーブル: 2 つの切り替えの 4 通り → 外した切り替えの欄だけがない", () => {
+      const without = (checkpoint: boolean, ownTimeout: boolean) =>
+        BATCH_TEXT_FIELDS.filter(
+          (field) =>
+            !batchFieldsInUse({ checkpoint, ownTimeout }).includes(field),
+        );
+      expect([
+        without(true, true),
+        without(true, false),
+        without(false, true),
+        without(false, false),
+      ]).toEqual([
+        [],
+        ["visibilityTimeout"],
+        ["checkpointInterval"],
+        ["checkpointInterval", "visibilityTimeout"],
+      ]);
+    });
+  });
+});
+
+describe("batchInputOf", () => {
+  describe("入力欄の中身を、テンプレートの入力にする", () => {
+    it("同値分割: 見本から作った入力欄 → 見本の入力に戻る", () => {
+      expect(batchInputOf(defaults)).toEqual({ kind: "ok", value: batchInput });
+    });
+    it("デシジョンテーブル: checkpoint を外す、再配信を自分で決める → 間隔が null、再配信がその秒数", () => {
+      expect(batchInputOf({ ...defaults, checkpoint: false })).toEqual({
+        kind: "ok",
+        value: { ...batchInput, checkpoint_interval: null },
+      });
+      expect(
+        batchInputOf({
+          ...defaults,
+          ownTimeout: true,
+          visibilityTimeout: "300.5",
+        }),
+      ).toEqual({
+        kind: "ok",
+        value: { ...batchInput, visibility_timeout: 300.5 },
+      });
+    });
+    it("同値分割: 時刻を 01:15:30 と 30:00 に書く → 4530 秒と 108000 秒", () => {
+      const input = batchInputOf({
+        ...defaults,
+        start: "01:15:30",
+        deadline: "30:00",
+      });
+      expect(
+        input.kind === "ok" && [input.value.start, input.value.deadline],
+      ).toEqual([4530, 108_000]);
+    });
+    it("同値分割: 範囲の外の数 (0 台、小数の records) → 断らずに、そのまま入力にする", () => {
+      const input = batchInputOf({ ...defaults, workers: "0", records: "1.5" });
+      expect(
+        input.kind === "ok" && [input.value.workers, input.value.records],
+      ).toEqual([0, 1.5]);
+    });
+  });
+  describe("数や時刻として読めない欄を、欄の順に並べて断る", () => {
+    it("デシジョンテーブル: 空の records、文字の速さ、数だけの開始、分が 60 の期限 → その 4 つの欄", () => {
+      expect(
+        batchInputOf({
+          ...defaults,
+          records: "",
+          recordsPerSecond: "速い",
+          start: "1800",
+          deadline: "05:60",
+        }),
+      ).toEqual({
+        kind: "err",
+        error: ["records", "recordsPerSecond", "start", "deadline"],
+      });
+    });
+    it("デシジョンテーブル: 読めない間隔と再配信で、切り替えを入れる、外す → 入れた欄だけを断る", () => {
+      const unreadable = { checkpointInterval: "", visibilityTimeout: "x" };
+      expect(
+        batchInputOf({
+          ...defaults,
+          ...unreadable,
+          checkpoint: true,
+          ownTimeout: true,
+        }),
+      ).toEqual({
+        kind: "err",
+        error: ["checkpointInterval", "visibilityTimeout"],
+      });
+      expect(
+        batchInputOf({
+          ...defaults,
+          ...unreadable,
+          checkpoint: false,
+          ownTimeout: false,
+        }).kind,
+      ).toBe("ok");
+    });
+  });
+});
+
+describe("batchFieldAt", () => {
+  describe("誤りの場所を、入力欄に結び付ける", () => {
+    it("デシジョンテーブル: 入力の 8 つの項目の名前 → それぞれの入力欄", () => {
+      expect(
+        [
+          "records",
+          "workers",
+          "records_per_second",
+          "checkpoint_interval",
+          "start",
+          "deadline",
+          "visibility_timeout",
+          "max_attempts",
+        ].map(batchFieldAt),
+      ).toEqual([
+        "records",
+        "workers",
+        "recordsPerSecond",
+        "checkpointInterval",
+        "start",
+        "deadline",
+        "visibilityTimeout",
+        "maxAttempts",
+      ]);
+    });
+    it("デシジョンテーブル: 作った構成の中の期限と再配信、Item の数、知らない名前 → 期限、再配信、なし、なし", () => {
+      expect(
+        [
+          "slos[0].deadline",
+          "stage.delivery.redelivery.timeout",
+          "workload.items",
+          "toString",
+        ].map(batchFieldAt),
+      ).toEqual(["deadline", "visibilityTimeout", undefined, undefined]);
+    });
+  });
+});

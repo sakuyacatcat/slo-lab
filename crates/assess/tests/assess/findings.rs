@@ -101,6 +101,74 @@ mod 検査器の結果を根拠にして性質の判定を決める {
     }
 }
 
+mod シミュレーターが数えた重複と欠損を場面ごとに見せ判定には使わない {
+    use slo_assess::{Evidence, Observed, Requirement, Verdict, findings};
+    use slo_check::CheckOutcomes;
+    use slo_model::Load;
+    use slo_sim::{Completion, Simulated};
+
+    use crate::setup::{
+        backlog, counts, finished, holds, limit_reached, requirement, scene, validated, violated,
+    };
+
+    fn run(duplicates: u32, lost: u32) -> Simulated {
+        let mut counts = counts(4, 4);
+        (counts.duplicates, counts.lost) = (duplicates, lost);
+        finished(counts, Completion::Never)
+    }
+
+    fn counted(observed: [Observed; 2]) -> Vec<Evidence> {
+        (0..)
+            .zip(observed)
+            .map(|(scenario, observed)| Evidence::Simulated {
+                scenario,
+                observed,
+                verdict: None,
+            })
+            .collect()
+    }
+
+    /// 判定は検査器の結果だけで決める (ADR-0035)。件数が 0 でも 1 以上でも、判定は変わらない。
+    #[test]
+    fn デシジョンテーブル_検査器の3通りの結果と重複0件3件と欠損2件0件の場面_なら_判定は検査器のまま件数が場面の順に並ぶ()
+     {
+        let mut spec = backlog(4);
+        spec.scenarios = vec![scene(Load::Backlog), scene(Load::Backlog)];
+        let spec = validated(&spec);
+        for (outcome, verdict) in [
+            (holds(&spec), Verdict::Met),
+            (violated(&spec), Verdict::NotMet),
+            (limit_reached(&spec), Verdict::Undetermined),
+        ] {
+            let checked = CheckOutcomes {
+                no_duplicate_effect: outcome.clone(),
+                no_lost_acked_work: outcome.clone(),
+                always_completable: outcome.clone(),
+            };
+            let findings = findings(&spec, &checked, &[run(0, 2), run(3, 0)]);
+            for (property, observed) in [
+                (
+                    Requirement::NoDuplicateEffect,
+                    [Observed::Duplicates(0), Observed::Duplicates(3)],
+                ),
+                (
+                    Requirement::NoLostAckedWork,
+                    [Observed::Lost(2), Observed::Lost(0)],
+                ),
+            ] {
+                let finding = requirement(&findings, property);
+                assert_eq!(finding.verdict, verdict, "{property:?}");
+                let evidence: Vec<_> = finding.evidence.iter().cloned().collect();
+                let expected = [vec![Evidence::Checked(outcome.clone())], counted(observed)];
+                assert_eq!(evidence, expected.concat(), "{property:?}");
+            }
+            // 完了できるかは、件数では見せない。仮定の破れで見せる。
+            let completable = requirement(&findings, Requirement::AlwaysCompletable);
+            assert_eq!(completable.evidence.iter().count(), 1);
+        }
+    }
+}
+
 mod timeout_が生きた_attempt_に起きた場面を_always_completable_の仮定に並べる {
     use slo_assess::{Assumption, AssumptionKind, Requirement, Tested, Verdict, findings};
     use slo_model::Load;
@@ -739,8 +807,8 @@ mod どの場面でも全_item_が期限までに成功して終わるなら_com
     use slo_sim::{Completion, Simulated};
 
     use crate::setup::{
-        all_hold, backlog, counts, finished, observed, scene, scene_verdicts, seconds, slo_finding,
-        steady, validated,
+        all_hold, backlog, counts, finish, finished, observed, scene, scene_verdicts, seconds,
+        slo_finding, steady, validated,
     };
 
     const DEADLINE: f64 = 2_000.0;
@@ -775,10 +843,7 @@ mod どの場面でも全_item_が期限までに成功して終わるなら_com
             (DEADLINE, Verdict::Met),
             (DEADLINE + 0.001, Verdict::NotMet),
         ] {
-            assert_eq!(
-                judged(&[at(time)]),
-                (vec![Observed::Completion(at(time))], verdict)
-            );
+            assert_eq!(judged(&[at(time)]), (vec![finish(at(time))], verdict));
         }
     }
 
@@ -788,7 +853,7 @@ mod どの場面でも全_item_が期限までに成功して終わるなら_com
         for completion in [Completion::Never, Completion::AfterMaxSeconds] {
             assert_eq!(
                 judged(&[completion]),
-                (vec![Observed::Completion(completion)], Verdict::NotMet)
+                (vec![finish(completion)], Verdict::NotMet)
             );
         }
     }

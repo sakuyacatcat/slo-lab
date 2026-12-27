@@ -380,9 +380,19 @@ mod dto_simulated {
                 (Completion::Never, json!({ "kind": "never" })),
             ] {
                 let (counts, counts_json) = counts();
+                let worst_fault_times = vec![seconds(40.5), seconds(41.5)];
                 assert_eq!(
-                    copied(Simulated::Backlog { counts, completion }),
-                    json!({ "kind": "backlog", "counts": counts_json, "completion": expected })
+                    copied(Simulated::Backlog {
+                        counts,
+                        completion,
+                        worst_fault_times,
+                    }),
+                    json!({
+                        "kind": "backlog",
+                        "counts": counts_json,
+                        "completion": expected,
+                        "worst_fault_times": [40.5, 41.5],
+                    })
                 );
             }
         }
@@ -408,8 +418,13 @@ mod dto_simulated {
                         incident,
                     }
                 ),
-                (counts(), completion())
-                    .prop_map(|(counts, completion)| Simulated::Backlog { counts, completion }),
+                (counts(), completion(), vec(any::<f64>(), 0..3)).prop_map(
+                    |(counts, completion, worst_fault_times)| Simulated::Backlog {
+                        counts,
+                        completion,
+                        worst_fault_times,
+                    }
+                ),
             ]
         }
 

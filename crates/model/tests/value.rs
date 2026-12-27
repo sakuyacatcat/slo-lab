@@ -332,3 +332,29 @@ mod largest_deliveries {
         }
     }
 }
+
+#[cfg(test)]
+mod whole {
+    mod u32_のどれかと等しい数だけを整数にする {
+        use slo_model::whole;
+
+        #[test]
+        fn 境界値_0と_u32_の最大値とその1つ上_なら_その整数と_none() {
+            assert_eq!(whole(0.0), Some(0));
+            assert_eq!(whole(4_294_967_295.0), Some(u32::MAX));
+            assert_eq!(whole(4_294_967_296.0), None);
+        }
+
+        #[test]
+        fn 同値分割_小数と負の数と無限大と_nan_なら_none() {
+            for number in [2.5, -1.0, f64::INFINITY, f64::NAN] {
+                assert_eq!(whole(number), None, "{number}");
+            }
+        }
+
+        #[test]
+        fn 同値分割_負の0_なら_0() {
+            assert_eq!(whole(-0.0), Some(0));
+        }
+    }
+}

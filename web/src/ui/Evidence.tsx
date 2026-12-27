@@ -5,12 +5,14 @@ import Steps from "@cloudscape-design/components/steps";
 import Table from "@cloudscape-design/components/table";
 import { count } from "../domain/number";
 import {
+  type Words,
   actionText,
   assumptionStatus,
   checkedText,
   computedPair,
   observedText,
   scenarioLabel,
+  wordsOf,
 } from "../domain/text";
 import type { CheckOutcome } from "../generated/CheckOutcome";
 import type { Evidence as FindingEvidence } from "../generated/Evidence";
@@ -20,16 +22,22 @@ import { StatusLine, Verdict } from "./Verdict";
 
 type Scene = Extract<FindingEvidence, { kind: "simulated" }>;
 
-function Checked({ outcome }: { readonly outcome: CheckOutcome }) {
+function Checked({
+  outcome,
+  words,
+}: {
+  readonly outcome: CheckOutcome;
+  readonly words: Words;
+}) {
   return (
     <SpaceBetween size="xs">
-      <Box>{checkedText(outcome)}</Box>
+      <Box>{checkedText(outcome, words)}</Box>
       {outcome.kind === "violated" && (
         <Steps
           ariaLabel="反例の手順"
           steps={outcome.trace.map((action, index) => ({
             status: index === outcome.trace.length - 1 ? "error" : "success",
-            header: `${count(index + 1)}. ${actionText(action)}`,
+            header: `${count(index + 1)}. ${actionText(action, words)}`,
           }))}
         />
       )}
@@ -47,6 +55,7 @@ function Scenes({
   return (
     <Table
       variant="embedded"
+      wrapLines
       ariaLabels={{ tableLabel: "場面ごとの観測" }}
       items={scenes}
       trackBy={({ scenario }) => count(scenario)}
@@ -92,7 +101,7 @@ export function Evidence({
   return (
     <SpaceBetween size="m">
       {checked.map(({ outcome }) => (
-        <Checked key={outcome.kind} outcome={outcome} />
+        <Checked key={outcome.kind} outcome={outcome} words={wordsOf(spec)} />
       ))}
       {computed.length > 0 && (
         <KeyValuePairs

@@ -1,0 +1,28 @@
+//! field の名前は、誤りの場所が使う名前と同じにする。変えると、画面が場所から項目を引けない。
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+use super::Number;
+
+/// batch テンプレートの入力。利用者の言葉で書く。
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+pub struct BatchInput {
+    #[ts(type = "number")]
+    pub records: Number,
+    #[ts(type = "number")]
+    pub workers: Number,
+    /// Worker 1 台が 1 秒に処理する records の数。
+    pub records_per_second: f64,
+    /// `null` は checkpoint なし。
+    #[ts(type = "number | null")]
+    pub checkpoint_interval: Option<Number>,
+    /// `deadline` と同じ原点 (その日の 0 時) から数えた秒数。
+    pub start: f64,
+    pub deadline: f64,
+    /// `null` は、Item の処理時間の 1.1 倍と 120 秒の長いほう。
+    pub visibility_timeout: Option<f64>,
+    #[ts(type = "number")]
+    pub max_attempts: Number,
+    pub idempotent_write: bool,
+}

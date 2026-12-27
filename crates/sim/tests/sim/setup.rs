@@ -128,7 +128,19 @@ fn run(
 /// 固定の処理時間しか使わない構成なので、seed は結果に影響しない。
 pub fn run_backlog(spec: &raw::Spec, faults: &[raw::TimedFault]) -> (Counts, Completion) {
     match run(spec.clone(), Load::Backlog, faults, 1, RunLimit::OPEN) {
-        Simulated::Backlog { counts, completion } => (counts, completion),
+        Simulated::Backlog {
+            counts, completion, ..
+        } => (counts, completion),
+        Simulated::Open { .. } => panic!("Backlog の結果が返る"),
+    }
+}
+
+/// 完了がいちばん遅くなった組の、`Sweep` の障害の時刻。
+pub fn worst_fault_times(spec: &raw::Spec, faults: &[raw::TimedFault]) -> Vec<f64> {
+    match run(spec.clone(), Load::Backlog, faults, 1, RunLimit::OPEN) {
+        Simulated::Backlog {
+            worst_fault_times, ..
+        } => worst_fault_times.into_iter().map(Seconds::get).collect(),
         Simulated::Open { .. } => panic!("Backlog の結果が返る"),
     }
 }

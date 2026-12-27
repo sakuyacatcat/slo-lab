@@ -108,6 +108,16 @@ pub enum Observed {
     },
     Completion {
         completion: Completion,
+        /// `Sweep` の障害ごとに 1 つ、場面に書いた順。完了がいちばん遅くなった組の、障害の時刻。
+        worst_fault_times: Vec<f64>,
+    },
+    /// 2 回以上書き込まれた Item の数。判定には使わない。
+    Duplicates {
+        count: u32,
+    },
+    /// ack のあとで書き込みが失われた Item の数。判定には使わない。
+    Lost {
+        count: u32,
     },
 }
 

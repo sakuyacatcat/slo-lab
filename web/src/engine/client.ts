@@ -1,5 +1,6 @@
 import type { AssessRequest } from "../generated/AssessRequest";
 import type { AssessResponse } from "../generated/AssessResponse";
+import type { BatchResponse } from "../generated/BatchResponse";
 import type { CheckResponse } from "../generated/CheckResponse";
 import type { EchoRequest } from "../generated/EchoRequest";
 import type { EchoResponse } from "../generated/EchoResponse";
@@ -10,6 +11,7 @@ import type { SpecResponse } from "../generated/SpecResponse";
 import {
   type Call,
   parseAssessResponse,
+  parseBatchResponse,
   parseCheckResponse,
   parseEchoResponse,
   parseSimulateResponse,
@@ -52,6 +54,22 @@ export async function parseSpec(json: string): Promise<SpecResponse> {
 /** 画面を開いた直後に出す Web の構成。 */
 export async function defaultWebSpec(): Promise<SpecResponse> {
   return parseSpecResponse(await send({ name: "defaultWebSpec", request: "" }));
+}
+
+/**
+ * batch テンプレートの入力から構成を作る。応答は、読んだ入力と、作った構成を持つ。
+ *
+ * `json` は、URL から来た文字列のように、中身の分からないものでよい。
+ */
+export async function batchSpec(json: string): Promise<BatchResponse> {
+  return parseBatchResponse(await send({ name: "batchSpec", request: json }));
+}
+
+/** 画面で batch を選んだ直後に出す入力と、その構成。 */
+export async function defaultBatchSpec(): Promise<BatchResponse> {
+  return parseBatchResponse(
+    await send({ name: "defaultBatchSpec", request: "" }),
+  );
 }
 
 export async function check(spec: Spec): Promise<CheckResponse> {

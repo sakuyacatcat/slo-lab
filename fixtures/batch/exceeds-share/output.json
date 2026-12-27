@@ -1,0 +1,1 @@
+{"kind":"err","error":{"kind":"invalid","errors":[{"path":"checkpoint_interval","violation":{"kind":"exceedsShare"}}]}}

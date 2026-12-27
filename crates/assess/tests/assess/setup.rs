@@ -204,7 +204,19 @@ pub fn recovered(after: f64, extra_failures: u32) -> Recovery {
 }
 
 pub fn finished(counts: Counts, completion: Completion) -> Simulated {
-    Simulated::Backlog { counts, completion }
+    Simulated::Backlog {
+        counts,
+        completion,
+        worst_fault_times: Vec::new(),
+    }
+}
+
+/// `Sweep` のない場面で読んだ完了。
+pub fn finish(completion: Completion) -> Observed {
+    Observed::Completion {
+        completion,
+        worst_fault_times: Vec::new(),
+    }
 }
 
 /// `spec` に SLO を 1 つと、負荷が `runs` の順の場面を書き、どの性質も成り立つとして所見を作る。
@@ -259,14 +271,14 @@ pub fn scenes(finding: &Finding) -> Vec<(Observed, Option<Verdict>)> {
     let scenes: Vec<_> = finding
         .evidence
         .iter()
-        .filter_map(|evidence| match *evidence {
+        .filter_map(|evidence| match evidence {
             Evidence::Simulated {
                 scenario,
                 observed,
                 verdict,
             } => {
-                assert_eq!(Some(scenario), scenarios.next());
-                Some((observed, verdict))
+                assert_eq!(Some(*scenario), scenarios.next());
+                Some((observed.clone(), *verdict))
             }
             Evidence::Computed { .. } | Evidence::Checked(_) => None,
         })

@@ -67,7 +67,7 @@ pub enum Quantity {
 }
 
 /// 場面 1 つから読んだこと。
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Observed {
     /// この要求を測れる結果がなかった。Item が 1 つも到着しなかった場面がこれにあたる。
     NotMeasured,
@@ -82,7 +82,16 @@ pub enum Observed {
         succeeded: u32,
         arrivals: u32,
     },
-    Completion(Completion),
+    Completion {
+        completion: Completion,
+        /// `Sweep` の障害ごとに 1 つ、場面に書いた順。完了がいちばん遅くなった組の、障害の時刻。
+        /// `Sweep` がなければ空 (ADR-0034)。
+        worst_fault_times: Vec<Seconds>,
+    },
+    /// 2 回以上書き込まれた Item の数。見せるだけで、判定には使わない (ADR-0035)。
+    Duplicates(u32),
+    /// ack のあとで書き込みが失われた Item の数。見せるだけで、判定には使わない (ADR-0035)。
+    Lost(u32),
 }
 
 /// この場面の障害を、SLO の期間に何回まで許容できるか。

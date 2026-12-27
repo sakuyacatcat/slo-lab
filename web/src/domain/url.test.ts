@@ -1,7 +1,7 @@
 import { fc, test } from "@fast-check/vitest";
 import { describe, expect, it } from "vitest";
-import { webSpec } from "./sample";
-import { hashOf, specTextIn } from "./url";
+import { batchInput, webSpec } from "./sample";
+import { batchHashOf, batchTextIn, hashOf, specTextIn } from "./url";
 
 describe("hashOf", () => {
   describe("Spec を、# から始まる spec= の値として書く", () => {
@@ -43,6 +43,41 @@ describe("specTextIn", () => {
     });
     it("同値分割: % の後ろが 16 進数でない値 → 書かれたままの文字列", () => {
       expect(specTextIn("#spec=%zz")).toBe("%zz");
+    });
+  });
+});
+
+describe("batchHashOf", () => {
+  describe("batch の入力を、# から始まる batch= の値として書く", () => {
+    it("同値分割: 見本の入力 → #batch= で始まり、記号を % で書いた 1 つの値", () => {
+      const hash = batchHashOf(batchInput);
+      expect(hash.startsWith("#batch=%7B%22records%22")).toBe(true);
+      expect(hash).not.toMatch(/[{}"& ]/);
+    });
+    test.prop([
+      fc.integer({ min: 1, max: 4_294_967_295 }),
+      fc.option(fc.integer({ min: 1, max: 1_000_000 })),
+    ])(
+      "性質: 任意の records と checkpoint の間隔を書いた入力 → batchTextIn で、その入力の JSON に戻る",
+      (records, checkpoint_interval) => {
+        const input = { ...batchInput, records, checkpoint_interval };
+        expect(batchTextIn(batchHashOf(input))).toBe(JSON.stringify(input));
+      },
+    );
+  });
+});
+
+describe("batchTextIn", () => {
+  describe("# の後ろの batch= の値だけを取り出す", () => {
+    it("デシジョンテーブル: batch= がない、spec= だけがある、ほかの値のあとにある → undefined、undefined、その値", () => {
+      expect([
+        batchTextIn(""),
+        batchTextIn(hashOf(webSpec)),
+        batchTextIn("#a=1&batch=%7B%7D"),
+      ]).toEqual([undefined, undefined, "{}"]);
+    });
+    it("同値分割: batch= だけがある URL → specTextIn は undefined", () => {
+      expect(specTextIn(batchHashOf(batchInput))).toBeUndefined();
     });
   });
 });

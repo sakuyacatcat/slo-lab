@@ -3,8 +3,7 @@ import type { Evidence } from "../generated/Evidence";
 import type { Finding } from "../generated/Finding";
 import type { IncidentAllowance } from "../generated/IncidentAllowance";
 import type { Slo } from "../generated/Slo";
-import type { Spec } from "../generated/Spec";
-import { webSpec } from "./sample";
+import { batchSpec, webSpec } from "./sample";
 import {
   actionText,
   assumptionStatus,
@@ -16,6 +15,7 @@ import {
   scenarioLabel,
   summary,
   verdictStatus,
+  wordsOf,
 } from "./text";
 
 const bounds = { processor_crashes: 1, store_failures: 1 };
@@ -90,7 +90,7 @@ describe("requirementLabel", () => {
         [
           "Availability 99.95% (30 日)",
           "Latency 300 ms 以内が 99%",
-          "Completion 21,600 秒まで",
+          "Completion 06:00 までに完了",
         ],
       );
     });
@@ -117,22 +117,14 @@ describe("scenarioLabel", () => {
         "ピーク 300 件/秒、60 秒に DB の障害",
       ]);
     });
-    it("同値分割: 全量が始めにある構成で、停止を 8 通りの時刻で試す場面 → 件数と、試す時刻の数", () => {
-      const batch: Spec = {
-        ...webSpec,
-        workload: { kind: "backlog", items: 1000, start: 1800 },
-        scenarios: [
-          {
-            load: "backlog",
-            faults: [
-              { fault: "processorCrash", at: { kind: "sweep", points: 8 } },
-            ],
-          },
-        ],
-      };
-      expect(scenarioLabel(batch, 0)).toBe(
-        "全量 1,000 件、App 1 台停止 を 8 通りの時刻で",
-      );
+    it("デシジョンテーブル: 全量が始めにある構成の、障害なしと、停止を 8 通りの時刻で試す場面 → 件数と、Worker の停止を試す時刻の数", () => {
+      expect([
+        scenarioLabel(batchSpec, 0),
+        scenarioLabel(batchSpec, 1),
+      ]).toEqual([
+        "全量 1,000 件、障害なし",
+        "全量 1,000 件、Worker 1 台停止を 8 通りの時刻で",
+      ]);
     });
     it("境界値: 場面の数と同じ添字 → 番号だけ", () => {
       expect(scenarioLabel(webSpec, 2)).toBe("場面 2");
@@ -181,8 +173,35 @@ describe("observedText", () => {
           { kind: "at" as const, time: 12_933.333 },
           { kind: "afterMaxSeconds" as const },
           { kind: "never" as const },
-        ].map((completion) => observedText({ kind: "completion", completion })),
-      ).toEqual(["12,933 秒に完了", "365 日を過ぎて完了", "完了しない"]);
+        ].map((completion) =>
+          observedText({
+            kind: "completion",
+            completion,
+            worst_fault_times: [],
+          }),
+        ),
+      ).toEqual(["03:35:33 に完了", "365 日を過ぎて完了", "完了しない"]);
+    });
+    it("境界値: 時刻を変えて試した障害が 0 個、1 個、2 個 → 何も足さない、その時刻、「と」でつないだ時刻", () => {
+      const completion = { kind: "at" as const, time: 18_133.333 };
+      expect(
+        [[], [2495.83], [2495.83, 7200]].map((worst_fault_times) =>
+          observedText({ kind: "completion", completion, worst_fault_times }),
+        ),
+      ).toEqual([
+        "05:02:13 に完了",
+        "05:02:13 に完了。いちばん遅くなる障害の時刻は 00:41:35 (同じ遅さなら早いほう)",
+        "05:02:13 に完了。いちばん遅くなる障害の時刻は 00:41:35 と 02:00 (同じ遅さなら早いほう)",
+      ]);
+    });
+    it("デシジョンテーブル: 重複 0 件と 1,234 件、欠損 2 件 → 件数", () => {
+      expect(
+        [
+          { kind: "duplicates" as const, count: 0 },
+          { kind: "duplicates" as const, count: 1234 },
+          { kind: "lost" as const, count: 2 },
+        ].map(observedText),
+      ).toEqual(["重複 0 件", "重複 1,234 件", "欠損 2 件"]);
     });
   });
 });
@@ -223,31 +242,42 @@ describe("checkedText", () => {
           { kind: "holds" as const, bounds, states: 1828 },
           { kind: "violated" as const, bounds, trace },
           { kind: "limitReached" as const, bounds, states: 100_000 },
-        ].map(checkedText),
+        ].map((outcome) => checkedText(outcome, wordsOf(webSpec))),
       ).toEqual([
         "停止 1 回、DB の障害 1 回までの範囲で 1,828 状態をすべて調べた。違反はない。",
         "停止 1 回、DB の障害 1 回までの範囲で、2 手の反例がある。",
         "停止 1 回、DB の障害 1 回までの範囲で 100,000 状態まで調べて打ち切った。違反は見つかっていない。",
       ]);
     });
+    it("同値分割: 全量が始めにある構成で成り立つ検査 → Storage の障害と書く", () => {
+      expect(
+        checkedText(
+          { kind: "holds", bounds: batchSpec.faults, states: 5166 },
+          wordsOf(batchSpec),
+        ),
+      ).toBe(
+        "停止 1 回、Storage の障害 0 回までの範囲で 5,166 状態をすべて調べた。違反はない。",
+      );
+    });
   });
 });
 
 describe("actionText", () => {
-  describe("反例の 1 手を、Web の言葉で書く", () => {
-    it("デシジョンテーブル: 9 種類の手 → client、App、DB の動き", () => {
+  const actions = [
+    { kind: "dispatch" as const, item: 0 },
+    { kind: "giveUp" as const, item: 1 },
+    { kind: "start" as const, attempt: 2, processor: 3 },
+    { kind: "effect" as const, attempt: 4 },
+    { kind: "ack" as const, attempt: 5 },
+    { kind: "crash" as const, processor: 6 },
+    { kind: "replicate" as const, item: 7 },
+    { kind: "storeFail" as const },
+    { kind: "storeRecover" as const },
+  ];
+  describe("反例の 1 手を、その構成の部品の呼び名で書く", () => {
+    it("デシジョンテーブル: 到着が続く構成の 9 種類の手 → client、App、DB の動き", () => {
       expect(
-        [
-          { kind: "dispatch" as const, item: 0 },
-          { kind: "giveUp" as const, item: 1 },
-          { kind: "start" as const, attempt: 2, processor: 3 },
-          { kind: "effect" as const, attempt: 4 },
-          { kind: "ack" as const, attempt: 5 },
-          { kind: "crash" as const, processor: 6 },
-          { kind: "replicate" as const, item: 7 },
-          { kind: "storeFail" as const },
-          { kind: "storeRecover" as const },
-        ].map(actionText),
+        actions.map((action) => actionText(action, wordsOf(webSpec))),
       ).toEqual([
         "request 0 を送信する",
         "client が request 1 をあきらめる",
@@ -257,6 +287,21 @@ describe("actionText", () => {
         "App 6 が止まる",
         "request 7 の書き込みが複製に届く",
         "DB の応答中の node が失われる",
+        "残った node が応答を始める",
+      ]);
+    });
+    it("デシジョンテーブル: 全量が始めにある構成の 9 種類の手 → Queue、Worker、Storage の動き", () => {
+      expect(
+        actions.map((action) => actionText(action, wordsOf(batchSpec))),
+      ).toEqual([
+        "Item 0 を配信する",
+        "Queue が Item 1 をあきらめる",
+        "Worker 3 が配信 2 の処理を始める",
+        "配信 4 が Storage に書き込む",
+        "配信 5 が ack を返す",
+        "Worker 6 が止まる",
+        "Item 7 の書き込みが複製に届く",
+        "Storage の応答中の node が失われる",
         "残った node が応答を始める",
       ]);
     });
@@ -329,6 +374,11 @@ describe("summary", () => {
           ]),
         ),
       ).toBe("計算、シミュレーション: 3 場面のうち 1 場面が満たさない");
+    });
+    it("同値分割: 成り立つ検査に、判定に使わない 2 場面が続く → 検査の状態の数を書き、場面は種類にだけ出る", () => {
+      expect(
+        summary(finding([holds, scene(0, "notJudged"), scene(1, "notJudged")])),
+      ).toBe("検査、シミュレーション: 1,828 状態");
     });
     it("境界値: 根拠が 0 件 → 空の文字列", () => {
       expect(summary(finding([]))).toBe("");

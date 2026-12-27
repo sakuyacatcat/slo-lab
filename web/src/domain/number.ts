@@ -19,3 +19,31 @@ export function percent(ratio: number): string {
 export function share(part: number, whole: number): string {
   return percent(part / whole);
 }
+
+function twoDigits(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+/**
+ * 0 時から数えた秒数を、時刻にする。秒が 0 なら `05:02`、そうでなければ `05:02:13`。
+ *
+ * 1 秒に満たない端数は切り捨てる。24 時間を超えたら、時の数をそのまま大きくする。
+ */
+export function clock(seconds: number): string {
+  const whole = Math.floor(seconds);
+  const hours = Math.floor(whole / 3600);
+  const minutes = Math.floor((whole % 3600) / 60);
+  const rest = whole % 60;
+  const time = `${twoDigits(hours)}:${twoDigits(minutes)}`;
+  return rest === 0 ? time : `${time}:${twoDigits(rest)}`;
+}
+
+/** `clock` の形の文字列を、0 時から数えた秒数にする。`5:02` や `05:02:13` を読む。読めなければ `undefined`。 */
+export function secondsOfClock(written: string): number | undefined {
+  const match = /^(\d{1,4}):([0-5]\d)(?::([0-5]\d))?$/.exec(written.trim());
+  if (match === null) {
+    return undefined;
+  }
+  const [, hours, minutes, seconds] = match;
+  return Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds ?? "0");
+}

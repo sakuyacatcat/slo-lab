@@ -1,5 +1,7 @@
 use slo_model::unvalidated as raw;
-use slo_model::{Attempts, Count, Fault, Load, Rate, Seconds, Spec, SpecError, validate};
+use slo_model::{
+    Attempts, Count, Fault, Load, OutOfRange, Rate, Seconds, Spec, SpecError, validate, whole,
+};
 
 /// records の数。1 以上。`Count` の上限を超えてよい。
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -121,4 +123,157 @@ pub fn batch(input: BatchInput) -> Result<Spec, BatchError> {
         ],
     })
     .map_err(BatchError::InvalidSpec)
+}
+
+/// `BatchInput` と同じ項目を、読んだままの数で持つ。画面から来た入力は、この形で渡す。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BatchWords {
+    pub records: f64,
+    pub workers: f64,
+    pub records_per_second: f64,
+    /// `None` は checkpoint なし。
+    pub checkpoint_interval: Option<f64>,
+    pub start: f64,
+    pub deadline: f64,
+    /// `None` は、Item の処理時間の 1.1 倍と 120 秒の長いほう。
+    pub visibility_timeout: Option<f64>,
+    pub max_attempts: f64,
+    pub idempotent_write: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BatchField {
+    Records,
+    Workers,
+    RecordsPerSecond,
+    CheckpointInterval,
+    Start,
+    Deadline,
+    VisibilityTimeout,
+    MaxAttempts,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BatchProblem {
+    Value(OutOfRange),
+    /// records の数として読めない。1 以上で `u32` に収まる整数ではない。
+    NotRecords,
+    /// 型は 0 を受け入れるが、この項目は受け入れない。
+    Zero,
+    /// checkpoint の間隔が、Worker 1 台の担当分を超える。
+    ExceedsShare,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum BatchWordsError {
+    /// 入力の項目を断った。`BatchWords` の項目の順に並ぶ。
+    Fields(Vec<(BatchField, BatchProblem)>),
+    /// 項目はどれも読めたが、作った `Spec` が検証を通らない。
+    Spec(Vec<SpecError>),
+}
+
+/// 画面を開いた直後に出す batch の入力。`docs/design.md` の batch の表の構成である。
+///
+/// 100 万 records を Worker 3 台が 1,000 records ごとの checkpoint で処理する。00:30 に始まり、期限は 06:00。
+pub fn default_batch() -> BatchWords {
+    BatchWords {
+        records: 1_000_000.0,
+        workers: 3.0,
+        records_per_second: 30.0,
+        checkpoint_interval: Some(1_000.0),
+        start: 1_800.0,
+        deadline: 21_600.0,
+        visibility_timeout: None,
+        max_attempts: 5.0,
+        idempotent_write: true,
+    }
+}
+
+/// 読んだままの数を、項目ごとに確かめてから `batch` に渡す。断った項目は、すべて並べる。
+pub fn batch_from_words(words: &BatchWords) -> Result<Spec, BatchWordsError> {
+    let mut problems = Vec::new();
+    let mut keep = |field, problem: Option<BatchProblem>| {
+        problems.extend(problem.map(|problem| (field, problem)));
+    };
+    let records = whole_records(words.records);
+    let workers = value(
+        whole(words.workers).ok_or(OutOfRange::Count),
+        Count::try_new,
+    );
+    let rate = value(Ok(words.records_per_second), Rate::try_new);
+    let checkpoint_interval = words.checkpoint_interval.map(whole_records).transpose();
+    let start = value(Ok(words.start), Seconds::try_new);
+    let deadline = value(Ok(words.deadline), Seconds::try_new);
+    let visibility_timeout = words
+        .visibility_timeout
+        .map(|timeout| value(Ok(timeout), Seconds::try_new))
+        .transpose();
+    let max_attempts = value(
+        whole(words.max_attempts).ok_or(OutOfRange::Attempts),
+        Attempts::try_new,
+    );
+    keep(BatchField::Records, records.err());
+    keep(BatchField::Workers, workers.err());
+    keep(BatchField::RecordsPerSecond, rate.err());
+    keep(BatchField::CheckpointInterval, checkpoint_interval.err());
+    keep(BatchField::Start, start.err());
+    keep(BatchField::Deadline, deadline.err());
+    keep(BatchField::VisibilityTimeout, visibility_timeout.err());
+    keep(BatchField::MaxAttempts, max_attempts.err());
+    let (
+        Ok(records),
+        Ok(workers),
+        Ok(records_per_second),
+        Ok(checkpoint_interval),
+        Ok(start),
+        Ok(deadline),
+        Ok(visibility_timeout),
+        Ok(max_attempts),
+    ) = (
+        records,
+        workers,
+        rate,
+        checkpoint_interval,
+        start,
+        deadline,
+        visibility_timeout,
+        max_attempts,
+    )
+    else {
+        return Err(BatchWordsError::Fields(problems));
+    };
+    let input = BatchInput {
+        records,
+        workers,
+        records_per_second,
+        checkpoint_interval,
+        start,
+        deadline,
+        visibility_timeout,
+        max_attempts,
+        idempotent_write: words.idempotent_write,
+    };
+    batch(input).map_err(|error| match error {
+        BatchError::NoWorkers => {
+            BatchWordsError::Fields(vec![(BatchField::Workers, BatchProblem::Zero)])
+        }
+        BatchError::CheckpointExceedsShare => BatchWordsError::Fields(vec![(
+            BatchField::CheckpointInterval,
+            BatchProblem::ExceedsShare,
+        )]),
+        BatchError::InvalidSpec(errors) => BatchWordsError::Spec(errors),
+    })
+}
+
+fn whole_records(number: f64) -> Result<Records, BatchProblem> {
+    whole(number)
+        .and_then(|records| Records::try_new(records).ok())
+        .ok_or(BatchProblem::NotRecords)
+}
+
+fn value<N, T>(
+    number: Result<N, OutOfRange>,
+    try_new: impl Fn(N) -> Result<T, OutOfRange>,
+) -> Result<T, BatchProblem> {
+    number.and_then(try_new).map_err(BatchProblem::Value)
 }
