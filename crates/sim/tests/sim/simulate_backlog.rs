@@ -43,7 +43,8 @@ mod 構想メモと設計の_batch_の表を再現する {
     use super::{batch, batch_without_checkpoint};
     use crate::setup::{CRASH, at, run_backlog, sweep};
 
-    /// 秒の期待値は、`prototype/model_shape.py` の `crash_sweep` の出力。
+    /// 秒の期待値は、使い捨てプロトタイプの `model_shape.py` の `crash_sweep` の出力。
+    /// プロトタイプは計画の P14 で消した。git の履歴 (commit `14a7900` まで) にある。
     fn assert_completes_at(completion: Completion, expected: f64) {
         assert!(
             matches!(completion, Completion::At(at) if (at.get() - expected).abs() < 1e-6),

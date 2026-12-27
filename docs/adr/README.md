@@ -40,3 +40,4 @@
 | [0034](0034-sweep-reports-worst-fault-times.md) | シミュレーターは、完了がいちばん遅くなった障害の時刻を返す | 採用 |
 | [0035](0035-show-simulated-counts-without-judging.md) | 重複と欠損の件数は、所見に載せるが、判定には使わない | 採用 |
 | [0036](0036-batch-screen-takes-template-input.md) | batch の画面は、テンプレートの入力を受け取り、URL に入力を置く | 採用 |
+| [0037](0037-prototypes-deleted-numbers-in-tests.md) | 使い捨てプロトタイプを消し、設計の数字はテストと fixture が持つ | 採用 |
