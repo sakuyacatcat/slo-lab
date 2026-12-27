@@ -46,7 +46,7 @@ pub fn assess(spec: &Spec, seed: u32, limits: Limits) -> Vec<Finding> {
 /// 検査器とシミュレーターの結果から所見を作る。`simulated` は `spec.scenarios()` と同じ順に並べる。
 ///
 /// 並びは、3 つの性質、処理能力、`spec.slos()` の順。場面のない `Slo::Latency` と `Slo::Completion` には
-/// 根拠がないので、所見も作らない。
+/// 根拠がないので、所見も作らない。`Slo::Latency` は、障害のない場面だけで判定する。
 pub fn findings(spec: &Spec, checked: &CheckOutcomes, simulated: &[Simulated]) -> Vec<Finding> {
     let mut findings = structure::findings(checked, simulated).to_vec();
     if let Workload::Open { peak, .. } = spec.workload() {
@@ -67,7 +67,7 @@ pub fn findings(spec: &Spec, checked: &CheckOutcomes, simulated: &[Simulated]) -
             Slo::Latency { objective, .. } => {
                 let index = latency_slos;
                 latency_slos += 1;
-                measured::latency(requirement, objective, index, simulated)
+                measured::latency(requirement, objective, index, spec.scenarios(), simulated)
             }
             Slo::Completion { deadline } => measured::completion(requirement, deadline, simulated),
         });

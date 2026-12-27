@@ -71,7 +71,8 @@ pub(crate) fn finding(
         spec.scenarios()
             .iter()
             .zip(simulated)
-            .map(|(scenario, run)| observe(run, budget(scenario.load()))),
+            .map(|(scenario, run)| observe(run, budget(scenario.load())))
+            .map(|(observed, verdict)| (observed, Some(verdict))),
     );
     let at_most = observed.iter().any(|evidence| {
         matches!(

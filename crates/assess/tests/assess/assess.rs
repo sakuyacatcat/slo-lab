@@ -225,14 +225,18 @@ mod 失敗した_item_も母集団に入れて_latency_を判定する {
     use slo_model::unvalidated as raw;
     use slo_sim::RunLimit;
 
-    use crate::setup::{CRASH, failing, observed, requirement, validated, web};
+    use crate::setup::{observed, requirement, scene, validated, web};
 
     /// `docs/design.md` の「敵対レビューで直したこと」の系統 6。timeout 0.1 秒、500 req/s の過負荷を 20 秒。
     /// 成功率は約 1.2% で、300 ms 以内も全体の約 1.2%。プロトタイプの seed 1 から 10 は 0.9% から 1.7%。
+    ///
+    /// 設計は、始めに App を 1 台止めて 2 台にしている。障害の場面は判定に使わないので (ADR-0030)、
+    /// ここでは始めから 2 台にして、障害のない場面として走らせる。
     #[test]
     fn 同値分割_成功率が約1パーセントの過負荷_なら_閾値以内も約1パーセントで_not_met() {
         let mut spec = web();
         spec.stage.delivery.redelivery = raw::Redelivery::ClientRetry { timeout: 0.1 };
+        spec.stage.pool.replicas = 2.0;
         spec.workload = raw::Workload::Open {
             normal: 500.0,
             peak: 500.0,
@@ -241,7 +245,7 @@ mod 失敗した_item_も母集団に入れて_latency_を判定する {
             threshold: 0.3,
             objective: 0.99,
         }];
-        spec.scenarios = vec![failing(Load::Normal, CRASH, 0.0)];
+        spec.scenarios = vec![scene(Load::Normal)];
         let spec = validated(&spec);
         let limits = Limits {
             run: RunLimit::try_new(20, 12_500).expect("OPEN 以下"),

@@ -527,6 +527,7 @@ mod いちばん悪い場面の判定を_availability_の判定にする {
             (vec![met(), undetermined(), not_met()], vec![m, u, n], n),
         ] {
             let finding = finding(runs);
+            let scenes: Vec<_> = scenes.into_iter().map(Some).collect();
             assert_eq!(scene_verdicts(&finding), scenes);
             assert_eq!(finding.verdict, verdict);
         }
@@ -562,15 +563,15 @@ mod いちばん悪い場面の判定を_availability_の判定にする {
     }
 }
 
-mod 閾値以内に成功した割合がどの場面でも目標以上なら_latency_を満たす {
+mod 閾値以内に成功した割合が障害のないどの場面でも目標以上なら_latency_を満たす {
     use slo_assess::{Finding, Observed, Verdict, findings};
     use slo_model::Load;
     use slo_model::unvalidated as raw;
     use slo_sim::{Completion, Simulated};
 
     use crate::setup::{
-        all_hold, backlog, counts, exact, findings_for, finished, observed, open, scene,
-        scene_verdicts, slo_finding, validated, within,
+        CRASH, all_hold, backlog, counts, exact, failing, findings_for, findings_in, finished,
+        observed, open, scene, scene_verdicts, slo_finding, validated, within,
     };
 
     const SLO: raw::Slo = raw::Slo::Latency {
@@ -618,9 +619,56 @@ mod 閾値以内に成功した割合がどの場面でも目標以上なら_lat
         ] {
             let runs: Vec<_> = runs.into_iter().map(|run| (Load::Normal, run)).collect();
             let finding = slo_finding(findings_for(exact(), SLO, &runs));
-            assert_eq!(scene_verdicts(&finding), scenes);
+            assert_eq!(scene_verdicts(&finding), scenes.map(Some));
             assert_eq!(finding.verdict, not_met);
         }
+    }
+
+    /// 障害の場面の割合は、観測の長さで変わる。見せるだけで、判定には使わない (ADR-0030)。
+    #[test]
+    fn デシジョンテーブル_障害のない場面と障害のある場面_なら_障害のない場面だけで判定し障害の場面の割合も根拠に残す()
+     {
+        let calm = || scene(Load::Normal);
+        let faulty = || failing(Load::Normal, CRASH, 60.0);
+        let (met, not_met) = (Verdict::Met, Verdict::NotMet);
+        for (scenarios, in_time, scenes, verdict) in [
+            (vec![calm(), faulty()], [8, 1], vec![Some(met), None], met),
+            (vec![faulty(), calm()], [1, 8], vec![None, Some(met)], met),
+            (
+                vec![calm(), faulty()],
+                [1, 8],
+                vec![Some(not_met), None],
+                not_met,
+            ),
+            (
+                vec![faulty(), faulty()],
+                [8, 8],
+                vec![None, None],
+                Verdict::Undetermined,
+            ),
+        ] {
+            let runs = in_time.map(|in_time| run(8, &[in_time]));
+            let finding = slo_finding(findings_in(exact(), SLO, scenarios, &runs));
+            assert_eq!(scene_verdicts(&finding), scenes);
+            assert_eq!(
+                observed(&finding),
+                in_time.map(|succeeded| self::in_time(succeeded, 8))
+            );
+            assert_eq!(finding.verdict, verdict);
+        }
+    }
+
+    /// 測れなかった場面は、障害があっても判定に入れる。測れたことにしない。
+    #[test]
+    fn 同値分割_到着が0件の障害の場面_なら_測れなかったと答えて_undetermined() {
+        let scenarios = vec![scene(Load::Normal), failing(Load::Normal, CRASH, 60.0)];
+        let runs = [run(8, &[8]), run(0, &[0])];
+        let finding = slo_finding(findings_in(exact(), SLO, scenarios, &runs));
+        assert_eq!(
+            scene_verdicts(&finding),
+            [Some(Verdict::Met), Some(Verdict::Undetermined)]
+        );
+        assert_eq!(finding.verdict, Verdict::Undetermined);
     }
 
     #[test]
@@ -757,7 +805,7 @@ mod どの場面でも全_item_が期限までに成功して終わるなら_com
         ] {
             let runs = completions.map(|completion| finished(counts(2, 2), completion));
             let finding = slo_finding(findings_of(&runs));
-            assert_eq!(scene_verdicts(&finding), scenes);
+            assert_eq!(scene_verdicts(&finding), scenes.map(Some));
             assert_eq!(finding.verdict, not_met);
         }
     }

@@ -4,6 +4,7 @@ export const VERDICT = {
   met: { type: "success", label: "満たす" },
   notMet: { type: "error", label: "満たさない" },
   undetermined: { type: "warning", label: "判定できない" },
+  notJudged: { type: "stopped", label: "判定に使わない" },
 };
 
 const percent = (ratio) =>

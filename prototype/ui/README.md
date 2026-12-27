@@ -24,7 +24,7 @@
 
 ## データ
 
-`src/findings.json` は手書きではない。既定の Web の構成で、2 つの対策を変えた 6 通りを、実物の Wasm に `assess` させた応答である。seed は 1 である。作り直すには、リポジトリの直下で次を走らせる。
+`src/findings.json` は手書きではない。構想メモの Web の構成 (ピーク 450 req/s、App 3 台) で、2 つの対策を変えた 6 通りを、実物の Wasm に `assess` させた応答である。seed は 1 である。配置を選んだあと、既定の Web はピーク 300 req/s、App 5 台に変わった (ADR-0031)。プロトタイプは、選んだときの構成のままにしてある。作り直すには、リポジトリの直下で次を走らせる。
 
 ```bash
 make web/wasm/slo_wasm_bg.wasm && node prototype/ui/generate-findings.mjs

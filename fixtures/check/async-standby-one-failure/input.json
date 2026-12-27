@@ -34,7 +34,7 @@
   "workload": {
     "kind": "open",
     "normal": 200.0,
-    "peak": 450.0
+    "peak": 300.0
   },
   "slos": [],
   "faults": {

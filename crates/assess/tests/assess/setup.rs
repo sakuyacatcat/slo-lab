@@ -220,6 +220,19 @@ pub fn findings_for(
     findings(&spec, &all_hold(&spec), &runs)
 }
 
+/// `findings_for` と同じ。場面は `scenarios` に書いたとおりにする。
+pub fn findings_in(
+    mut spec: raw::Spec,
+    slo: raw::Slo,
+    scenarios: Vec<raw::Scenario>,
+    runs: &[Simulated],
+) -> Vec<Finding> {
+    spec.slos = vec![slo];
+    spec.scenarios = scenarios;
+    let spec = validated(&spec);
+    findings(&spec, &all_hold(&spec), runs)
+}
+
 /// SLO の所見。`findings_for` の結果では 1 つだけある。
 pub fn slo_finding(findings: Vec<Finding>) -> Finding {
     let mut slos = findings
@@ -237,10 +250,11 @@ pub fn requirement(findings: &[Finding], requirement: Requirement) -> &Finding {
         .expect("この要求の所見がある")
 }
 
-/// 場面ごとの観測と判定を、場面の順に並べる。
+/// 場面ごとの観測と判定を、場面の順に並べる。判定に使わない場面は `None`。
 ///
 /// 場面があれば、所見の判定が、場面の判定のうちいちばん悪いものであることも確かめる。
-pub fn scenes(finding: &Finding) -> Vec<(Observed, Verdict)> {
+/// 判定に使う場面が 1 つもなければ、所見は `Verdict::Undetermined` である。
+pub fn scenes(finding: &Finding) -> Vec<(Observed, Option<Verdict>)> {
     let mut scenarios = 0..;
     let scenes: Vec<_> = finding
         .evidence
@@ -257,7 +271,9 @@ pub fn scenes(finding: &Finding) -> Vec<(Observed, Verdict)> {
             Evidence::Computed { .. } | Evidence::Checked(_) => None,
         })
         .collect();
-    if let Some(worst) = scenes.iter().map(|&(_, verdict)| verdict).max() {
+    if !scenes.is_empty() {
+        let worst = scenes.iter().filter_map(|&(_, verdict)| verdict).max();
+        let worst = worst.unwrap_or(Verdict::Undetermined);
         assert_eq!(finding.verdict, worst, "{finding:?}");
     }
     scenes
@@ -268,7 +284,7 @@ pub fn observed(finding: &Finding) -> Vec<Observed> {
     scenes.into_iter().map(|(observed, _)| observed).collect()
 }
 
-pub fn scene_verdicts(finding: &Finding) -> Vec<Verdict> {
+pub fn scene_verdicts(finding: &Finding) -> Vec<Option<Verdict>> {
     let scenes = scenes(finding);
     scenes.into_iter().map(|(_, verdict)| verdict).collect()
 }

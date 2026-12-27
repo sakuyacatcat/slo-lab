@@ -44,10 +44,11 @@ pub enum Evidence {
     },
     /// 1 つの seed で走らせた場面の観測。`scenario` は `Spec` の `scenarios` の添字。
     /// `verdict` は、この場面だけを見た判定。所見の判定は、場面の判定のうちいちばん悪いもの。
+    /// `None` は、観測を見せるだけで、判定に使わない場面。
     Simulated {
         scenario: u32,
         observed: Observed,
-        verdict: Verdict,
+        verdict: Option<Verdict>,
     },
     Checked(CheckOutcome),
 }

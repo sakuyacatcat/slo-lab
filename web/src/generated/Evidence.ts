@@ -2,7 +2,7 @@
 import type { CheckOutcome } from "./CheckOutcome";
 import type { Observed } from "./Observed";
 import type { Quantity } from "./Quantity";
-import type { Verdict } from "./Verdict";
+import type { SceneVerdict } from "./SceneVerdict";
 
 export type Evidence =
   | { kind: "computed"; quantity: Quantity; value: number }
@@ -10,6 +10,6 @@ export type Evidence =
       kind: "simulated";
       scenario: number;
       observed: Observed;
-      verdict: Verdict;
+      verdict: SceneVerdict;
     }
   | { kind: "checked"; outcome: CheckOutcome };
