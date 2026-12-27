@@ -15,7 +15,7 @@
 | [0009](0009-three-layer-test-names.md) | テストケースは「関数名、仕様、代表値と期待される挙動」の 3 層で書く | 採用 |
 | [0010](0010-dependency-updates-mergeable-on-green-ci.md) | 依存の更新は、CI が通ればマージしてよい状態にする | 採用 |
 | [0011](0011-wasm-build-and-type-generation.md) | Wasm は wasm-pack でビルドし、型は ts-rs で生成し、UI は Vite と pnpm で組む | 採用 |
-| [0012](0012-design-system-cloudscape.md) | デザインシステムは Cloudscape を使う | 採用。画面のプロトタイプで覆してよい |
+| [0012](0012-design-system-cloudscape.md) | デザインシステムは Cloudscape を使う | 採用。画面のプロトタイプで確かめた |
 | [0013](0013-rust-toolchain-via-rustup.md) | Rust の toolchain は rustup で入れ、版は rust-toolchain.toml が決める | 採用 |
 | [0014](0014-rust-canary-as-excluded-workspace-member.md) | Rust の canary は workspace の member にし、既定の対象から外す | 採用 |
 | [0015](0015-architecture-test-owns-rust-dependency-rules.md) | Rust の依存と lint の規則は、アーキテクチャテストが 1 か所で守る | 採用 |
@@ -33,3 +33,5 @@
 | [0027](0027-mutants-in-parallel-jobs.md) | 定期実行の変異テストは、変異を 4 つの job に分けて並べて走らせる | 採用 |
 | [0028](0028-findings-from-one-seed-and-baseline-first.md) | 所見は 1 つの seed の観測を件数で持ち、障害なしの失敗を回復より先に読む | 採用 |
 | [0029](0029-verdict-per-scene.md) | シミュレーションの根拠は、場面ごとの判定を持つ | 採用 |
+| [0030](0030-latency-on-fault-free-scenes.md) | Latency は、障害のない場面だけで判定する | 採用 |
+| [0031](0031-default-web-peak-300-five-apps.md) | 既定の Web は、ピーク 300 req/s、App 5 台にする | 採用 |
