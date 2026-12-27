@@ -23,6 +23,38 @@ test.describe("main", () => {
       await expect(duplicate).toContainText("6. 送信 1 が DB に書き込む");
     });
 
+    test("同値分割: batch を選んで checkpoint を外し、その URL を開き直す → Completion が「満たさない」に変わって最悪の障害の時刻が出て、開き直しても同じ入力欄と判定になる", async ({
+      page,
+    }) => {
+      await page.goto("./");
+      await expect(
+        page.getByRole("article", { name: DUPLICATE, exact: true }),
+      ).toBeVisible({ timeout: 30_000 });
+      await page.getByRole("button", { name: "batch", exact: true }).click();
+      const completion = page.getByRole("article", {
+        name: "Completion 06:00 までに完了",
+        exact: true,
+      });
+      await expect(completion).toBeVisible({ timeout: 30_000 });
+      await page.getByText("checkpoint から再開する").click();
+      await expect(completion).toContainText(
+        "判定が変わった: 満たす → 満たさない",
+        { timeout: 30_000 },
+      );
+      await completion.getByRole("button").first().click();
+      await expect(completion).toContainText(
+        "06:58:53 に完了。いちばん遅くなる障害の時刻は 00:41:34",
+      );
+      // 入力は URL の # の後ろにある。サブパスの下でも、同じ URL で開き直せる。
+      await expect(page).toHaveURL(/#batch=.*%22checkpoint_interval%22%3Anull/);
+      await page.reload();
+      await expect(completion).toContainText("満たさない", { timeout: 30_000 });
+      await expect(page.getByLabel("checkpoint の間隔 (records)")).toHaveCount(
+        0,
+      );
+      await expect(page.getByLabel("Worker の台数")).toHaveValue("3");
+    });
+
     test("同値分割: ライセンスの一覧を開く → 画面のコードと Wasm に入るソフトウェアの名前がある", async ({
       request,
     }) => {
