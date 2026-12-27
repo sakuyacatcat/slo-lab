@@ -22,3 +22,7 @@ todo = "deny"
 unimplemented = "deny"
 unreachable = "deny"
 unwrap_used = "deny"
+
+# テストは検査器とシミュレーターを何十万状態も走らせる。最適化なしだと、その 2 つだけで 30 秒かかる。
+[profile.dev]
+opt-level = 1
