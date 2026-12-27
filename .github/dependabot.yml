@@ -12,6 +12,9 @@ updates:
     groups:
       development-tools:
         dependency-type: development
+      # リリースが多いので、1 つのプルリクエストにまとめる (ADR-0012)。
+      cloudscape:
+        patterns: ["@cloudscape-design/*"]
     ignore:
       # typescript-eslint が TypeScript 7 に対応していない (ADR-0007)。
       - dependency-name: typescript

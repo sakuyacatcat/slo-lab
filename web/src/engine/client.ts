@@ -49,6 +49,11 @@ export async function parseSpec(json: string): Promise<SpecResponse> {
   return parseSpecResponse(await send({ name: "parseSpec", request: json }));
 }
 
+/** 画面を開いた直後に出す Web の構成。 */
+export async function defaultWebSpec(): Promise<SpecResponse> {
+  return parseSpecResponse(await send({ name: "defaultWebSpec", request: "" }));
+}
+
 export async function check(spec: Spec): Promise<CheckResponse> {
   return parseCheckResponse(
     await send({ name: "check", request: JSON.stringify(spec) }),

@@ -1,0 +1,115 @@
+import Box from "@cloudscape-design/components/box";
+import KeyValuePairs from "@cloudscape-design/components/key-value-pairs";
+import SpaceBetween from "@cloudscape-design/components/space-between";
+import Steps from "@cloudscape-design/components/steps";
+import Table from "@cloudscape-design/components/table";
+import { count } from "../domain/number";
+import {
+  actionText,
+  assumptionStatus,
+  checkedText,
+  computedPair,
+  observedText,
+  scenarioLabel,
+} from "../domain/text";
+import type { CheckOutcome } from "../generated/CheckOutcome";
+import type { Evidence as FindingEvidence } from "../generated/Evidence";
+import type { Finding } from "../generated/Finding";
+import type { Spec } from "../generated/Spec";
+import { StatusLine, Verdict } from "./Verdict";
+
+type Scene = Extract<FindingEvidence, { kind: "simulated" }>;
+
+function Checked({ outcome }: { readonly outcome: CheckOutcome }) {
+  return (
+    <SpaceBetween size="xs">
+      <Box>{checkedText(outcome)}</Box>
+      {outcome.kind === "violated" && (
+        <Steps
+          ariaLabel="反例の手順"
+          steps={outcome.trace.map((action, index) => ({
+            status: index === outcome.trace.length - 1 ? "error" : "success",
+            header: `${count(index + 1)}. ${actionText(action)}`,
+          }))}
+        />
+      )}
+    </SpaceBetween>
+  );
+}
+
+function Scenes({
+  spec,
+  scenes,
+}: {
+  readonly spec: Spec;
+  readonly scenes: readonly Scene[];
+}) {
+  return (
+    <Table
+      variant="embedded"
+      ariaLabels={{ tableLabel: "場面ごとの観測" }}
+      items={scenes}
+      trackBy={({ scenario }) => count(scenario)}
+      columnDefinitions={[
+        {
+          id: "scenario",
+          header: "場面",
+          cell: ({ scenario }) => scenarioLabel(spec, scenario),
+          isRowHeader: true,
+        },
+        {
+          id: "verdict",
+          header: "判定",
+          cell: ({ verdict }) => <Verdict verdict={verdict} />,
+        },
+        {
+          id: "observed",
+          header: "観測 (seed 1 つ)",
+          cell: ({ observed }) => observedText(observed),
+        },
+      ]}
+    />
+  );
+}
+
+/** 所見 1 つの根拠と仮定。`spec` は、その所見を出した構成。 */
+export function Evidence({
+  spec,
+  finding,
+}: {
+  readonly spec: Spec;
+  readonly finding: Finding;
+}) {
+  const checked = finding.evidence.filter(
+    (evidence) => evidence.kind === "checked",
+  );
+  const computed = finding.evidence.filter(
+    (evidence) => evidence.kind === "computed",
+  );
+  const scenes = finding.evidence.filter(
+    (evidence) => evidence.kind === "simulated",
+  );
+  return (
+    <SpaceBetween size="m">
+      {checked.map(({ outcome }) => (
+        <Checked key={outcome.kind} outcome={outcome} />
+      ))}
+      {computed.length > 0 && (
+        <KeyValuePairs
+          columns={Math.min(computed.length, 3)}
+          items={computed.map(computedPair)}
+        />
+      )}
+      {scenes.length > 0 && <Scenes spec={spec} scenes={scenes} />}
+      {finding.assumptions.length > 0 && (
+        <SpaceBetween size="xxs">
+          <Box variant="awsui-key-label">仮定</Box>
+          {finding.assumptions.map((assumption) => {
+            const status = assumptionStatus(spec, assumption);
+            return <StatusLine key={status.label} {...status} />;
+          })}
+        </SpaceBetween>
+      )}
+    </SpaceBetween>
+  );
+}

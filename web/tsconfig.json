@@ -3,6 +3,7 @@
     "target": "ES2024",
     "lib": ["ES2024", "DOM"],
     "module": "ESNext",
+    "jsx": "react-jsx",
     "types": ["vite/client"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
@@ -15,6 +16,7 @@
     "src",
     "e2e",
     "playwright.config.ts",
+    "vite.config.ts",
     "vitest.config.ts",
     "vitest.setup.ts"
   ]

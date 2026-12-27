@@ -18,9 +18,9 @@ slo-check = { path = "../check" }
 slo-kernel = { path = "../kernel" }
 slo-model = { path = "../model" }
 slo-sim = { path = "../sim" }
+slo-template = { path = "../template" }
 ts-rs = "12.0.1"
 wasm-bindgen = "=0.2.130"
 
 [dev-dependencies]
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
-slo-template = { path = "../template" }

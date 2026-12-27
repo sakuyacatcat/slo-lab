@@ -1,0 +1,314 @@
+import { fc, test } from "@fast-check/vitest";
+import { describe, expect, it } from "vitest";
+import type { Spec } from "../generated/Spec";
+import { webSpec } from "./sample";
+import {
+  type WebDraft,
+  draftOf,
+  fieldAt,
+  fieldsInUse,
+  specOf,
+  violationText,
+} from "./webForm";
+
+/** 見本の `Spec` を入力欄にしたもの。 */
+const draft: WebDraft = {
+  normal: "200",
+  peak: "300",
+  replicas: "5",
+  concurrency: "3",
+  processingMs: "20",
+  timeoutSeconds: "1",
+  failoverSeconds: "30",
+  lagSeconds: "1",
+  availabilityPercent: "99.95",
+  windowDays: "30",
+  latencyMs: "300",
+  latencyPercent: "99",
+  maxAttempts: 2,
+  db: "sync",
+  idempotent: true,
+};
+
+const specFrom = (changed: Partial<WebDraft>): Spec | undefined => {
+  const result = specOf({ ...draft, ...changed }, webSpec);
+  return result.kind === "ok" ? result.value : undefined;
+};
+
+describe("draftOf", () => {
+  describe("Web テンプレートの Spec を、利用者の単位の入力欄にする", () => {
+    it("同値分割: 見本の Spec → ミリ秒、パーセント、日に直した欄", () => {
+      expect(draftOf(webSpec)).toEqual({ kind: "ok", value: draft });
+    });
+    it("デシジョンテーブル: DB が 1 台と、遅れ 2.5 秒の非同期複製 → 組み方と、使わない欄の既定の値", () => {
+      const store = webSpec.stage.store;
+      const withNodes = (nodes: typeof store.nodes) =>
+        draftOf({
+          ...webSpec,
+          stage: { ...webSpec.stage, store: { ...store, nodes } },
+        });
+      expect(withNodes({ kind: "single" })).toEqual({
+        kind: "ok",
+        value: {
+          ...draft,
+          db: "single",
+          failoverSeconds: "30",
+          lagSeconds: "1",
+        },
+      });
+      expect(
+        withNodes({
+          kind: "standby",
+          replication: { kind: "async", lag: 2.5 },
+          failover: 45,
+        }),
+      ).toEqual({
+        kind: "ok",
+        value: {
+          ...draft,
+          db: "async",
+          failoverSeconds: "45",
+          lagSeconds: "2.5",
+        },
+      });
+    });
+  });
+  describe("Web テンプレートが作らない形の Spec を断る", () => {
+    it("デシジョンテーブル: 負荷、再送、処理時間、SLO の並びのどれかが違う 6 通り → notWebTemplate", () => {
+      const { stage, slos } = webSpec;
+      const [availability, latency] = slos;
+      const others: Spec[] = [
+        { ...webSpec, workload: { kind: "backlog", items: 3, start: 0 } },
+        {
+          ...webSpec,
+          stage: {
+            ...stage,
+            delivery: {
+              ...stage.delivery,
+              redelivery: { kind: "visibility", timeout: 1 },
+            },
+          },
+        },
+        {
+          ...webSpec,
+          stage: {
+            ...stage,
+            pool: { ...stage.pool, service: { kind: "fixed", time: 0.02 } },
+          },
+        },
+        { ...webSpec, slos: [] },
+        { ...webSpec, slos: slos.toReversed() },
+        {
+          ...webSpec,
+          slos: [...slos, { kind: "completion", deadline: 1 }],
+        },
+      ];
+      expect(availability?.kind).toBe("availability");
+      expect(latency?.kind).toBe("latency");
+      expect(others.map(draftOf)).toEqual(
+        others.map(() => ({ kind: "err", error: "notWebTemplate" })),
+      );
+    });
+  });
+});
+
+describe("fieldsInUse", () => {
+  describe("DB の組み方で読まれる欄だけを並べる", () => {
+    it("デシジョンテーブル: 1 台、同期、非同期 → failover と遅れを両方外す、遅れだけ外す、全部", () => {
+      const without = (...unused: string[]) =>
+        Object.keys(draft).filter(
+          (field) =>
+            !["maxAttempts", "db", "idempotent", ...unused].includes(field),
+        );
+      expect([
+        fieldsInUse("single"),
+        fieldsInUse("sync"),
+        fieldsInUse("async"),
+      ]).toEqual([
+        without("failoverSeconds", "lagSeconds"),
+        without("lagSeconds"),
+        without(),
+      ]);
+    });
+  });
+});
+
+describe("specOf", () => {
+  describe("入力欄の中身を Spec の単位に直し、入力欄にない項目を元の Spec から写す", () => {
+    it("同値分割: 見本の入力欄 → 見本の Spec", () => {
+      expect(specOf(draft, webSpec)).toEqual({ kind: "ok", value: webSpec });
+    });
+    it("同値分割: 処理 25 ms、目標 99.5%、期間 7 日、閾値 250 ms、送信 3 回、冪等なし → 秒、割合、秒、秒、3、false", () => {
+      const spec = specFrom({
+        processingMs: "25",
+        availabilityPercent: "99.5",
+        windowDays: "7",
+        latencyMs: "250",
+        maxAttempts: 3,
+        idempotent: false,
+      });
+      expect(spec?.stage.pool.service).toEqual({
+        kind: "exponential",
+        mean: 0.025,
+      });
+      expect(spec?.slos).toEqual([
+        { kind: "availability", objective: 0.995, window: 604_800 },
+        { kind: "latency", threshold: 0.25, objective: 0.99 },
+      ]);
+      expect(spec?.stage.delivery.max_attempts).toBe(3);
+      expect(spec?.stage.store.idempotent_effect).toBe(false);
+    });
+    it("デシジョンテーブル: DB が 1 台、同期、非同期 → failover と遅れを、組み方が読む分だけ写す", () => {
+      const written = { failoverSeconds: "45", lagSeconds: "2.5" };
+      expect(
+        (["single", "sync", "async"] as const).map(
+          (db) => specFrom({ ...written, db })?.stage.store.nodes,
+        ),
+      ).toEqual([
+        { kind: "single" },
+        { kind: "standby", replication: { kind: "sync" }, failover: 45 },
+        {
+          kind: "standby",
+          replication: { kind: "async", lag: 2.5 },
+          failover: 45,
+        },
+      ]);
+    });
+    it("同値分割: 場面と障害の回数の上限と ack の順 → 元の Spec のまま", () => {
+      const spec = specFrom({ normal: "10", peak: "20" });
+      expect(spec?.scenarios).toBe(webSpec.scenarios);
+      expect(spec?.faults).toBe(webSpec.faults);
+      expect(spec?.stage.delivery.ack).toBe(webSpec.stage.delivery.ack);
+      expect(spec?.workload).toEqual({ kind: "open", normal: 10, peak: 20 });
+    });
+    test.prop([
+      fc.integer({ min: 0, max: 99_999_999 }),
+      fc.integer({ min: 0, max: 99_999_999 }),
+    ])(
+      "性質: 小数点以下 3 桁までの任意の数を書いた欄 → Spec にして入力欄に戻し、もう一度 Spec にしても同じ",
+      (thousandths, other) => {
+        const first = String(thousandths / 1000);
+        const second = String(other / 1000);
+        const spec = specFrom({
+          normal: first,
+          processingMs: second,
+          availabilityPercent: first,
+          windowDays: second,
+          latencyMs: first,
+          latencyPercent: second,
+          failoverSeconds: first,
+        });
+        const again = spec === undefined ? undefined : draftOf(spec);
+        expect(again?.kind).toBe("ok");
+        expect(
+          again?.kind === "ok" ? specOf(again.value, webSpec) : undefined,
+        ).toEqual({ kind: "ok", value: spec });
+      },
+    );
+  });
+  describe("数として読めない欄を、すべて並べて断る", () => {
+    it("デシジョンテーブル: 空、空白、文字、無限大になる数 → その 4 つの欄", () => {
+      expect(
+        specOf(
+          {
+            ...draft,
+            normal: "",
+            replicas: "  ",
+            processingMs: "abc",
+            latencyMs: "1e999",
+          },
+          webSpec,
+        ),
+      ).toEqual({
+        kind: "err",
+        error: ["normal", "replicas", "processingMs", "latencyMs"],
+      });
+    });
+    it("同値分割: 負の数と小数と指数の表記 → 読める。範囲はエンジンが答える", () => {
+      expect(
+        specFrom({ normal: "-1", replicas: "2.5", peak: "1e3" })?.workload,
+      ).toEqual({ kind: "open", normal: -1, peak: 1000 });
+    });
+    it("デシジョンテーブル: 読めない failover と遅れ → DB が 1 台なら通り、同期なら failover、非同期なら両方を断る", () => {
+      const unreadable = { failoverSeconds: "", lagSeconds: "x" };
+      expect(
+        (["single", "sync", "async"] as const).map((db) => {
+          const result = specOf({ ...draft, ...unreadable, db }, webSpec);
+          return result.kind === "err" ? result.error : [];
+        }),
+      ).toEqual([[], ["failoverSeconds"], ["failoverSeconds", "lagSeconds"]]);
+    });
+  });
+});
+
+describe("fieldAt", () => {
+  describe("エンジンが返す誤りの場所を、入力欄に結び付ける", () => {
+    it("デシジョンテーブル: 入力欄のある 13 の場所 → それぞれの欄", () => {
+      expect(
+        [
+          "workload.normal",
+          "workload.peak",
+          "stage.pool.replicas",
+          "stage.pool.concurrency",
+          "stage.pool.service.mean",
+          "stage.delivery.redelivery.timeout",
+          "stage.delivery.max_attempts",
+          "stage.store.nodes.failover",
+          "stage.store.nodes.replication.lag",
+          "slos[0].objective",
+          "slos[0].window",
+          "slos[1].threshold",
+          "slos[1].objective",
+        ].map(fieldAt),
+      ).toEqual([
+        "normal",
+        "peak",
+        "replicas",
+        "concurrency",
+        "processingMs",
+        "timeoutSeconds",
+        "maxAttempts",
+        "failoverSeconds",
+        "lagSeconds",
+        "availabilityPercent",
+        "windowDays",
+        "latencyMs",
+        "latencyPercent",
+      ]);
+    });
+    it("同値分割: 入力欄のない場所と、Object が持つ名前 → undefined", () => {
+      expect(
+        ["scenarios[2].faults[0].at", "constructor", "toString", ""].map(
+          fieldAt,
+        ),
+      ).toEqual([undefined, undefined, undefined, undefined]);
+    });
+  });
+});
+
+describe("violationText", () => {
+  describe("検証の誤りを、範囲の数字を書かずに文にする", () => {
+    it("デシジョンテーブル: 6 種類の誤り → それぞれの文", () => {
+      expect(
+        [
+          { kind: "outOfRange" as const, expected: "count" as const },
+          { kind: "zero" as const },
+          { kind: "peakBelowNormal" as const },
+          { kind: "workloadMismatch" as const },
+          {
+            kind: "faultsExceedBounds" as const,
+            fault: "storeFailure" as const,
+          },
+          { kind: "noScenario" as const },
+        ].map(violationText),
+      ).toEqual([
+        "受け入れられる範囲の外にある。",
+        "0 は書けない。",
+        "ピークは、通常の到着率以上にする。",
+        "この構成の負荷の形では、意味を持たない。",
+        "場面の障害の回数が、検査する障害の回数の上限を超えている。",
+        "SLO を測る場面がない。",
+      ]);
+    });
+  });
+});

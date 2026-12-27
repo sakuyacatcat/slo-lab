@@ -34,7 +34,11 @@ module.exports = {
       severity: "error",
       from: { path: "^e2e/" },
       to: {
-        pathNot: ["^e2e/", "^../fixtures/", "node_modules/@playwright/test/"],
+        pathNot: [
+          "^e2e/",
+          "^../fixtures/",
+          "node_modules/(@playwright/test|@axe-core/playwright)/",
+        ],
       },
     },
     {

@@ -6,7 +6,8 @@ import type { SpecResponse } from "../generated/SpecResponse";
 
 /** Worker への依頼。`name` は Wasm の関数の名前、`request` はそれに渡す JSON。 */
 export type Call = {
-  readonly name: "echo" | "parseSpec" | "check" | "simulate" | "assess";
+  readonly name:
+    "echo" | "parseSpec" | "defaultWebSpec" | "check" | "simulate" | "assess";
   readonly request: string;
 };
 
