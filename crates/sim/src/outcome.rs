@@ -65,8 +65,11 @@ pub enum Recovery {
         /// それまでに、障害なしより多く失敗した Item。
         extra_failures: u32,
     },
-    /// `RunLimit` まで走らせても、回復を確かめられなかった。
+    /// `RunLimit` の秒数まで走らせても、回復を確かめられなかった。
     DoesNotRecover,
+    /// 最後の障害のあと、`RunLimit` の秒数より前に、到着の件数の上限に届いた。
+    /// 回復するかどうかは分からない (ADR-0038)。
+    CutShort,
     /// 最後の障害の時刻より前に `RunLimit` に届いた。その障害の影響は分からない。
     FaultNotReached,
 }

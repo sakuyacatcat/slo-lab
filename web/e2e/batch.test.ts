@@ -229,6 +229,25 @@ test.describe("main", () => {
     });
   });
 
+  test.describe("走らせる仕事量が多すぎる入力を、理由つきで断る", () => {
+    test("同値分割: records を 4 億にして Item を 40 万個にする → 届ける回数が多すぎると上に知らせ、前の所見を残す。戻すと消える", async ({
+      page,
+    }) => {
+      await openBatch(page);
+      const records = page.getByLabel("records の総数");
+      await records.fill("400000000");
+      const reason = page.getByText(
+        "Item の数と届ける回数が多すぎて、ブラウザでは走らせられない。",
+      );
+      await expect(reason).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByText(STALE)).toBeVisible();
+      await expect(page.getByRole("article")).toHaveCount(REQUIREMENTS.length);
+      await records.fill("1000000");
+      await expect(reason).toBeHidden({ timeout: 20_000 });
+      await expect(page.getByText(STALE)).toBeHidden();
+    });
+  });
+
   test.describe("batch の入力、構成図、要求の結果が、一目で見える", () => {
     test.use({ viewport: { width: 1440, height: 900 } });
 

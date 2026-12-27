@@ -82,6 +82,12 @@ pub enum Violation {
     NoScenario,
     /// batch の checkpoint の間隔が、Worker 1 台の担当分を超える。
     ExceedsShare,
+    /// 場面が多すぎる。
+    TooManyScenarios,
+    /// 1 つの場面で、時刻を変えて試す組が多すぎる。
+    TooManySweepRuns,
+    /// 始めに全量がある構成で、届ける回数が多すぎる。
+    TooMuchWork,
 }
 
 /// 値を断った型。

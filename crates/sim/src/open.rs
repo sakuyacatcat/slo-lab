@@ -67,7 +67,7 @@ fn placed(timed: &TimedFault) -> Option<FaultAt> {
 }
 
 fn fault_free(mut run: Driver, limit: RunLimit) -> Simulated {
-    let observed_seconds = observe(&mut run, MIN_SECONDS, limit, |_, _| true);
+    let (observed_seconds, _) = observe(&mut run, MIN_SECONDS, limit, |_, _| true);
     Simulated::Open {
         observed_seconds,
         counts: run.counts(),
@@ -82,17 +82,22 @@ fn until_recovery(
     limit: RunLimit,
 ) -> Simulated {
     let mut watch = Watch::new(last_fault);
-    let observed_seconds = observe(&mut run, last_fault + MIN_SECONDS, limit, |run, second| {
-        watch.recovered(run, second, baseline)
-    });
+    let (observed_seconds, stop) =
+        observe(&mut run, last_fault + MIN_SECONDS, limit, |run, second| {
+            watch.recovered(run, second, baseline)
+        });
     let counts = run.counts();
-    let recovery = match watch.quiet {
-        Some(quiet) if quiet.long_enough() => Recovery::Recovered {
-            after: quiet.after,
-            extra_failures: quiet.extra_failures,
-        },
-        _ if last_fault < f64::from(observed_seconds) => Recovery::DoesNotRecover,
-        _ => Recovery::FaultNotReached,
+    let recovery = match (stop, watch.quiet) {
+        _ if f64::from(observed_seconds) <= last_fault => Recovery::FaultNotReached,
+        // 到着の件数の上限で止まった。見届ける長さに足りないので、回復したとも、しないとも言えない (ADR-0038)。
+        (Stop::Arrivals, _) => Recovery::CutShort,
+        (Stop::Recovered | Stop::Seconds, Some(quiet)) if quiet.long_enough() => {
+            Recovery::Recovered {
+                after: quiet.after,
+                extra_failures: quiet.extra_failures,
+            }
+        }
+        (Stop::Recovered | Stop::Seconds, _) => Recovery::DoesNotRecover,
     };
     Simulated::Open {
         observed_seconds,
@@ -107,29 +112,43 @@ fn until_recovery(
     }
 }
 
+/// 観測をやめた理由。
+#[derive(Clone, Copy)]
+enum Stop {
+    /// `until` まで見て、`done` になった。
+    Recovered,
+    /// 秒数の上限まで見た。
+    Seconds,
+    /// 秒数の上限より前に、到着の件数の上限に届いた。
+    Arrivals,
+}
+
 /// 1 秒ずつ、`until` まで、それでも `done` でなければ `done` になるまで進めて、到着を止める。
-/// 到着を受け付けた秒数を返す。
+/// 到着を受け付けた秒数と、やめた理由を返す。
 fn observe(
     run: &mut Driver,
     until: f64,
     limit: RunLimit,
     mut done: impl FnMut(&Driver, u32) -> bool,
-) -> u32 {
+) -> (u32, Stop) {
     let mut observed = 0;
+    let mut stop = Stop::Seconds;
     for second in 1..=limit.seconds() {
         if !run.accepts_arrivals() {
+            stop = Stop::Arrivals;
             break;
         }
         run.advance(second.into());
         observed = second;
         if done(run, second) && f64::from(second) >= until {
+            stop = Stop::Recovered;
             break;
         }
     }
     // 残った Item の結末を、上限の時刻まで待つ。
     run.stop_arrivals();
     run.advance(limit.seconds().into());
-    observed
+    (observed, stop)
 }
 
 fn failure(outcome: Outcome) -> u32 {

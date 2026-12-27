@@ -2,8 +2,6 @@ import type { AssessRequest } from "../generated/AssessRequest";
 import type { AssessResponse } from "../generated/AssessResponse";
 import type { BatchResponse } from "../generated/BatchResponse";
 import type { CheckResponse } from "../generated/CheckResponse";
-import type { EchoRequest } from "../generated/EchoRequest";
-import type { EchoResponse } from "../generated/EchoResponse";
 import type { SimulateRequest } from "../generated/SimulateRequest";
 import type { SimulateResponse } from "../generated/SimulateResponse";
 import type { Spec } from "../generated/Spec";
@@ -13,7 +11,6 @@ import {
   parseAssessResponse,
   parseBatchResponse,
   parseCheckResponse,
-  parseEchoResponse,
   parseSimulateResponse,
   parseSpecResponse,
 } from "./parse";
@@ -38,12 +35,6 @@ function send(call: Call): Promise<string> {
   });
   worker.postMessage(JSON.stringify(call), [port2]);
   return Promise.race([reply, failure]);
-}
-
-export async function echo(request: EchoRequest): Promise<EchoResponse> {
-  return parseEchoResponse(
-    await send({ name: "echo", request: JSON.stringify(request) }),
-  );
 }
 
 /** `json` は、URL から来た文字列のように、中身の分からないものでよい。 */

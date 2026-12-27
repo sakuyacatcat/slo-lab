@@ -196,7 +196,7 @@ mod 最後の障害のあと失敗の差が_30_秒続けて_0_なら回復とす
     fn recovered_after(recovery: Recovery) -> Option<f64> {
         match recovery {
             Recovery::Recovered { after, .. } => Some(after.get()),
-            Recovery::DoesNotRecover | Recovery::FaultNotReached => None,
+            Recovery::DoesNotRecover | Recovery::CutShort | Recovery::FaultNotReached => None,
         }
     }
 
@@ -253,6 +253,56 @@ mod 最後の障害のあと失敗の差が_30_秒続けて_0_なら回復とす
             let recovery = recovery(&spec, &[at(CRASH, 60.0)], seed, seconds_at(600, 11));
             assert_eq!(recovery, Recovery::DoesNotRecover, "{seed}");
         }
+    }
+
+    /// 上の構成で、秒数の上限は 600 秒のまま、到着の件数の上限を変える。毎秒 11 件なので、
+    /// 3,300 件は約 300 秒、550 件は約 50 秒で届く。秒数の上限まで見ていなければ、回復しないとは言わない (ADR-0038)。
+    #[test]
+    fn デシジョンテーブル_到着の上限が600秒ぶんより多いと300秒ぶんと50秒ぶん_なら_回復しないと打ち切りと障害に届かない()
+     {
+        let mut spec = web();
+        spec.workload = Workload::Open {
+            normal: 11.0,
+            peak: 11.0,
+        };
+        spec.stage.pool.replicas = 2.0;
+        spec.stage.pool.concurrency = 1.0;
+        spec.stage.pool.service = ServiceTime::Exponential { mean: 0.1 };
+        spec.stage.delivery.redelivery = Redelivery::ClientRetry { timeout: 5.0 };
+        for (arrivals, expected) in [
+            (10_000, Recovery::DoesNotRecover),
+            (3_300, Recovery::CutShort),
+            (550, Recovery::FaultNotReached),
+        ] {
+            let limit = RunLimit::try_new(600, arrivals).expect("OPEN 以下");
+            let run = run_open(&spec, Load::Normal, &[at(CRASH, 60.0)], 1, limit);
+            assert_eq!(
+                run.incident.expect("障害のある場面").recovery,
+                expected,
+                "{arrivals}"
+            );
+            let stopped_by_seconds = run.observed_seconds == 600;
+            assert_eq!(
+                stopped_by_seconds,
+                expected == Recovery::DoesNotRecover,
+                "{arrivals}"
+            );
+        }
+    }
+
+    /// 停止は retry が救うので、失敗は増えない。それでも、240 秒を見届ける前に到着の上限で止まったら、
+    /// 回復したとは言わない。直後の静かな時間を回復と取り違えないためである (ADR-0038)。
+    /// 200 件/秒なので、30,000 件は約 150 秒で届く。
+    #[test]
+    fn 境界値_到着の上限が150秒ぶんと450秒ぶん_なら_打ち切りと回復() {
+        let faults = [at(CRASH, 60.0)];
+        let cut = RunLimit::try_new(600, 30_000).expect("OPEN 以下");
+        assert_eq!(recovery(&web(), &faults, 1, cut), Recovery::CutShort);
+        let roomy = RunLimit::try_new(600, 90_000).expect("OPEN 以下");
+        assert_eq!(
+            recovered_after(recovery(&web(), &faults, 1, roomy)),
+            Some(0.0)
+        );
     }
 
     /// 処理が平均 1 秒、timeout が 2 秒なので、待たなくても e^-2 の 14% が失敗する。
@@ -323,14 +373,11 @@ mod 上限に届いたら到着を止め打ち切ったことが分かる結果�
 
     use crate::setup::{CRASH, ROOMY, at, run_open, seconds, web};
 
-    /// 200 件/秒なので、1,000 件は約 5 秒で届く。
+    /// 200 件/秒なので、1,000 件は約 5 秒で届く。秒数の上限より前に止まるので、回復しないとも言わない (ADR-0038)。
     #[test]
-    fn 境界値_件数の上限が1000件_なら_ちょうど1000件で止まり回復したと言わない() {
+    fn 境界値_件数の上限が1000件_なら_ちょうど1000件で止まり回復したとも回復しないとも言わない() {
         let limit = RunLimit::try_new(ROOMY, 1_000).unwrap();
-        for (time, expected) in [
-            (1.0, Recovery::DoesNotRecover),
-            (60.0, Recovery::FaultNotReached),
-        ] {
+        for (time, expected) in [(1.0, Recovery::CutShort), (60.0, Recovery::FaultNotReached)] {
             let run = run_open(&web(), Load::Normal, &[at(CRASH, time)], 1, limit);
             assert_eq!((run.counts.arrivals, run.counts.pending), (1_000, 0));
             assert!((4..=6).contains(&run.observed_seconds));

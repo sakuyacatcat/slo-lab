@@ -288,7 +288,7 @@ describe("fieldAt", () => {
 
 describe("violationText", () => {
   describe("検証の誤りを、範囲の数字を書かずに文にする", () => {
-    it("デシジョンテーブル: 6 種類の誤り → それぞれの文", () => {
+    it("デシジョンテーブル: 10 種類の誤り → それぞれの文", () => {
       expect(
         [
           { kind: "outOfRange" as const, expected: "count" as const },
@@ -300,6 +300,10 @@ describe("violationText", () => {
             fault: "storeFailure" as const,
           },
           { kind: "noScenario" as const },
+          { kind: "exceedsShare" as const },
+          { kind: "tooManyScenarios" as const },
+          { kind: "tooManySweepRuns" as const },
+          { kind: "tooMuchWork" as const },
         ].map(violationText),
       ).toEqual([
         "受け入れられる範囲の外にある。",
@@ -308,6 +312,10 @@ describe("violationText", () => {
         "この構成の負荷の形では、意味を持たない。",
         "場面の障害の回数が、検査する障害の回数の上限を超えている。",
         "SLO を測る場面がない。",
+        "Worker 1 台の担当分を超えている。",
+        "場面が多すぎる。",
+        "1 つの場面で、時刻を変えて試す組が多すぎる。",
+        "Item の数と届ける回数が多すぎて、ブラウザでは走らせられない。Item を減らすか、届ける回数を減らす。",
       ]);
     });
   });

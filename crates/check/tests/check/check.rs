@@ -396,3 +396,39 @@ mod item_が1個でも2個でも判定が変わらない {
         compare(Nodes::Async, Ack::BeforeEffect);
     }
 }
+
+mod state_limit_browser {
+    mod 状態の数と処理役の数の積が200万を超えない上限を返す {
+        use slo_check::StateLimit;
+        use slo_model::Count;
+
+        fn browser(replicas: u32) -> StateLimit {
+            StateLimit::browser(Count::try_new(replicas).expect("受理範囲の中"))
+        }
+
+        /// 20 台までは、状態の数だけで決める (ADR-0038)。
+        #[test]
+        fn 境界値_処理役が0台と1台と20台と21台_なら_10万と10万と10万と95238() {
+            for (replicas, states) in [(0, 100_000), (1, 100_000), (20, 100_000), (21, 95_238)] {
+                assert_eq!(browser(replicas), StateLimit(states), "{replicas}");
+            }
+        }
+
+        #[test]
+        fn 境界値_処理役が1000台と受理範囲の上限の100万台_なら_2000と2() {
+            assert_eq!(browser(1_000), StateLimit(2_000));
+            assert_eq!(browser(1_000_000), StateLimit(2));
+        }
+
+        #[test]
+        fn 同値分割_21台以上のどの台数_なら_積は200万以下() {
+            for replicas in [21, 99, 1_000, 33_333, 1_000_000] {
+                let StateLimit(states) = browser(replicas);
+                assert!(
+                    u64::from(states) * u64::from(replicas) <= 2_000_000,
+                    "{replicas}"
+                );
+            }
+        }
+    }
+}

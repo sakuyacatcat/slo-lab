@@ -20,6 +20,12 @@ pub enum Violation {
     FaultsExceedBounds(Fault),
     /// SLO があるのに、それを測る場面がない。
     NoScenario,
+    /// 場面の数が、走らせられる数を超える (ADR-0038)。
+    TooManyScenarios,
+    /// 1 つの場面の `Sweep` の時刻の組が、走らせられる数を超える。
+    TooManySweepRuns,
+    /// `Workload::Backlog` の全場面で届ける回数が、走らせられる数を超える。
+    TooMuchWork,
 }
 
 /// 項目の場所。`scenarios[2].faults[0].at` の形で表示する。

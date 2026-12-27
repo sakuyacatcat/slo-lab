@@ -103,6 +103,8 @@ pub enum IncidentAllowance {
     DoesNotRecover { observed_seconds: u32 },
     /// 障害の時刻より前に、実行の上限に届いた。
     FaultNotReached { observed_seconds: u32 },
+    /// 障害のあと、回復を見届ける前に、到着の件数の上限に届いた (ADR-0038)。
+    CutShort { observed_seconds: u32 },
     /// この障害は Item を失わない。
     Unlimited,
     /// 障害 1 回が `lost` 件を失う。障害がなくても失敗する分を引いた残りの予算に、`times` 回まで入る。

@@ -14,7 +14,8 @@ const AVAILABILITY: raw::Slo = raw::Slo::Availability {
 fn allowance(mut spec: raw::Spec, load: Load, fault: Fault) -> IncidentAllowance {
     spec.slos = vec![AVAILABILITY];
     spec.scenarios = vec![failing(load, fault, 60.0)];
-    let findings = assess(&validated(&spec), 1, Limits::BROWSER);
+    let spec = validated(&spec);
+    let findings = assess(&spec, 1, Limits::browser(&spec));
     let finding = slo(&findings);
     match observed(finding)[..] {
         [Observed::Incident(allowance)] => allowance,
@@ -144,7 +145,7 @@ mod 構造の検査が通っても時間の設定で失う構成を仮定の破�
         spec.slos = vec![raw::Slo::Completion { deadline: 21_600.0 }];
         spec.scenarios = vec![scene(Load::Backlog)];
         let spec = validated(&spec);
-        let findings = assess(&spec, 1, Limits::BROWSER);
+        let findings = assess(&spec, 1, Limits::browser(&spec));
 
         let structure = requirement(&findings, Requirement::AlwaysCompletable);
         assert_eq!(structure.verdict, Verdict::Met);
@@ -197,7 +198,7 @@ mod 構造の検査が通っても時間の設定で失う構成を仮定の破�
             },
         ];
         let spec = validated(&spec);
-        let findings = assess(&spec, 1, Limits::BROWSER);
+        let findings = assess(&spec, 1, Limits::browser(&spec));
         let completion = requirement(&findings, Requirement::Slo(spec.slos()[0]));
         assert_eq!(completion.verdict, Verdict::Met);
         let [
@@ -261,7 +262,7 @@ mod 失敗した_item_も母集団に入れて_latency_を判定する {
         let spec = validated(&spec);
         let limits = Limits {
             run: RunLimit::try_new(20, 12_500).expect("OPEN 以下"),
-            ..Limits::BROWSER
+            ..Limits::browser(&spec)
         };
         let findings = assess(&spec, 1, limits);
         let latency = requirement(&findings, Requirement::Slo(spec.slos()[0]));
@@ -307,11 +308,12 @@ mod 渡した上限と_seed_で検査器とシミュレーターを走らせる 
     #[test]
     fn 境界値_状態の上限が827と828_なら_安全性は_undetermined_と_met() {
         for (states, verdict) in [(827, Verdict::Undetermined), (828, Verdict::Met)] {
+            let spec = spec();
             let limits = Limits {
                 states: StateLimit(states),
-                ..Limits::BROWSER
+                ..Limits::browser(&spec)
             };
-            let findings = assess(&spec(), 1, limits);
+            let findings = assess(&spec, 1, limits);
             for safety in [Requirement::NoDuplicateEffect, Requirement::NoLostAckedWork] {
                 assert_eq!(requirement(&findings, safety).verdict, verdict, "{states}");
             }
@@ -328,7 +330,7 @@ mod 渡した上限と_seed_で検査器とシミュレーターを走らせる 
         let long = RunLimit::try_new(300, 30_000).expect("OPEN 以下");
         let mut all = Vec::new();
         for (seed, run) in [(1, long), (2, long), (1, short)] {
-            let states = StateLimit::BROWSER;
+            let states = StateLimit(100_000);
             let checked = check(&spec.stage(), spec.faults(), ITEMS, states);
             let expected = findings(&spec, &checked, &simulate(&spec, seed, run));
             assert_eq!(assess(&spec, seed, Limits { states, run }), expected);
@@ -338,15 +340,20 @@ mod 渡した上限と_seed_で検査器とシミュレーターを走らせる 
         assert_ne!(all[0], all[2]);
     }
 
+    /// 仕事量は構成で変わる (ADR-0038)。検査器は処理役の数で、シミュレーターは届ける回数で重くなる。
     #[test]
-    fn 同値分割_browser_の上限_なら_検査器とシミュレーターのブラウザ用の上限() {
-        assert_eq!(
-            Limits::BROWSER,
-            Limits {
-                states: StateLimit::BROWSER,
-                run: RunLimit::BROWSER
-            }
-        );
+    fn デシジョンテーブル_処理役が5台と1000台で届ける回数が2回と10回_なら_状態は10万と2000で到着は30万件と6万件()
+     {
+        let limits = |replicas: f64, max_attempts: f64| {
+            let mut spec = web();
+            spec.stage.pool.replicas = replicas;
+            spec.stage.delivery.max_attempts = max_attempts;
+            let limits = Limits::browser(&validated(&spec));
+            (limits.states, limits.run.seconds(), limits.run.arrivals())
+        };
+        assert_eq!(limits(5.0, 2.0), (StateLimit(100_000), 600, 300_000));
+        assert_eq!(limits(1_000.0, 2.0), (StateLimit(2_000), 600, 300_000));
+        assert_eq!(limits(5.0, 10.0), (StateLimit(100_000), 600, 60_000));
     }
 }
 
@@ -355,7 +362,7 @@ mod simulator_が安全性の違反を観測した構成は_checker_でも違反
     use slo_assess::{Limits, Requirement, Verdict, assess};
     use slo_model::Load;
     use slo_model::unvalidated as raw;
-    use slo_sim::{RunLimit, Simulated, simulate};
+    use slo_sim::{Simulated, simulate};
 
     use crate::setup::{CRASH, STORE, backlog, config, requirement, validated};
 
@@ -366,7 +373,7 @@ mod simulator_が安全性の違反を観測した構成は_checker_でも違反
 
     /// 重複と欠損の件数を、場面をまたいで足す。
     fn violations(spec: &slo_model::Spec) -> (u32, u32) {
-        simulate(spec, 1, RunLimit::BROWSER)
+        simulate(spec, 1, Limits::browser(spec).run)
             .iter()
             .map(|run| {
                 let (Simulated::Open { counts, .. } | Simulated::Backlog { counts, .. }) = run;
@@ -376,7 +383,7 @@ mod simulator_が安全性の違反を観測した構成は_checker_でも違反
     }
 
     fn verdicts(spec: &slo_model::Spec) -> (Verdict, Verdict) {
-        let findings = assess(spec, 1, Limits::BROWSER);
+        let findings = assess(spec, 1, Limits::browser(spec));
         (
             requirement(&findings, Requirement::NoDuplicateEffect).verdict,
             requirement(&findings, Requirement::NoLostAckedWork).verdict,

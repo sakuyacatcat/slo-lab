@@ -5,7 +5,8 @@ use crate::parse_spec::{read, validated};
 
 fn run(json: &str) -> Result<Vec<Finding>, ParseError> {
     let AssessRequest { spec, seed } = read(json)?;
-    let findings = slo_assess::assess(&validated(spec)?, seed, Limits::BROWSER);
+    let spec = validated(spec)?;
+    let findings = slo_assess::assess(&spec, seed, Limits::browser(&spec));
     Ok(findings.iter().map(Into::into).collect())
 }
 

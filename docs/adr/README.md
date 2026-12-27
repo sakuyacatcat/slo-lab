@@ -41,3 +41,5 @@
 | [0035](0035-show-simulated-counts-without-judging.md) | 重複と欠損の件数は、所見に載せるが、判定には使わない | 採用 |
 | [0036](0036-batch-screen-takes-template-input.md) | batch の画面は、テンプレートの入力を受け取り、URL に入力を置く | 採用 |
 | [0037](0037-prototypes-deleted-numbers-in-tests.md) | 使い捨てプロトタイプを消し、設計の数字はテストと fixture が持つ | 採用 |
+| [0038](0038-work-limits-from-the-spec.md) | 仕事量の上限は構成から決め、届かなかった答えは「判定できない」にする | 採用 |
+| [0039](0039-remove-echo.md) | 経路の確認用の `echo` をエンジンから消す | 採用 |

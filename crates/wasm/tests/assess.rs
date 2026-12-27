@@ -52,6 +52,119 @@ mod assess {
         }
     }
 
+    /// 仕事量は、構成から決まる上限で縛る (ADR-0038)。
+    mod 重い構成は打ち切って答えるか入口で断る {
+        use serde_json::{Value, json};
+        use slo_wasm::dto::{FaultTime, Number, Spec, Workload};
+
+        use crate::fixtures::spec;
+        use crate::setup::{findings, request};
+
+        fn errors(spec: Spec) -> Value {
+            let response: Value =
+                serde_json::from_str(&slo_wasm::assess(&request(spec, 1))).expect("JSON");
+            assert_eq!(response["error"]["kind"], "invalid", "{response}");
+            response["error"]["errors"].clone()
+        }
+
+        /// 検査器は、状態の数と処理役の数の積が 200 万までを調べる。100 万台なら 2 状態で打ち切る。
+        #[test]
+        fn 境界値_処理役が受理範囲の上限の100万台_なら_2状態で打ち切って判定しない() {
+            let mut spec = spec("default-web");
+            spec.stage.pool.replicas = Number::Integer(1_000_000);
+            let findings = findings(spec, 1);
+            for safety in &findings[..2] {
+                assert_eq!(safety["verdict"], "undetermined");
+                assert_eq!(safety["evidence"][0]["outcome"]["kind"], "limitReached");
+                assert_eq!(safety["evidence"][0]["outcome"]["states"], 2);
+            }
+        }
+
+        /// 毎秒 2,000 件を 2 回まで届ける。到着は 30 万件までなので、150 秒で止まる。
+        /// 障害は 60 秒に起き、そのあと 240 秒を見届けられない。App は 200 台で、処理能力は足りている。
+        #[test]
+        fn 同値分割_毎秒2000件で障害のあと240秒を見届けられない_なら_打ち切ったと答えて判定しない()
+        {
+            let mut spec = spec("default-web");
+            spec.workload = Workload::Open {
+                normal: 2_000.0,
+                peak: 2_000.0,
+            };
+            spec.stage.pool.replicas = Number::Integer(200);
+            spec.scenarios.truncate(2);
+            let findings = findings(spec, 1);
+            let availability = &findings[4];
+            assert_eq!(availability["requirement"]["slo"]["kind"], "availability");
+            assert_eq!(availability["verdict"], "undetermined");
+            let scenes: Vec<_> = availability["evidence"]
+                .as_array()
+                .expect("根拠の列")
+                .iter()
+                .filter(|evidence| evidence["kind"] == "simulated")
+                .collect();
+            assert_eq!(scenes[0]["observed"]["kind"], "steady");
+            assert_eq!(scenes[0]["verdict"], "met");
+            let allowance = &scenes[1]["observed"]["allowance"];
+            assert_eq!(allowance["kind"], "cutShort");
+            // 到着の間隔は乱数で決まる。30 万件が届くのは、150 秒の前後である。
+            let observed = allowance["observed_seconds"].as_u64().expect("秒数");
+            assert!((145..=155).contains(&observed), "{observed}");
+            assert_eq!(scenes[1]["verdict"], "undetermined");
+        }
+
+        /// 送信が 10 回までなら、到着は 6 万件まで。毎秒 10,000 件なら約 6 秒で止まり、60 秒の障害に届かない。
+        /// App は 400 台で、処理能力は足りている。
+        #[test]
+        fn 同値分割_毎秒1万件を10回まで届ける_なら_障害に届かなかったと答えて判定しない() {
+            let mut spec = spec("default-web");
+            spec.workload = Workload::Open {
+                normal: 10_000.0,
+                peak: 10_000.0,
+            };
+            spec.stage.delivery.max_attempts = Number::Integer(10);
+            spec.stage.pool.replicas = Number::Integer(400);
+            spec.scenarios.truncate(2);
+            let findings = findings(spec, 1);
+            let availability = &findings[4];
+            assert_eq!(availability["verdict"], "undetermined");
+            let allowance = &availability["evidence"][6]["observed"]["allowance"];
+            assert_eq!(allowance["kind"], "faultNotReached", "{availability}");
+            let observed = allowance["observed_seconds"].as_u64().expect("秒数");
+            assert!((5..=7).contains(&observed), "{observed}");
+        }
+
+        #[test]
+        fn デシジョンテーブル_場面が9個と_sweep_が65点と_item_が多すぎる_batch_なら_それぞれの誤り()
+        {
+            let mut scenes = spec("default-web");
+            let first = scenes.scenarios[0].clone();
+            scenes.scenarios = vec![first; 9];
+            assert_eq!(
+                errors(scenes),
+                json!([{ "path": "scenarios", "violation": { "kind": "tooManyScenarios" } }])
+            );
+
+            let mut sweep = spec("default-batch");
+            sweep.scenarios[1].faults[0].at = FaultTime::Sweep {
+                points: Number::Integer(65),
+            };
+            assert_eq!(
+                errors(sweep),
+                json!([{ "path": "scenarios[1].faults", "violation": { "kind": "tooManySweepRuns" } }])
+            );
+
+            let mut items = spec("default-batch");
+            items.workload = Workload::Backlog {
+                items: Number::Integer(133_333),
+                start: 1_800.0,
+            };
+            assert_eq!(
+                errors(items),
+                json!([{ "path": "scenarios", "violation": { "kind": "tooMuchWork" } }])
+            );
+        }
+    }
+
     mod spec_を渡すと要求ごとの所見を返す {
         use serde_json::{Value, json};
 
@@ -445,6 +558,12 @@ mod dto_finding {
                     incident(json!({ "kind": "doesNotRecover", "observed_seconds": 18 })),
                 ),
                 (
+                    allowance(IncidentAllowance::CutShort {
+                        observed_seconds: 26,
+                    }),
+                    incident(json!({ "kind": "cutShort", "observed_seconds": 26 })),
+                ),
+                (
                     allowance(IncidentAllowance::FaultNotReached {
                         observed_seconds: 19,
                     }),
@@ -612,6 +731,7 @@ mod dto_finding {
                     }
                 ),
                 Just(Recovery::DoesNotRecover),
+                Just(Recovery::CutShort),
                 Just(Recovery::FaultNotReached),
             ];
             (prop_oneof![Just(0), any::<u32>()], recovery).prop_map(

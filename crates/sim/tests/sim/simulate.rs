@@ -289,6 +289,7 @@ mod 安全性について_checker_と同じ向きを指す {
     }
 
     /// 設計の判定表の 9 構成。4 件を 2 台で処理し、障害の時刻をそれぞれ 8 通り試す。
+    /// 障害が 3 つの構成は、4 通りずつ試す。1 つの場面で試せる組は 64 までである (ADR-0038)。
     #[test]
     fn デシジョンテーブル_判定表の9構成_なら_違反と判定した性質だけ障害の実行で破れる() {
         let crash = sweep(CRASH, 8);
@@ -347,7 +348,7 @@ mod 安全性について_checker_と同じ向きを指す {
             (
                 "Store 同期複製、Store 障害 2 回",
                 |spec| spec.stage.store.idempotent_effect = true,
-                &[crash, store, store],
+                &[sweep(CRASH, 4), sweep(STORE, 4), sweep(STORE, 4)],
                 [false, true],
             ),
             (

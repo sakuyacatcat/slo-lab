@@ -178,6 +178,8 @@ function allowanceText(allowance: IncidentAllowance): string {
       return `障害がなくても ${share(allowance.failed, allowance.arrivals)} が失敗し、予算を超える`;
     case "doesNotRecover":
       return `${count(allowance.observed_seconds)} 秒観測しても回復しない`;
+    case "cutShort":
+      return `${count(allowance.observed_seconds)} 秒で打ち切った。到着が多く、回復を見届けられなかった`;
     case "faultNotReached":
       return `${count(allowance.observed_seconds)} 秒では障害の時刻に届かなかった`;
     case "unlimited":

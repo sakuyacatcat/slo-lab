@@ -131,6 +131,8 @@ pub enum IncidentAllowance {
     DoesNotRecover { observed_seconds: u32 },
     /// 障害の時刻より前に、実行の上限に届いた。
     FaultNotReached { observed_seconds: u32 },
+    /// 障害のあと、回復を見届ける前に、到着の件数の上限に届いた。
+    CutShort { observed_seconds: u32 },
     /// この障害は Item を失わない。
     Unlimited,
     /// 障害 1 回が `lost` 件を失い、期間に `times` 回まで入る。`recovered_after` は障害から回復までの秒数。
