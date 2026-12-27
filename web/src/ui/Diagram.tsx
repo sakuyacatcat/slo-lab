@@ -1,6 +1,6 @@
 import Box from "@cloudscape-design/components/box";
 import type { ReactNode } from "react";
-import { count, decimal } from "../domain/number";
+import { clock, count, decimal } from "../domain/number";
 import type { Spec } from "../generated/Spec";
 import type { StoreNodes } from "../generated/StoreNodes";
 
@@ -149,12 +149,8 @@ function Figure({
   );
 }
 
-/**
- * いまの構成の図。request が client から DB まで流れる順に、上から並べる。
- *
- * Web テンプレートの形の `Spec` だけを描く。ほかの形なら何も描かない。
- */
-export function Diagram({ spec }: { readonly spec: Spec }) {
+/** Web テンプレートの形の構成。request が client から DB まで流れる順に、上から並べる。 */
+function WebDiagram({ spec }: { readonly spec: Spec }) {
   const { delivery, pool, store } = spec.stage;
   const { workload } = spec;
   if (
@@ -219,4 +215,73 @@ export function Diagram({ spec }: { readonly spec: Spec }) {
       )}
     </Figure>
   );
+}
+
+/** batch テンプレートの形の構成。Item が Queue から Storage まで流れる順に、上から並べる。 */
+function BatchDiagram({ spec }: { readonly spec: Spec }) {
+  const { delivery, pool, store } = spec.stage;
+  const { workload } = spec;
+  if (
+    workload.kind !== "backlog" ||
+    delivery.redelivery.kind !== "visibility" ||
+    pool.service.kind !== "fixed"
+  ) {
+    return null;
+  }
+  const [deadline] = spec.slos.flatMap((slo) =>
+    slo.kind === "completion" ? [`期限 ${clock(slo.deadline)}`] : [],
+  );
+  const attempts =
+    delivery.max_attempts === 1
+      ? ["再配信なし"]
+      : [
+          `配信は ${count(delivery.max_attempts)} 回まで`,
+          `再配信まで ${decimal(delivery.redelivery.timeout, 1)} 秒`,
+        ];
+  const workers = `${count(pool.replicas)} 台の Worker`;
+  const caption = `いまの構成。Queue にある ${count(workload.items)} 個の Item を ${workers} が取り出し、Storage に書き込む。`;
+  return (
+    <Figure height={352} caption={caption}>
+      <Node
+        y={8}
+        height={44}
+        lines={["Queue", `${count(workload.items)} Item`]}
+      />
+      <Flow from={52} to={152}>
+        {[
+          `開始 ${clock(workload.start)}`,
+          ...(deadline === undefined ? [] : [deadline]),
+          ...attempts,
+        ]}
+      </Flow>
+      <Node
+        y={152}
+        height={60}
+        stacked={pool.replicas > 1}
+        lines={[
+          `Worker × ${count(pool.replicas)}`,
+          `同時 ${count(pool.concurrency)} Item`,
+          `1 Item ${decimal(pool.service.time, 1)} 秒`,
+        ]}
+      />
+      <Flow from={212} to={300}>
+        {[store.idempotent_effect ? "書き込みは冪等" : "書き込みは冪等でない"]}
+      </Flow>
+      <Node y={300} height={44} lines={["Storage"]} />
+    </Figure>
+  );
+}
+
+/**
+ * いまの構成の図。
+ *
+ * Web テンプレートか batch テンプレートの形の `Spec` だけを描く。ほかの形なら何も描かない。
+ */
+export function Diagram({ spec }: { readonly spec: Spec }) {
+  switch (spec.workload.kind) {
+    case "open":
+      return <WebDiagram spec={spec} />;
+    case "backlog":
+      return <BatchDiagram spec={spec} />;
+  }
 }

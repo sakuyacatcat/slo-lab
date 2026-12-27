@@ -118,7 +118,7 @@ mod 構造の検査が通っても時間の設定で失う構成を仮定の破�
     use slo_model::unvalidated as raw;
     use slo_sim::Completion;
 
-    use crate::setup::{backlog, observed, requirement, scene, validated};
+    use crate::setup::{backlog, finish, observed, requirement, scene, validated};
 
     /// `docs/design.md` の「敵対レビューで直したこと」の系統 2。Item の処理に約 3 時間かかり、
     /// visibility timeout は 120 秒。checker は Holds、仮定が 4 回 Broken、Completion は NotMet。
@@ -160,10 +160,7 @@ mod 構造の検査が通っても時間の設定で失う構成を仮定の破�
         );
         let completion = requirement(&findings, Requirement::Slo(spec.slos()[0]));
         assert_eq!(completion.verdict, Verdict::NotMet);
-        assert_eq!(
-            observed(completion),
-            [Observed::Completion(Completion::Never)]
-        );
+        assert_eq!(observed(completion), [finish(Completion::Never)]);
     }
 
     /// `docs/design.md` の batch の表。1,000 Item を 3 台で処理し、06:00 が期限。
@@ -204,18 +201,33 @@ mod 構造の検査が通っても時間の設定で失う構成を仮定の破�
         let completion = requirement(&findings, Requirement::Slo(spec.slos()[0]));
         assert_eq!(completion.verdict, Verdict::Met);
         let [
-            Observed::Completion(Completion::At(healthy)),
-            Observed::Completion(Completion::At(worst)),
-        ] = observed(completion)[..]
+            Observed::Completion {
+                completion: Completion::At(healthy),
+                worst_fault_times: no_sweep,
+            },
+            Observed::Completion {
+                completion: Completion::At(worst),
+                worst_fault_times: worst_at,
+            },
+        ] = &observed(completion)[..]
         else {
             panic!("2 つの場面が終わる: {completion:?}");
         };
+        let (healthy, worst) = (*healthy, *worst);
         let hours_minutes = |time: slo_model::Seconds| {
             let minutes = time.get() / 60.0;
             ((minutes / 60.0).floor(), (minutes % 60.0).floor())
         };
         assert_eq!(hours_minutes(healthy), (3.0, 35.0));
         assert_eq!(hours_minutes(worst), (5.0, 2.0));
+        // 障害のない場面に `Sweep` はない。8 通りはどれも同じだけ遅れるので、先に試した 1 つ目の時刻が残る。
+        // 1 つ目は、障害なしの実行時間を 8 等分した最初の区間の真ん中である。
+        assert_eq!(no_sweep, &[]);
+        let [worst_at] = worst_at[..] else {
+            panic!("Sweep は 1 つ: {worst_at:?}");
+        };
+        let first = 1_800.0 + (healthy.get() - 1_800.0) / 16.0;
+        assert!((worst_at.get() - first).abs() < 1e-6, "{worst_at:?}");
     }
 }
 

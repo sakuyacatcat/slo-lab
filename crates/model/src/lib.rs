@@ -10,4 +10,4 @@ pub use spec::{
     AckOrder, Delivery, Fault, FaultBounds, FaultTime, Load, Pool, Redelivery, Replication,
     Scenario, ServiceTime, Slo, Spec, Stage, Store, StoreNodes, TimedFault, Workload, validate,
 };
-pub use value::{Attempts, Count, OutOfRange, Rate, Ratio, Seconds};
+pub use value::{Attempts, Count, OutOfRange, Rate, Ratio, Seconds, whole};

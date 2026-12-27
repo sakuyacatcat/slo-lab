@@ -80,11 +80,19 @@ pub(crate) fn completion(
     deadline: Seconds,
     simulated: &[Simulated],
 ) -> Option<Finding> {
-    let observe = |run: &Simulated| match *run {
-        Simulated::Backlog { completion, .. } => {
+    let observe = |run: &Simulated| match run {
+        Simulated::Backlog {
+            completion,
+            worst_fault_times,
+            ..
+        } => {
             let met = matches!(completion, Completion::At(at) if at.get() <= deadline.get());
             let verdict = if met { Verdict::Met } else { Verdict::NotMet };
-            (Observed::Completion(completion), Some(verdict))
+            let observed = Observed::Completion {
+                completion: *completion,
+                worst_fault_times: worst_fault_times.clone(),
+            };
+            (observed, Some(verdict))
         }
         // 到着が続く実行に、終わる時刻はない。
         Simulated::Open { .. } => (Observed::NotMeasured, Some(Verdict::Undetermined)),

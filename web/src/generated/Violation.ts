@@ -8,4 +8,5 @@ export type Violation =
   | { kind: "peakBelowNormal" }
   | { kind: "workloadMismatch" }
   | { kind: "faultsExceedBounds"; fault: Fault }
-  | { kind: "noScenario" };
+  | { kind: "noScenario" }
+  | { kind: "exceedsShare" };

@@ -290,3 +290,187 @@ mod batch {
         }
     }
 }
+
+#[cfg(test)]
+mod default_batch {
+    mod 画面を開いた直後に出す_batch_の入力を返す {
+        use slo_model::{Attempts, Count, Rate, Seconds};
+        use slo_template::{BatchInput, Records, batch, batch_from_words, default_batch};
+
+        /// `docs/design.md` の batch の表の構成。
+        #[test]
+        fn 同値分割_既定の入力_なら_100万件を3台が毎秒30件で処理する構成と同じ_spec() {
+            let typed = batch(BatchInput {
+                records: Records::try_new(1_000_000).unwrap(),
+                workers: Count::try_new(3).unwrap(),
+                records_per_second: Rate::try_new(30.0).unwrap(),
+                checkpoint_interval: Some(Records::try_new(1_000).unwrap()),
+                start: Seconds::try_new(1_800.0).unwrap(),
+                deadline: Seconds::try_new(21_600.0).unwrap(),
+                visibility_timeout: None,
+                max_attempts: Attempts::try_new(5).unwrap(),
+                idempotent_write: true,
+            });
+            assert_eq!(batch_from_words(&default_batch()).ok(), typed.ok());
+            assert!(batch_from_words(&default_batch()).is_ok());
+        }
+    }
+}
+
+#[cfg(test)]
+mod batch_from_words {
+    use slo_template::{BatchWords, default_batch};
+
+    /// 既定より小さい構成。10 件を Worker 2 台が処理する。
+    fn words() -> BatchWords {
+        BatchWords {
+            records: 10.0,
+            checkpoint_interval: Some(5.0),
+            workers: 2.0,
+            ..default_batch()
+        }
+    }
+
+    mod 読んだままの数を項目ごとに確かめ断った項目をすべて並べる {
+        use slo_model::OutOfRange;
+        use slo_template::BatchProblem::{NotRecords, Value};
+        use slo_template::{BatchField, BatchWords, BatchWordsError, batch_from_words};
+
+        use super::words;
+
+        #[test]
+        fn デシジョンテーブル_8つの項目がどれも範囲の外_なら_項目の順に8つの誤り() {
+            let all_wrong = BatchWords {
+                records: 0.0,
+                workers: 1.5,
+                records_per_second: -1.0,
+                checkpoint_interval: Some(0.5),
+                start: -1.0,
+                deadline: f64::NAN,
+                visibility_timeout: Some(-1.0),
+                max_attempts: 11.0,
+                idempotent_write: false,
+            };
+            assert_eq!(
+                batch_from_words(&all_wrong),
+                Err(BatchWordsError::Fields(vec![
+                    (BatchField::Records, NotRecords),
+                    (BatchField::Workers, Value(OutOfRange::Count)),
+                    (BatchField::RecordsPerSecond, Value(OutOfRange::Rate)),
+                    (BatchField::CheckpointInterval, NotRecords),
+                    (BatchField::Start, Value(OutOfRange::Seconds)),
+                    (BatchField::Deadline, Value(OutOfRange::Seconds)),
+                    (BatchField::VisibilityTimeout, Value(OutOfRange::Seconds)),
+                    (BatchField::MaxAttempts, Value(OutOfRange::Attempts)),
+                ]))
+            );
+        }
+
+        #[test]
+        fn 境界値_records_が_u32_の最大値とその1つ上_なら_ok_と_not_records() {
+            let huge = |records| BatchWords {
+                records,
+                records_per_second: 10_000.0,
+                checkpoint_interval: None,
+                ..words()
+            };
+            assert!(batch_from_words(&huge(4_294_967_295.0)).is_ok());
+            assert_eq!(
+                batch_from_words(&huge(4_294_967_296.0)),
+                Err(BatchWordsError::Fields(vec![(
+                    BatchField::Records,
+                    NotRecords
+                )]))
+            );
+        }
+
+        /// `Rate` は 0 を受け入れない。0 で割ることはない。
+        #[test]
+        fn 境界値_処理速度が0と0_001_なら_rate_の範囲の外と_ok() {
+            let at = |records_per_second| BatchWords {
+                records_per_second,
+                ..words()
+            };
+            assert_eq!(
+                batch_from_words(&at(0.0)),
+                Err(BatchWordsError::Fields(vec![(
+                    BatchField::RecordsPerSecond,
+                    Value(OutOfRange::Rate)
+                )]))
+            );
+            assert!(batch_from_words(&at(0.001)).is_ok());
+        }
+
+        #[test]
+        fn 同値分割_省略できる2項目を省く_なら_ok() {
+            let omitted = BatchWords {
+                checkpoint_interval: None,
+                visibility_timeout: None,
+                ..words()
+            };
+            assert!(batch_from_words(&omitted).is_ok());
+        }
+    }
+
+    mod batch_が断った入力を項目の誤りか_spec_の誤りに写す {
+        use slo_model::{OutOfRange, Violation};
+        use slo_template::BatchProblem::{ExceedsShare, Zero};
+        use slo_template::{BatchField, BatchWords, BatchWordsError, batch_from_words};
+
+        use super::words;
+
+        #[test]
+        fn 境界値_worker_が0台と1台_なら_zero_と_ok() {
+            let with = |workers| BatchWords {
+                workers,
+                checkpoint_interval: None,
+                ..words()
+            };
+            assert_eq!(
+                batch_from_words(&with(0.0)),
+                Err(BatchWordsError::Fields(vec![(BatchField::Workers, Zero)]))
+            );
+            assert!(batch_from_words(&with(1.0)).is_ok());
+        }
+
+        /// 10 件を 2 台で分けると、1 台の担当分は 5 件である。
+        #[test]
+        fn 境界値_checkpoint_の間隔が担当分ちょうどの5件と6件_なら_ok_と_exceeds_share() {
+            let every = |interval| BatchWords {
+                checkpoint_interval: Some(interval),
+                ..words()
+            };
+            assert!(batch_from_words(&every(5.0)).is_ok());
+            assert_eq!(
+                batch_from_words(&every(6.0)),
+                Err(BatchWordsError::Fields(vec![(
+                    BatchField::CheckpointInterval,
+                    ExceedsShare
+                )]))
+            );
+        }
+
+        #[test]
+        fn 同値分割_item_が100万個を超える_なら_spec_の中の場所つきの誤り() {
+            let too_many = BatchWords {
+                records: 1_000_001.0,
+                checkpoint_interval: Some(1.0),
+                ..words()
+            };
+            let Err(BatchWordsError::Spec(errors)) = batch_from_words(&too_many) else {
+                panic!("Spec の誤りではない");
+            };
+            let errors: Vec<_> = errors
+                .into_iter()
+                .map(|error| (error.path.to_string(), error.violation))
+                .collect();
+            assert_eq!(
+                errors,
+                [(
+                    "workload.items".to_owned(),
+                    Violation::Value(OutOfRange::Count)
+                )]
+            );
+        }
+    }
+}

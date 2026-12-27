@@ -18,6 +18,7 @@ pub(crate) fn simulate(
         Finished {
             completed_at: (counts.succeeded == counts.arrivals).then_some(driver.last_success()),
             counts,
+            swept_at: Vec::new(),
         }
     };
 
@@ -45,6 +46,11 @@ pub(crate) fn simulate(
         }
     };
     Simulated::Backlog {
+        worst_fault_times: finished
+            .swept_at
+            .iter()
+            .filter_map(|&at| Seconds::try_new(at).ok())
+            .collect(),
         counts: finished.counts,
         completion: finished.completed_at.map_or(Completion::Never, |at| {
             match Seconds::try_new(at) {
@@ -59,6 +65,8 @@ struct Finished {
     counts: Counts,
     /// 成功しない Item が残れば `None`。
     completed_at: Option<f64>,
+    /// この結果を出した、`Sweep` の障害の時刻。`swept` と同じ順。
+    swept_at: Vec<f64>,
 }
 
 /// `swept` の障害の時刻のすべての組を試し、数ごとに最悪の値を採る。
@@ -75,20 +83,30 @@ fn worst(
     let at_point = |point: u32| {
         let share = (f64::from(point) + 0.5) / f64::from(points.get());
         let at = start + (end - start) * share;
-        worst(
+        let mut finished = worst(
             run,
             &[placed, &[FaultAt { at, fault }]].concat(),
             rest,
             span,
-        )
+        );
+        finished.swept_at.insert(0, at);
+        finished
     };
     (1..points.get()).map(at_point).fold(at_point(0), worse)
 }
 
+/// 件数は、数ごとに悪いほうを採る。障害の時刻は、完了が遅いほうの組を残す。
+/// 成功しない Item が残る組は、どの時刻に終わる組よりも遅い。同じ遅さなら `a` を残す。
 fn worse(a: Finished, b: Finished) -> Finished {
+    let b_is_later = match (a.completed_at, b.completed_at) {
+        (Some(a), Some(b)) => b > a,
+        (Some(_), None) => true,
+        (None, _) => false,
+    };
     Finished {
         counts: worse_counts(&a.counts, &b.counts),
         completed_at: a.completed_at.zip(b.completed_at).map(|(a, b)| a.max(b)),
+        swept_at: if b_is_later { b.swept_at } else { a.swept_at },
     }
 }
 

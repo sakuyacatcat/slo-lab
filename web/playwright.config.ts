@@ -9,7 +9,10 @@ const deployed = process.env.E2E_BASE_URL;
 
 export default defineConfig({
   testDir: "e2e",
-  testMatch: deployed === undefined ? "screen.test.ts" : "deployed.test.ts",
+  testMatch:
+    deployed === undefined
+      ? ["screen.test.ts", "batch.test.ts"]
+      : "deployed.test.ts",
   reporter: "list",
   use: {
     baseURL: deployed ?? local,

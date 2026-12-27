@@ -4,7 +4,7 @@ use super::{
 };
 use crate::error::{Segment, SpecError, Violation};
 use crate::unvalidated as raw;
-use crate::value::{Attempts, Count, OutOfRange, Rate, Ratio, Seconds};
+use crate::value::{Attempts, Count, OutOfRange, Rate, Ratio, Seconds, whole};
 
 type Result<T, E = Vec<SpecError>> = std::result::Result<T, E>;
 
@@ -305,20 +305,6 @@ fn attempts(number: f64) -> Result<Attempts> {
             .ok_or(OutOfRange::Attempts)
             .and_then(Attempts::try_new),
     )
-}
-
-/// `u32` のどれかと等しい数だけを、その整数にする。
-fn whole(number: f64) -> Option<u32> {
-    // `f64` を `u32` に直す手段は `as` しかない。`number` 以下で最大の整数を、上の桁から決める。
-    let floor = (0..u32::BITS).rev().fold(0, |floor, bit| {
-        let next = floor + (1 << bit);
-        if f64::from(next) <= number {
-            next
-        } else {
-            floor
-        }
-    });
-    (f64::from(floor) == number).then_some(floor)
 }
 
 fn value<T>(value: Result<T, OutOfRange>) -> Result<T> {

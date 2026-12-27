@@ -1,0 +1,11 @@
+{
+  "records": 1000001,
+  "workers": 3,
+  "records_per_second": 30.0,
+  "checkpoint_interval": 1,
+  "start": 1800.0,
+  "deadline": 21600.0,
+  "visibility_timeout": null,
+  "max_attempts": 5,
+  "idempotent_write": true
+}

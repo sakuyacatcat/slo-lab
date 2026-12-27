@@ -228,5 +228,7 @@ export function violationText(violation: Violation): string {
       return "場面の障害の回数が、検査する障害の回数の上限を超えている。";
     case "noScenario":
       return "SLO を測る場面がない。";
+    case "exceedsShare":
+      return "Worker 1 台の担当分を超えている。";
   }
 }

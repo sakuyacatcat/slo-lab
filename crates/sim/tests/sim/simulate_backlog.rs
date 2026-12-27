@@ -416,7 +416,9 @@ mod sweep_は障害なしの実行時間を等分した時刻をすべて試し�
     use slo_model::unvalidated::Redelivery;
     use slo_sim::{Completion, Counts};
 
-    use crate::setup::{CRASH, STORE, at, backlog, config, done_at, latency, run_backlog, sweep};
+    use crate::setup::{
+        CRASH, STORE, at, backlog, config, done_at, latency, run_backlog, sweep, worst_fault_times,
+    };
 
     /// 障害なしなら 1,000 から 1,200。4 点は 1,025、1,075、1,125、1,175 で、完了は 1,400、1,400、1,350、1,350。
     /// effect の時刻は各周の 50 秒なので、2 点目と 4 点目だけ重複する。
@@ -445,6 +447,25 @@ mod sweep_は障害なしの実行時間を等分した時刻をすべて試し�
         let fault_free = run_backlog(&spec, &[]);
         assert_eq!(fault_free.1, Completion::Never);
         assert_eq!(run_backlog(&spec, &[sweep(CRASH, 3)]), fault_free);
+    }
+
+    /// `backlog(2)` は 1,000 に始まり 1,100 に終わる。1 点だけ試すなら、その真ん中の 1,050 である。
+    #[test]
+    fn デシジョンテーブル_sweep_なしと1点の_sweep_と障害なしでも終わらない構成_なら_空とその1点の時刻と空()
+     {
+        let mut spec = backlog(2);
+        assert_eq!(worst_fault_times(&spec, &[]), Vec::<f64>::new());
+        assert_eq!(
+            worst_fault_times(&spec, &[at(CRASH, 1_050.0)]),
+            Vec::<f64>::new()
+        );
+        assert_eq!(worst_fault_times(&spec, &[sweep(CRASH, 1)]), [1_050.0]);
+        spec.stage.delivery.max_attempts = 1.0;
+        spec.stage.delivery.redelivery = Redelivery::Visibility { timeout: 50.0 };
+        assert_eq!(
+            worst_fault_times(&spec, &[sweep(CRASH, 3)]),
+            Vec::<f64>::new()
+        );
     }
 
     /// 遅いほうの完了。終わらない実行がいちばん悪い。
@@ -510,14 +531,27 @@ mod sweep_は障害なしの実行時間を等分した時刻をすべて試し�
                     1_000.0 + (end.get() - 1_000.0) * ((f64::from(point) + 0.5) / f64::from(points))
                 })
             };
-            let runs: Vec<_> = times(crash_points)
+            let pairs: Vec<_> = times(crash_points)
                 .flat_map(|crash| times(store_points).map(move |store| (crash, store)))
-                .map(|(crash, store)| {
+                .collect();
+            let runs: Vec<_> = pairs
+                .iter()
+                .map(|&(crash, store)| {
                     run_backlog(&spec, &[at(CRASH, fixed), at(CRASH, crash), at(STORE, store)])
                 })
                 .collect();
             let faults = [sweep(CRASH, crash_points), at(CRASH, fixed), sweep(STORE, store_points)];
             assert_worst_of(&run_backlog(&spec, &faults), &runs)?;
+
+            // 完了がいちばん遅い組のうち、先に試した組の時刻。固定の障害の時刻は入らない。
+            let mut latest = 0;
+            for (index, run) in runs.iter().enumerate() {
+                if later(runs[latest].1, run.1) != runs[latest].1 {
+                    latest = index;
+                }
+            }
+            let (crash, store) = pairs[latest];
+            prop_assert_eq!(worst_fault_times(&spec, &faults), vec![crash, store]);
         }
     }
 }

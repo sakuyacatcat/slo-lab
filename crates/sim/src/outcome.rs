@@ -14,6 +14,9 @@ pub enum Simulated {
     Backlog {
         counts: Counts,
         completion: Completion,
+        /// `Sweep` の障害ごとに 1 つ、場面に書いた順。完了がいちばん遅くなった組の、障害の時刻。
+        /// 同じ遅さの組がいくつもあれば、先に試した組。`Sweep` がなければ空。
+        worst_fault_times: Vec<Seconds>,
     },
 }
 

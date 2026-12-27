@@ -1,6 +1,13 @@
 import { fc, test } from "@fast-check/vitest";
 import { describe, expect, it } from "vitest";
-import { count, decimal, percent, share } from "./number";
+import {
+  clock,
+  count,
+  decimal,
+  percent,
+  secondsOfClock,
+  share,
+} from "./number";
 
 describe("count", () => {
   describe("整数に丸め、3 桁ごとにコンマを入れる", () => {
@@ -61,5 +68,59 @@ describe("share", () => {
     it("同値分割: 8 のうち 3 → 37.5%", () => {
       expect(share(3, 8)).toBe("37.5%");
     });
+  });
+});
+
+describe("clock", () => {
+  describe("0 時から数えた秒数を、時と分の時刻にする。秒が 0 でなければ秒も書く", () => {
+    it("境界値: 0 秒、59 秒、60 秒、3599 秒、3600 秒 → 00:00、00:00:59、00:01、00:59:59、01:00", () => {
+      expect([0, 59, 60, 3599, 3600].map(clock)).toEqual([
+        "00:00",
+        "00:00:59",
+        "00:01",
+        "00:59:59",
+        "01:00",
+      ]);
+    });
+    it("同値分割: 既定の batch の最悪の完了 18133.33 秒と、期限 21600 秒 → 05:02:13 と 06:00", () => {
+      expect([clock(18_133.333_333), clock(21_600)]).toEqual([
+        "05:02:13",
+        "06:00",
+      ]);
+    });
+    it("境界値: 24 時間ちょうどと、100 時間 → 24:00 と 100:00", () => {
+      expect([clock(86_400), clock(360_000)]).toEqual(["24:00", "100:00"]);
+    });
+  });
+});
+
+describe("secondsOfClock", () => {
+  describe("時刻の文字列を、0 時から数えた秒数にする", () => {
+    it("デシジョンテーブル: 時と分、秒つき、時が 1 桁、前後に空白 → その秒数", () => {
+      expect(
+        ["06:00", "05:02:13", "5:02", " 00:30 "].map(secondsOfClock),
+      ).toEqual([21_600, 18_133, 18_120, 1800]);
+    });
+    it("境界値: 分が 59 と 60 → 3540 秒と、読めない", () => {
+      expect([secondsOfClock("00:59"), secondsOfClock("00:60")]).toEqual([
+        3540,
+        undefined,
+      ]);
+    });
+    it("同値分割: 数だけ、空、分が 1 桁、負の時、文字 → 読めない", () => {
+      expect(["1800", "", "6:0", "-1:00", "6 時"].map(secondsOfClock)).toEqual([
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      ]);
+    });
+    test.prop([fc.integer({ min: 0, max: 35_999_999 })])(
+      "性質: 9999 時間までの任意の秒数 → clock にして読み戻すと、元の秒数",
+      (seconds) => {
+        expect(secondsOfClock(clock(seconds))).toBe(seconds);
+      },
+    );
   });
 });

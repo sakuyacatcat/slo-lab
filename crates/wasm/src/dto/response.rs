@@ -1,7 +1,7 @@
 use serde::Serialize;
 use ts_rs::TS;
 
-use super::{CheckOutcomes, Fault, Finding, Simulated, Spec};
+use super::{BatchInput, CheckOutcomes, Fault, Finding, Simulated, Spec};
 
 /// `web/src/domain/result.ts` の `Result` と同じ形。
 #[derive(Serialize, TS)]
@@ -9,6 +9,22 @@ use super::{CheckOutcomes, Fault, Finding, Simulated, Spec};
 pub enum SpecResponse {
     Ok { value: Box<Spec> },
     Err { error: ParseError },
+}
+
+/// `web/src/domain/result.ts` の `Result` と同じ形。
+#[derive(Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum BatchResponse {
+    Ok { value: Box<Batch> },
+    Err { error: ParseError },
+}
+
+/// batch テンプレートの入力と、そこから作った構成。
+#[derive(Serialize, TS)]
+pub struct Batch {
+    /// 読んだ入力。整数に等しい個数は、整数で書き出す。
+    pub input: BatchInput,
+    pub spec: Spec,
 }
 
 /// `web/src/domain/result.ts` の `Result` と同じ形。
@@ -46,6 +62,7 @@ pub enum ParseError {
 #[derive(Serialize, TS)]
 pub struct SpecError {
     /// 項目の場所。`scenarios[2].faults[0].at` の形をしている。
+    /// batch テンプレートの入力を断ったときは、`BatchInput` の field の名前である。
     pub path: String,
     pub violation: Violation,
 }
@@ -53,12 +70,18 @@ pub struct SpecError {
 #[derive(Serialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Violation {
-    OutOfRange { expected: ValueType },
+    OutOfRange {
+        expected: ValueType,
+    },
     Zero,
     PeakBelowNormal,
     WorkloadMismatch,
-    FaultsExceedBounds { fault: Fault },
+    FaultsExceedBounds {
+        fault: Fault,
+    },
     NoScenario,
+    /// batch の checkpoint の間隔が、Worker 1 台の担当分を超える。
+    ExceedsShare,
 }
 
 /// 値を断った型。
@@ -70,4 +93,6 @@ pub enum ValueType {
     Ratio,
     Count,
     Attempts,
+    /// batch の records の数。1 以上 4,294,967,295 以下の整数。
+    Records,
 }

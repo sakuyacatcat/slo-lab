@@ -6,14 +6,84 @@ use slo_kernel as kernel;
 use slo_model as model;
 use slo_model::unvalidated as raw;
 use slo_sim as sim;
+use slo_template as template;
 
 use super::{
-    AckOrder, Action, Assumption, AssumptionKind, CheckOutcome, CheckOutcomes, Completion, Counts,
-    Delivery, Evidence, Fault, FaultBounds, FaultTime, Finding, Incident, IncidentAllowance, Load,
-    Number, Observed, Pool, Quantity, Recovery, Redelivery, Replication, Requirement, Scenario,
-    SceneVerdict, ServiceTime, Simulated, Slo, Spec, SpecError, Stage, Store, StoreNodes, Tested,
-    TimedFault, ValueType, Verdict, Violation, Within, Workload,
+    AckOrder, Action, Assumption, AssumptionKind, BatchInput, CheckOutcome, CheckOutcomes,
+    Completion, Counts, Delivery, Evidence, Fault, FaultBounds, FaultTime, Finding, Incident,
+    IncidentAllowance, Load, Number, Observed, Pool, Quantity, Recovery, Redelivery, Replication,
+    Requirement, Scenario, SceneVerdict, ServiceTime, Simulated, Slo, Spec, SpecError, Stage,
+    Store, StoreNodes, Tested, TimedFault, ValueType, Verdict, Violation, Within, Workload,
 };
+
+impl From<f64> for Number {
+    /// 整数に等しい数は、整数として書き出す。
+    fn from(number: f64) -> Number {
+        model::whole(number).map_or(Number::Float(number), Number::Integer)
+    }
+}
+
+impl From<BatchInput> for template::BatchWords {
+    fn from(input: BatchInput) -> template::BatchWords {
+        template::BatchWords {
+            records: input.records.into(),
+            workers: input.workers.into(),
+            records_per_second: input.records_per_second,
+            checkpoint_interval: input.checkpoint_interval.map(Into::into),
+            start: input.start,
+            deadline: input.deadline,
+            visibility_timeout: input.visibility_timeout,
+            max_attempts: input.max_attempts.into(),
+            idempotent_write: input.idempotent_write,
+        }
+    }
+}
+
+impl From<template::BatchWords> for BatchInput {
+    fn from(words: template::BatchWords) -> BatchInput {
+        BatchInput {
+            records: words.records.into(),
+            workers: words.workers.into(),
+            records_per_second: words.records_per_second,
+            checkpoint_interval: words.checkpoint_interval.map(Into::into),
+            start: words.start,
+            deadline: words.deadline,
+            visibility_timeout: words.visibility_timeout,
+            max_attempts: words.max_attempts.into(),
+            idempotent_write: words.idempotent_write,
+        }
+    }
+}
+
+/// 場所は、`BatchInput` の field の名前。
+impl From<(template::BatchField, template::BatchProblem)> for SpecError {
+    fn from((field, problem): (template::BatchField, template::BatchProblem)) -> SpecError {
+        let path = match field {
+            template::BatchField::Records => "records",
+            template::BatchField::Workers => "workers",
+            template::BatchField::RecordsPerSecond => "records_per_second",
+            template::BatchField::CheckpointInterval => "checkpoint_interval",
+            template::BatchField::Start => "start",
+            template::BatchField::Deadline => "deadline",
+            template::BatchField::VisibilityTimeout => "visibility_timeout",
+            template::BatchField::MaxAttempts => "max_attempts",
+        };
+        let violation = match problem {
+            template::BatchProblem::Value(expected) => Violation::OutOfRange {
+                expected: expected.into(),
+            },
+            template::BatchProblem::NotRecords => Violation::OutOfRange {
+                expected: ValueType::Records,
+            },
+            template::BatchProblem::Zero => Violation::Zero,
+            template::BatchProblem::ExceedsShare => Violation::ExceedsShare,
+        };
+        SpecError {
+            path: path.to_owned(),
+            violation,
+        }
+    }
+}
 
 impl From<Number> for f64 {
     fn from(number: Number) -> f64 {
@@ -514,9 +584,17 @@ impl From<sim::Simulated> for Simulated {
                 counts: counts.into(),
                 incident: incident.map(Into::into),
             },
-            sim::Simulated::Backlog { counts, completion } => Simulated::Backlog {
+            sim::Simulated::Backlog {
+                counts,
+                completion,
+                worst_fault_times,
+            } => Simulated::Backlog {
                 counts: counts.into(),
                 completion: completion.into(),
+                worst_fault_times: worst_fault_times
+                    .into_iter()
+                    .map(model::Seconds::get)
+                    .collect(),
             },
         }
     }
@@ -628,11 +706,11 @@ impl From<&assess::Evidence> for Evidence {
             },
             &assess::Evidence::Simulated {
                 scenario,
-                observed,
+                ref observed,
                 verdict,
             } => Evidence::Simulated {
                 scenario,
-                observed: observed.into(),
+                observed: observed.clone().into(),
                 verdict: match verdict {
                     Some(assess::Verdict::Met) => SceneVerdict::Met,
                     Some(assess::Verdict::NotMet) => SceneVerdict::NotMet,
@@ -677,9 +755,18 @@ impl From<assess::Observed> for Observed {
                 succeeded,
                 arrivals,
             },
-            assess::Observed::Completion(completion) => Observed::Completion {
+            assess::Observed::Completion {
+                completion,
+                worst_fault_times,
+            } => Observed::Completion {
                 completion: completion.into(),
+                worst_fault_times: worst_fault_times
+                    .into_iter()
+                    .map(model::Seconds::get)
+                    .collect(),
             },
+            assess::Observed::Duplicates(count) => Observed::Duplicates { count },
+            assess::Observed::Lost(count) => Observed::Lost { count },
         }
     }
 }

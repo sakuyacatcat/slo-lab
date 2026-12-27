@@ -1,6 +1,7 @@
 import type { Action } from "../generated/Action";
 import type { Assumption } from "../generated/Assumption";
 import type { CheckOutcome } from "../generated/CheckOutcome";
+import type { Completion } from "../generated/Completion";
 import type { Evidence } from "../generated/Evidence";
 import type { Fault } from "../generated/Fault";
 import type { Finding } from "../generated/Finding";
@@ -12,7 +13,7 @@ import type { SceneVerdict } from "../generated/SceneVerdict";
 import type { Spec } from "../generated/Spec";
 import type { TimedFault } from "../generated/TimedFault";
 import type { Verdict } from "../generated/Verdict";
-import { count, decimal, percent, share } from "./number";
+import { clock, count, decimal, percent, share } from "./number";
 
 /** 判定の見せ方。`status` は、色と印を決める。 */
 export type Status = {
@@ -30,6 +31,48 @@ export function verdictStatus(verdict: Verdict | SceneVerdict): Status {
       return { status: "warning", label: "判定できない" };
     case "notJudged":
       return { status: "stopped", label: "判定に使わない" };
+  }
+}
+
+/** 構成の部品の呼び名。Web と batch で違う。`Spec` は、どちらの呼び名も持たない。 */
+export type Words = {
+  /** 仕事を送る側。 */
+  readonly sender: string;
+  /** 仕事の 1 つ。 */
+  readonly item: string;
+  /** 1 つの仕事を届ける 1 回。 */
+  readonly attempt: string;
+  readonly processor: string;
+  readonly store: string;
+  /** 処理が終わったことを、送る側に伝える動作。 */
+  readonly ack: string;
+};
+
+const WEB: Words = {
+  sender: "client",
+  item: "request",
+  attempt: "送信",
+  processor: "App",
+  store: "DB",
+  ack: "response を返す",
+};
+
+const BATCH: Words = {
+  sender: "Queue",
+  item: "Item",
+  attempt: "配信",
+  processor: "Worker",
+  store: "Storage",
+  ack: "ack を返す",
+};
+
+/** 到着が続く構成は Web の呼び名、始めに全量がある構成は batch の呼び名で書く。 */
+export function wordsOf(spec: Spec): Words {
+  switch (spec.workload.kind) {
+    case "open":
+      return WEB;
+    case "backlog":
+      return BATCH;
   }
 }
 
@@ -53,7 +96,7 @@ export function requirementLabel(requirement: Requirement): string {
     case "latency":
       return `Latency ${decimal(slo.threshold * 1000, 3)} ms 以内が ${percent(slo.objective)}`;
     case "completion":
-      return `Completion ${count(slo.deadline)} 秒まで`;
+      return `Completion ${clock(slo.deadline)} までに完了`;
   }
 }
 
@@ -84,21 +127,21 @@ function loadLabel(load: Load): string {
   }
 }
 
-function faultLabel(fault: Fault): string {
+function faultLabel(fault: Fault, words: Words): string {
   switch (fault) {
     case "processorCrash":
-      return "App 1 台停止";
+      return `${words.processor} 1 台停止`;
     case "storeFailure":
-      return "DB の障害";
+      return `${words.store} の障害`;
   }
 }
 
-function timedFaultLabel({ fault, at }: TimedFault): string {
+function timedFaultLabel({ fault, at }: TimedFault, words: Words): string {
   switch (at.kind) {
     case "at":
-      return `${decimal(at.time, 3)} 秒に ${faultLabel(fault)}`;
+      return `${decimal(at.time, 3)} 秒に ${faultLabel(fault, words)}`;
     case "sweep":
-      return `${faultLabel(fault)} を ${count(at.points)} 通りの時刻で`;
+      return `${faultLabel(fault, words)}を ${count(at.points)} 通りの時刻で`;
   }
 }
 
@@ -123,7 +166,9 @@ export function scenarioLabel(spec: Spec, index: number): string {
   const faults =
     scenario.faults.length === 0
       ? "障害なし"
-      : scenario.faults.map(timedFaultLabel).join("、");
+      : scenario.faults
+          .map((fault) => timedFaultLabel(fault, wordsOf(spec)))
+          .join("、");
   return `${loadLabel(scenario.load)} ${loadRate(spec, scenario.load)}、${faults}`;
 }
 
@@ -152,18 +197,31 @@ export function observedText(observed: Observed): string {
       return `${share(observed.succeeded, observed.arrivals)} が閾値以内 (${count(observed.succeeded)} / ${count(observed.arrivals)} 件)`;
     case "incident":
       return allowanceText(observed.allowance);
+    case "duplicates":
+      return `重複 ${count(observed.count)} 件`;
+    case "lost":
+      return `欠損 ${count(observed.count)} 件`;
     case "completion":
-      break;
+      return `${completionText(observed.completion)}${worstText(observed.worst_fault_times)}`;
   }
-  const { completion } = observed;
+}
+
+function completionText(completion: Completion): string {
   switch (completion.kind) {
     case "at":
-      return `${count(completion.time)} 秒に完了`;
+      return `${clock(completion.time)} に完了`;
     case "afterMaxSeconds":
       return "365 日を過ぎて完了";
     case "never":
       return "完了しない";
   }
+}
+
+/** 時刻を変えて試した障害のうち、完了がいちばん遅くなった時刻。試していなければ、何も足さない。 */
+function worstText(times: readonly number[]): string {
+  return times.length === 0
+    ? ""
+    : `。いちばん遅くなる障害の時刻は ${times.map(clock).join(" と ")} (同じ遅さなら早いほう)`;
 }
 
 export type Pair = { readonly label: string; readonly value: string };
@@ -197,10 +255,10 @@ export function computedPair(
   }
 }
 
-export function checkedText(outcome: CheckOutcome): string {
+export function checkedText(outcome: CheckOutcome, words: Words): string {
   const { processor_crashes: crashes, store_failures: failures } =
     outcome.bounds;
-  const bounds = `停止 ${count(crashes)} 回、DB の障害 ${count(failures)} 回までの範囲で`;
+  const bounds = `停止 ${count(crashes)} 回、${words.store} の障害 ${count(failures)} 回までの範囲で`;
   switch (outcome.kind) {
     case "holds":
       return `${bounds} ${count(outcome.states)} 状態をすべて調べた。違反はない。`;
@@ -211,24 +269,25 @@ export function checkedText(outcome: CheckOutcome): string {
   }
 }
 
-export function actionText(action: Action): string {
+export function actionText(action: Action, words: Words): string {
+  const { sender, item, attempt, processor, store, ack } = words;
   switch (action.kind) {
     case "dispatch":
-      return `request ${count(action.item)} を送信する`;
+      return `${item} ${count(action.item)} を${attempt}する`;
     case "giveUp":
-      return `client が request ${count(action.item)} をあきらめる`;
+      return `${sender} が ${item} ${count(action.item)} をあきらめる`;
     case "start":
-      return `App ${count(action.processor)} が送信 ${count(action.attempt)} の処理を始める`;
+      return `${processor} ${count(action.processor)} が${attempt} ${count(action.attempt)} の処理を始める`;
     case "effect":
-      return `送信 ${count(action.attempt)} が DB に書き込む`;
+      return `${attempt} ${count(action.attempt)} が ${store} に書き込む`;
     case "ack":
-      return `送信 ${count(action.attempt)} が response を返す`;
+      return `${attempt} ${count(action.attempt)} が ${ack}`;
     case "crash":
-      return `App ${count(action.processor)} が止まる`;
+      return `${processor} ${count(action.processor)} が止まる`;
     case "replicate":
-      return `request ${count(action.item)} の書き込みが複製に届く`;
+      return `${item} ${count(action.item)} の書き込みが複製に届く`;
     case "storeFail":
-      return "DB の応答中の node が失われる";
+      return `${store} の応答中の node が失われる`;
     case "storeRecover":
       return "残った node が応答を始める";
   }
@@ -263,9 +322,19 @@ export function assumptionStatus(spec: Spec, assumption: Assumption): Status {
   }
 }
 
-/** 一覧の 1 行に出す、根拠の要約。 */
+/**
+ * 一覧の 1 行に出す、根拠の要約。
+ *
+ * 検査の結果があれば、それを書く。判定を決めるのは検査で、場面の件数は添えるだけだからである。
+ */
 export function summary(finding: Finding): string {
   const kinds = evidenceKinds(finding).join("、");
+  const [first] = finding.evidence;
+  if (first?.kind === "checked") {
+    return first.outcome.kind === "violated"
+      ? `${kinds}: ${count(first.outcome.trace.length)} 手の反例`
+      : `${kinds}: ${count(first.outcome.states)} 状態`;
+  }
   const scenes = finding.evidence.filter(
     (evidence) => evidence.kind === "simulated",
   );
@@ -273,16 +342,7 @@ export function summary(finding: Finding): string {
     const failing = scenes.filter(({ verdict }) => verdict === "notMet");
     return `${kinds}: ${count(scenes.length)} 場面のうち ${count(failing.length)} 場面が満たさない`;
   }
-  const [first] = finding.evidence;
-  switch (first?.kind) {
-    case "checked":
-      return first.outcome.kind === "violated"
-        ? `${kinds}: ${count(first.outcome.trace.length)} 手の反例`
-        : `${kinds}: ${count(first.outcome.states)} 状態`;
-    case "computed":
-      return `${kinds}: ${computedPair(first).value}`;
-    case "simulated":
-    case undefined:
-      return kinds;
-  }
+  return first?.kind === "computed"
+    ? `${kinds}: ${computedPair(first).value}`
+    : kinds;
 }

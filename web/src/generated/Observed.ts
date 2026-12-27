@@ -7,4 +7,13 @@ export type Observed =
   | { kind: "steady"; failed: number; arrivals: number }
   | { kind: "incident"; allowance: IncidentAllowance }
   | { kind: "within"; succeeded: number; arrivals: number }
-  | { kind: "completion"; completion: Completion };
+  | {
+      kind: "completion";
+      completion: Completion;
+      /**
+       * `Sweep` の障害ごとに 1 つ、場面に書いた順。完了がいちばん遅くなった組の、障害の時刻。
+       */
+      worst_fault_times: Array<number>;
+    }
+  | { kind: "duplicates"; count: number }
+  | { kind: "lost"; count: number };

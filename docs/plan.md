@@ -59,7 +59,7 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 | P9 | `crates/assess/`、`crates/wasm/`、`crates/check/src/lib.rs`、`Cargo.lock`、`web/src/generated/`、`web/src/engine/`、`web/src/app/`、`web/e2e/`、`fixtures/assess/`、`Makefile`、`README.md`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
 | P10 | `prototype/ui/`、`docs/plan.md` |
 | P11 | `web/`、`crates/template/`、`crates/wasm/`、`.github/dependabot.yml`、`README.md`、`docs/adr/`、`docs/plan.md` |
-| P12 | 同上のうち batch の画面 |
+| P12 | `web/`、`crates/sim/`、`crates/assess/`、`crates/template/`、`crates/model/`、`crates/wasm/`、`fixtures/`、`Makefile`、`README.md`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
 | P13 | `.github/workflows/pages.yml`、`Makefile`、`web/licenses.py`、`web/vite.config.ts`、`web/playwright.config.ts`、`web/e2e/`、`web/src/ui/Screen.tsx`、`README.md`、`docs/adr/`、`docs/plan.md` |
 | P14 | `prototype/` |
 | H1 | `issue/`、`.github/ISSUE_TEMPLATE/`、`.claude/skills/issue/`、`Makefile`、`.github/workflows/ci.yml` の issue job、`docs/adr/`、`docs/plan.md` |
@@ -287,15 +287,16 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 
 ## P12 `feat(ui): batch template screen`
 
-- [ ] 待つ相手: P11
-- [ ] 作るもの: batch テンプレートの入力と、完了時刻の表示
-- [ ] 見える結果: checkpoint を外すと、Completion が NotMet になり、最悪の障害時刻が示される
-- [ ] 単体: P11 と同じ規則
-- [ ] 実物 1: checkpoint を外す。Completion が NotMet になれば合格
-- [ ] 実物 2: 冪等を外す。重複の件数が 1 以上で表示されれば合格
-- [ ] 実物 3: axe の違反が 0。スクリーンショットが基準と一致する
-- [ ] 性能: P11 と同じ指標と値
+- [x] 待つ相手: P11
+- [x] 作るもの: batch テンプレートの入力と、完了時刻の表示。入力は、テンプレートの言葉で書き、URL の `#batch=` に置く (ADR-0036)。画面の「構成」の見出しで、Web と batch を切り替える
+- [x] 見える結果: checkpoint を外すと、Completion が NotMet になり、最悪の障害時刻が示される。シミュレーターが、完了がいちばん遅くなった障害の時刻を返すようにした (ADR-0034)。画面は「06:58:53 に完了。いちばん遅くなる障害の時刻は 00:41:34 (同じ遅さなら早いほう)」と出す
+- [x] 単体: P11 と同じ規則。Vitest は 173 件。`domain` と store を 1 か所ずつ壊した 24 通りは、どれも落ちた。Rust は 415 件。cargo-mutants は、変更した 7 つのファイルの 166 通りで、見逃しが 0 件
+- [x] 実物 1: checkpoint を外す。Completion が NotMet になれば合格。なった
+- [x] 実物 2: 冪等を外す。重複の件数が 1 以上で表示されれば合格。「重複 1 件」と出た。件数は所見に載せるが、判定には使わない (ADR-0035)
+- [ ] 実物 3: axe の違反が 0。スクリーンショットが基準と一致する。手元では、どちらも通った。スクリーンショットが CI の機械で一致することは、プルリクエストの CI で確かめる
+- [x] 性能: P11 と同じ指標と値。入力を変えてから所見が描き直されるまで、冪等の切り替え 20 回で、中央値 0.83 秒、95% 点 0.85 秒、最大 0.86 秒。予算は 3 秒
 - [ ] レビュー待ち: merge の前に運用者が見る
+- [ ] 公開の URL で batch の画面を開いて確かめる。配信のあとの確認 (`verify`) は、Web の画面だけを開く
 
 ## P13 `chore(deploy): GitHub Pages`
 

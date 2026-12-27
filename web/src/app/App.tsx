@@ -1,31 +1,71 @@
 import { useSyncExternalStore } from "react";
 import {
+  type BatchField,
+  type BatchTextField,
+  batchFieldAt,
+} from "../domain/batchForm";
+import {
   type Field,
   type NumberField,
   fieldAt,
   violationText,
 } from "../domain/webForm";
 import type { SpecError } from "../generated/SpecError";
-import type { FieldErrors } from "../ui/Inputs";
-import { type Problem, Screen } from "../ui/Screen";
+import { type Form, type Problem, Screen } from "../ui/Screen";
 import type { Store, View } from "./store";
 
-/** 入力欄に結び付く誤りを、欄ごとの文にする。同じ欄の 2 つ目からは捨てる。 */
-function fieldErrors(
-  unreadable: readonly NumberField[],
+/**
+ * 入力欄に結び付く誤りを、欄ごとの文にする。同じ欄の 2 つ目からは捨てる。
+ *
+ * `fieldAt` は、誤りの場所に当たる欄を返す。`unreadable` は、数として読めなかった欄。
+ */
+function fieldErrors<F extends string>(
+  fieldAt: (path: string) => F | undefined,
+  unreadable: readonly F[],
   errors: readonly SpecError[],
-): FieldErrors {
-  const texts = new Map<Field, string>();
+  unreadableText: string,
+): Readonly<Partial<Record<F, string>>> {
+  const texts: Partial<Record<F, string>> = {};
   for (const { path, violation } of errors) {
     const field = fieldAt(path);
-    if (field !== undefined && !texts.has(field)) {
-      texts.set(field, violationText(violation));
+    if (field !== undefined && texts[field] === undefined) {
+      texts[field] = violationText(violation);
     }
   }
   for (const field of unreadable) {
-    texts.set(field, "数を書く。");
+    texts[field] = unreadableText;
   }
-  return Object.fromEntries(texts);
+  return texts;
+}
+
+function form(view: View, store: Store): Form | undefined {
+  if (view.batch !== undefined) {
+    return {
+      kind: "batch",
+      draft: view.batch.draft,
+      errors: fieldErrors<BatchField>(
+        batchFieldAt,
+        view.batch.unreadable satisfies readonly BatchTextField[],
+        view.errors,
+        "数か、05:30 の形の時刻を書く。",
+      ),
+      onChange: store.editBatch,
+    };
+  }
+  if (view.draft !== undefined) {
+    return {
+      kind: "web",
+      draft: view.draft,
+      errors: fieldErrors<Field>(
+        fieldAt,
+        view.unreadable satisfies readonly NumberField[],
+        view.errors,
+        "数を書く。",
+      ),
+      onChange: store.edit,
+    };
+  }
+  return undefined;
 }
 
 function problem({ path, violation }: SpecError): Problem {
@@ -33,12 +73,12 @@ function problem({ path, violation }: SpecError): Problem {
 }
 
 /** 入力欄の下に出せない誤り。URL の構成の誤りは、入力欄がないので、すべてここに出す。 */
-function problems({ errors, unreadableUrl }: View): readonly Problem[] {
+function problems({ batch, errors, unreadableUrl }: View): readonly Problem[] {
   const inUrl = unreadableUrl?.kind === "invalid" ? unreadableUrl.errors : [];
-  return [
-    ...inUrl,
-    ...errors.filter(({ path }) => fieldAt(path) === undefined),
-  ].map(problem);
+  const at = batch === undefined ? fieldAt : batchFieldAt;
+  return [...inUrl, ...errors.filter(({ path }) => at(path) === undefined)].map(
+    problem,
+  );
 }
 
 function notice({ crashed, unreadableUrl }: View): string | undefined {
@@ -61,14 +101,13 @@ export function App({ store }: { readonly store: Store }) {
   return (
     <Screen
       spec={view.spec}
-      draft={view.draft}
-      fieldErrors={fieldErrors(view.unreadable, view.errors)}
+      form={form(view, store)}
       problems={problems(view)}
       assessed={view.assessed}
       changes={view.changes}
       busy={view.busy}
       notice={notice(view)}
-      onChange={store.edit}
+      onTemplate={store.choose}
       onReset={store.reset}
     />
   );

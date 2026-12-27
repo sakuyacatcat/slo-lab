@@ -1,4 +1,5 @@
 mod assess;
+mod batch;
 mod check;
 mod default_spec;
 pub mod dto;
@@ -36,4 +37,14 @@ pub fn assess(json: &str) -> String {
 #[wasm_bindgen(js_name = defaultWebSpec)]
 pub fn default_web_spec() -> String {
     default_spec::default_web_spec()
+}
+
+#[wasm_bindgen(js_name = batchSpec)]
+pub fn batch_spec(json: &str) -> String {
+    batch::batch_spec(json)
+}
+
+#[wasm_bindgen(js_name = defaultBatchSpec)]
+pub fn default_batch_spec() -> String {
+    batch::default_batch_spec()
 }

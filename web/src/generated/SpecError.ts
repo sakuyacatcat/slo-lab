@@ -4,6 +4,7 @@ import type { Violation } from "./Violation";
 export type SpecError = {
   /**
    * 項目の場所。`scenarios[2].faults[0].at` の形をしている。
+   * batch テンプレートの入力を断ったときは、`BatchInput` の field の名前である。
    */
   path: string;
   violation: Violation;

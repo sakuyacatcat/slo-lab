@@ -194,3 +194,17 @@ impl Attempts {
         self.0
     }
 }
+
+/// `u32` のどれかと等しい数だけを、その整数にする。小数、負の数、`u32` に収まらない数、NaN は `None`。
+pub fn whole(number: f64) -> Option<u32> {
+    // `f64` を `u32` に直す手段は `as` しかない。`number` 以下で最大の整数を、上の桁から決める。
+    let floor = (0..u32::BITS).rev().fold(0, |floor, bit| {
+        let next = floor + (1 << bit);
+        if f64::from(next) <= number {
+            next
+        } else {
+            floor
+        }
+    });
+    (f64::from(floor) == number).then_some(floor)
+}

@@ -7,16 +7,42 @@ import ContentLayout from "@cloudscape-design/components/content-layout";
 import Grid from "@cloudscape-design/components/grid";
 import Header from "@cloudscape-design/components/header";
 import Link from "@cloudscape-design/components/link";
+import SegmentedControl from "@cloudscape-design/components/segmented-control";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import type { ReactNode } from "react";
 import type { Change } from "../domain/change";
+import type { BatchDraft } from "../domain/batchForm";
 import type { WebDraft } from "../domain/webForm";
 import type { Finding } from "../generated/Finding";
 import type { Spec } from "../generated/Spec";
+import { type BatchFieldErrors, BatchInputs } from "./BatchInputs";
 import { Diagram } from "./Diagram";
 import { Findings } from "./Findings";
 import { type FieldErrors, Inputs } from "./Inputs";
+
+/** 入力欄を持つ構成の種類。 */
+export type Template = "web" | "batch";
+
+const TEMPLATES: readonly { readonly id: Template; readonly text: string }[] = [
+  { id: "web", text: "Web" },
+  { id: "batch", text: "batch" },
+];
+
+/** いまの構成の入力欄。テンプレートごとに、中身と誤りの形が違う。 */
+export type Form =
+  | {
+      readonly kind: "web";
+      readonly draft: WebDraft;
+      readonly errors: FieldErrors;
+      readonly onChange: (draft: WebDraft) => void;
+    }
+  | {
+      readonly kind: "batch";
+      readonly draft: BatchDraft;
+      readonly errors: BatchFieldErrors;
+      readonly onChange: (draft: BatchDraft) => void;
+    };
 
 /** 入力欄に結び付かない誤り。場所と文。 */
 export type Problem = { readonly path: string; readonly text: string };
@@ -24,9 +50,8 @@ export type Problem = { readonly path: string; readonly text: string };
 export type ScreenProps = {
   /** 構成図に描く構成。まだ読み込んでいなければ `undefined`。 */
   readonly spec: Spec | undefined;
-  /** Web テンプレートの形でない構成には、入力欄を出せない。 */
-  readonly draft: WebDraft | undefined;
-  readonly fieldErrors: FieldErrors;
+  /** テンプレートの入力から作った構成でなければ、入力欄を出せない。 */
+  readonly form: Form | undefined;
   readonly problems: readonly Problem[];
   /** 所見と、その所見を出した構成。 */
   readonly assessed:
@@ -35,9 +60,19 @@ export type ScreenProps = {
   readonly busy: boolean;
   /** 画面全体を止める知らせ。URL の構成が読めない、エンジンが止まった、など。 */
   readonly notice: string | undefined;
-  readonly onChange: (draft: WebDraft) => void;
+  /** テンプレートが選ばれた。その既定の構成を開く。 */
+  readonly onTemplate: (template: Template) => void;
   readonly onReset: () => void;
 };
+
+function Fields({ form }: { readonly form: Form }) {
+  switch (form.kind) {
+    case "web":
+      return <Inputs {...form} />;
+    case "batch":
+      return <BatchInputs {...form} />;
+  }
+}
 
 /** 構成の列。根拠を開いて下に送っても、画面に留まる。 */
 function Sticky({ children }: { readonly children: ReactNode }) {
@@ -99,8 +134,9 @@ function Requirements({
 
 /** 画面の全体。左から、構成の入力、構成図、要求ごとの所見を並べる。 */
 export function Screen(props: ScreenProps) {
-  const { spec, draft, fieldErrors, problems, notice } = props;
-  const stale = problems.length > 0 || Object.keys(fieldErrors).length > 0;
+  const { spec, form, problems, notice } = props;
+  const stale =
+    problems.length > 0 || Object.keys(form?.errors ?? {}).length > 0;
   return (
     <AppLayout
       toolsHide
@@ -149,19 +185,38 @@ export function Screen(props: ScreenProps) {
               ]}
             >
               <Sticky>
-                <Container header={<Header variant="h2">構成</Header>}>
-                  {draft === undefined ? (
+                <Container
+                  header={
+                    <Header
+                      variant="h2"
+                      actions={
+                        <SegmentedControl
+                          label="テンプレート"
+                          selectedId={form?.kind ?? null}
+                          options={[...TEMPLATES]}
+                          onChange={({ detail }) => {
+                            const chosen = TEMPLATES.find(
+                              ({ id }) => id === detail.selectedId,
+                            );
+                            if (chosen !== undefined) {
+                              props.onTemplate(chosen.id);
+                            }
+                          }}
+                        />
+                      }
+                    >
+                      構成
+                    </Header>
+                  }
+                >
+                  {form === undefined ? (
                     <Box color="text-status-inactive">
                       {spec === undefined
                         ? "構成を読み込んでいる。"
-                        : "この構成は Web テンプレートの形ではないので、入力欄を出せない。"}
+                        : "この構成は、テンプレートの入力から作ったものではないので、入力欄を出せない。"}
                     </Box>
                   ) : (
-                    <Inputs
-                      draft={draft}
-                      errors={fieldErrors}
-                      onChange={props.onChange}
-                    />
+                    <Fields form={form} />
                   )}
                 </Container>
               </Sticky>

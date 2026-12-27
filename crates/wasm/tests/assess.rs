@@ -416,9 +416,21 @@ mod dto_finding {
                     json!({ "kind": "within", "succeeded": 13, "arrivals": 14 }),
                 ),
                 (
-                    Observed::Completion(Completion::At(seconds(15.5))),
-                    json!({ "kind": "completion", "completion": { "kind": "at", "time": 15.5 } }),
+                    Observed::Completion {
+                        completion: Completion::At(seconds(15.5)),
+                        worst_fault_times: vec![seconds(15.25), seconds(15.75)],
+                    },
+                    json!({
+                        "kind": "completion",
+                        "completion": { "kind": "at", "time": 15.5 },
+                        "worst_fault_times": [15.25, 15.75],
+                    }),
                 ),
+                (
+                    Observed::Duplicates(18),
+                    json!({ "kind": "duplicates", "count": 18 }),
+                ),
+                (Observed::Lost(19), json!({ "kind": "lost", "count": 19 })),
                 (
                     allowance(IncidentAllowance::BaselineOverBudget {
                         failed: 16,
@@ -464,7 +476,7 @@ mod dto_finding {
                 ] {
                     let simulated = Evidence::Simulated {
                         scenario: 23,
-                        observed,
+                        observed: observed.clone(),
                         verdict,
                     };
                     assert_eq!(
@@ -624,8 +636,13 @@ mod dto_finding {
                         incident,
                     }
                 ),
-                (counts(), completion)
-                    .prop_map(|(counts, completion)| Simulated::Backlog { counts, completion }),
+                (counts(), completion, vec(seconds(), 0..3)).prop_map(
+                    |(counts, completion, worst_fault_times)| Simulated::Backlog {
+                        counts,
+                        completion,
+                        worst_fault_times,
+                    }
+                ),
             ]
         }
 

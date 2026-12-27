@@ -37,3 +37,6 @@
 | [0031](0031-default-web-peak-300-five-apps.md) | 既定の Web は、ピーク 300 req/s、App 5 台にする | 採用 |
 | [0032](0032-web-screen-state-and-layout.md) | 画面の状態は React の外に置き、値の規則は画面に書かない | 採用 |
 | [0033](0033-pages-deploy-and-notices.md) | 画面は main に入るたびに GitHub Pages に配り、公開した URL で確かめる | 採用 |
+| [0034](0034-sweep-reports-worst-fault-times.md) | シミュレーターは、完了がいちばん遅くなった障害の時刻を返す | 採用 |
+| [0035](0035-show-simulated-counts-without-judging.md) | 重複と欠損の件数は、所見に載せるが、判定には使わない | 採用 |
+| [0036](0036-batch-screen-takes-template-input.md) | batch の画面は、テンプレートの入力を受け取り、URL に入力を置く | 採用 |

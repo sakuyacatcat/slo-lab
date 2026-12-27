@@ -28,11 +28,12 @@ rust-lint: ## clippy をかける。警告も失敗にする
 rust-test: ## テストを走らせる
 	cargo test --locked
 
-fixtures-write: ## fixtures/spec の既定の構成と、fixtures/check と、fixtures/sim と、fixtures/assess を書き直す。検査ではない
+fixtures-write: ## fixtures/spec の既定の構成と、fixtures/check、fixtures/sim、fixtures/assess、fixtures/batch を書き直す。検査ではない
 	WRITE_FIXTURES=1 cargo test --locked --package slo-wasm --test parse_spec -- テンプレートの既定の構成
 	WRITE_FIXTURES=1 cargo test --locked --package slo-wasm --test check -- 判定表の構成と_fixtures
 	WRITE_FIXTURES=1 cargo test --locked --package slo-wasm --test simulate -- 入力と応答が_fixtures
 	WRITE_FIXTURES=1 cargo test --locked --package slo-wasm --test assess -- 入力と応答が_fixtures
+	WRITE_FIXTURES=1 cargo test --locked --package slo-wasm --test batch -- fixtures_batch
 
 rust-deny: ## 依存の版の重複、ライセンス、取得元を確かめる
 	cargo deny check bans licenses sources

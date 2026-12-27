@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { webSpec } from "../domain/sample";
-import { hashOf } from "../domain/url";
+import { type BatchDraft, batchDraftOf } from "../domain/batchForm";
+import { batchInput, batchSpec, webSpec } from "../domain/sample";
+import { batchHashOf, hashOf } from "../domain/url";
 import { type WebDraft, draftOf } from "../domain/webForm";
 import type { AssessRequest } from "../generated/AssessRequest";
 import type { AssessResponse } from "../generated/AssessResponse";
+import type { BatchInput } from "../generated/BatchInput";
+import type { BatchResponse } from "../generated/BatchResponse";
 import type { Finding } from "../generated/Finding";
 import type { SpecResponse } from "../generated/SpecResponse";
 import type { Verdict } from "../generated/Verdict";
@@ -21,6 +24,12 @@ const ok = (verdict: Verdict): AssessResponse => ({
   value: [finding(verdict)],
 });
 
+/** `input` を読んで、見本の構成を作ったという答え。 */
+const builtFrom = (input: BatchInput): BatchResponse => ({
+  kind: "ok",
+  value: { input, spec: batchSpec },
+});
+
 /** エンジンと外の世界の代わり。応答と時計を、テストが手で進める。 */
 function harness(hash = "") {
   const assessed: AssessRequest[] = [];
@@ -29,12 +38,25 @@ function harness(hash = "") {
   const hashes: string[] = [];
   const timers: (() => void)[] = [];
   let spec: SpecResponse = { kind: "ok", value: webSpec };
+  /** batchSpec に渡された文字列。 */
+  const built: string[] = [];
+  /** batchSpec の答え。渡された文字列は読まない。 */
+  let batch = builtFrom(batchInput);
   const store = createStore(
     {
       defaultWebSpec: () => Promise.resolve(spec),
       parseSpec: (json) => {
         parsed.push(json);
         return Promise.resolve(spec);
+      },
+      defaultBatchSpec: () =>
+        Promise.resolve({
+          kind: "ok",
+          value: { input: batchInput, spec: batchSpec },
+        }),
+      batchSpec: (json) => {
+        built.push(json);
+        return Promise.resolve(batch);
       },
       assess: (request) => {
         assessed.push(request);
@@ -69,8 +91,12 @@ function harness(hash = "") {
     hashes,
     timers,
     flush,
+    built,
     respond: (response: SpecResponse) => {
       spec = response;
+    },
+    respondBatch: (response: BatchResponse) => {
+      batch = response;
     },
     /** `index` 番目の assess に答える。 */
     answer: async (index: number, response: AssessResponse) => {
@@ -94,6 +120,10 @@ function draft(changed: Partial<WebDraft>): WebDraft {
     expect.unreachable("見本は Web テンプレートの形");
   }
   return { ...result.value, ...changed };
+}
+
+function batchDraft(changed: Partial<BatchDraft>): BatchDraft {
+  return { ...batchDraftOf(batchInput), ...changed };
 }
 
 describe("createStore", () => {
@@ -303,6 +333,8 @@ describe("createStore", () => {
         {
           defaultWebSpec: () => Promise.reject(new Error("worker")),
           parseSpec: () => Promise.reject(new Error("worker")),
+          defaultBatchSpec: () => Promise.reject(new Error("worker")),
+          batchSpec: () => Promise.reject(new Error("worker")),
           assess: () => Promise.reject(new Error("worker")),
         },
         { hash: () => "", replaceHash: () => {}, later: () => () => {} },
@@ -312,6 +344,161 @@ describe("createStore", () => {
         await Promise.resolve();
       }
       expect(store.view()).toMatchObject({ crashed: true, busy: false });
+    });
+  });
+
+  describe("batch テンプレートは、入力を URL に置き、入力から作った構成の所見を求める", () => {
+    it("同値分割: batch の入力のある URL → その文字列をエンジンに読ませ、入力欄と構成を開き、所見が出たら同じ入力を URL に書く", async () => {
+      const text = JSON.stringify(batchInput);
+      const { store, built, parsed, assessed, hashes, answer, flush } = harness(
+        batchHashOf(batchInput),
+      );
+      store.start();
+      await flush();
+      expect(built).toEqual([text]);
+      expect(parsed).toEqual([]);
+      expect(store.view()).toMatchObject({
+        spec: batchSpec,
+        draft: undefined,
+        batch: { draft: batchDraftOf(batchInput), unreadable: [] },
+      });
+      expect(assessed).toEqual([{ spec: batchSpec, seed: 1 }]);
+      await answer(0, ok("met"));
+      expect(hashes).toEqual([batchHashOf(batchInput)]);
+    });
+    it("同値分割: エンジンが URL の入力を断る → 誤りを覚え、入力欄を作らず、assess を呼ばない", async () => {
+      const { store, assessed, respondBatch, flush } = harness("#batch=%7B");
+      respondBatch({ kind: "err", error: { kind: "invalidJson" } });
+      store.start();
+      await flush();
+      expect(store.view()).toMatchObject({
+        batch: undefined,
+        unreadableUrl: { kind: "invalidJson" },
+        busy: false,
+      });
+      expect(assessed).toEqual([]);
+    });
+    it("状態遷移: Web を開いたあとで batch を選び、Web を選び直す → batch の既定の入力欄になり、選び直すと Web の入力欄に戻る", async () => {
+      const { store, answer, flush } = harness();
+      store.start();
+      await answer(0, ok("met"));
+      store.choose("batch");
+      await flush();
+      expect(store.view()).toMatchObject({
+        spec: batchSpec,
+        draft: undefined,
+        batch: { draft: batchDraftOf(batchInput) },
+      });
+      store.choose("web");
+      await flush();
+      expect(store.view()).toMatchObject({ spec: webSpec, batch: undefined });
+      expect(store.view().draft).toEqual(draft({}));
+    });
+    it("状態遷移: checkpoint を外す → 入力が止まってから、間隔が null の入力で構成を作り、その構成の所見を求め、その入力を URL に書く", async () => {
+      const {
+        store,
+        built,
+        assessed,
+        hashes,
+        respondBatch,
+        answer,
+        settle,
+        flush,
+      } = harness();
+      store.choose("batch");
+      await answer(0, ok("met"));
+      const input = { ...batchInput, checkpoint_interval: null };
+      respondBatch(builtFrom(input));
+      const edited = batchDraft({ checkpoint: false });
+      store.editBatch(edited);
+      await flush();
+      expect(built).toEqual([]);
+      expect(store.view().batch).toEqual({ draft: edited, unreadable: [] });
+      await settle();
+      expect(built).toEqual([JSON.stringify(input)]);
+      expect(assessed).toHaveLength(2);
+      await answer(1, ok("notMet"));
+      expect(hashes).toEqual([batchHashOf(batchInput), batchHashOf(input)]);
+      expect(store.view().changes).toEqual([
+        { kind: "verdict", from: "met", to: "notMet" },
+      ]);
+    });
+    it("状態遷移: 時刻でない文字を期限に書く → エンジンを呼ばず、その欄を覚え、所見は前のまま", async () => {
+      const { store, built, answer, settle } = harness();
+      store.choose("batch");
+      await answer(0, ok("met"));
+      store.editBatch(batchDraft({ deadline: "6 時" }));
+      await settle();
+      expect(built).toEqual([]);
+      expect(store.view()).toMatchObject({
+        batch: { unreadable: ["deadline"] },
+        busy: false,
+        assessed: { spec: batchSpec },
+      });
+    });
+    it("状態遷移: エンジンが入力を検証で断る → 誤りを覚え、assess を呼ばず、URL と所見は前のまま。直すと誤りが消える", async () => {
+      const { store, assessed, hashes, respondBatch, answer, settle } =
+        harness();
+      store.choose("batch");
+      await answer(0, ok("met"));
+      const errors = [
+        { path: "workers", violation: { kind: "zero" as const } },
+      ];
+      respondBatch({ kind: "err", error: { kind: "invalid", errors } });
+      store.editBatch(batchDraft({ workers: "0" }));
+      await settle();
+      expect(store.view()).toMatchObject({ errors, busy: false });
+      expect(assessed).toHaveLength(1);
+      expect(hashes).toEqual([batchHashOf(batchInput)]);
+      respondBatch(builtFrom({ ...batchInput, workers: 4 }));
+      store.editBatch(batchDraft({ workers: "4" }));
+      await settle();
+      await answer(1, ok("met"));
+      expect(store.view().errors).toEqual([]);
+    });
+    it("状態遷移: 先の入力の所見が、あとの入力の所見より遅れて届く → 捨てて、あとの入力の所見だけを出す", async () => {
+      const { store, built, assessed, answer, settle } = harness();
+      store.choose("batch");
+      await answer(0, ok("met"));
+      store.editBatch(batchDraft({ workers: "4" }));
+      await settle();
+      store.editBatch(batchDraft({ workers: "5" }));
+      await settle();
+      expect(built).toHaveLength(2);
+      expect(assessed).toHaveLength(3);
+      await answer(2, ok("notMet"));
+      await answer(1, ok("undetermined"));
+      expect(store.view().assessed?.findings[0]?.verdict).toBe("notMet");
+      expect(store.view().busy).toBe(false);
+    });
+    it("状態遷移: Web の所見が出たあとで batch を選ぶ → 前の構成の所見を消し、batch の所見には違いの印を付けない", async () => {
+      const { store, answer, flush } = harness();
+      store.start();
+      await answer(0, ok("met"));
+      store.choose("batch");
+      await flush();
+      expect(store.view().assessed).toBeUndefined();
+      await answer(1, ok("notMet"));
+      expect(store.view().changes).toEqual([{ kind: "same" }]);
+    });
+    it("状態遷移: batch を開いているときに reset → batch の既定の入力欄に戻る", async () => {
+      const { store, answer, settle, flush } = harness();
+      store.choose("batch");
+      await answer(0, ok("met"));
+      store.editBatch(batchDraft({ workers: "9" }));
+      await settle();
+      store.reset();
+      await flush();
+      expect(store.view().batch?.draft).toEqual(batchDraftOf(batchInput));
+    });
+    it("同値分割: Web を開いているときに editBatch を呼ぶ → 何もしない", async () => {
+      const { store, built, answer, settle } = harness();
+      store.start();
+      await answer(0, ok("met"));
+      store.editBatch(batchDraft({}));
+      await settle();
+      expect(built).toEqual([]);
+      expect(store.view().batch).toBeUndefined();
     });
   });
 });
