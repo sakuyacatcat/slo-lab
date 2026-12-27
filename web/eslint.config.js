@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import vitest from "@vitest/eslint-plugin";
 import { defineConfig, globalIgnores, includeIgnoreFile } from "eslint/config";
+import reactHooks from "eslint-plugin-react-hooks";
 import tseslint from "typescript-eslint";
 
 const everywhere = [
@@ -172,6 +173,11 @@ export default defineConfig(
       "no-restricted-syntax": ["error", ...everywhere, ...pureCore],
       "no-undef": "error",
     },
+  },
+  {
+    // React の部品。hook の呼び方と、描画の中の副作用を調べる (ADR-0007)。
+    files: ["src/**/*.tsx"],
+    extends: [reactHooks.configs.flat.recommended],
   },
   {
     files: ["src/**/*.test.ts"],
