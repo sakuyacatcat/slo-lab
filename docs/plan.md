@@ -11,7 +11,7 @@
 
 - [x] `rustup` と、`cargo-deny`、`wasm-pack`、`cargo-mutants` を入れる。入れ方は ADR-0013 にある。そのあとリポジトリの中で `rustup toolchain install` を実行する。
 - [ ] GitHub で、main への merge に `ci-ok` の成功を必須にする。P1 のあとに設定する。
-- [ ] GitHub Pages を有効にする。P13 の前に設定する。
+- [x] GitHub Pages を有効にする。P13 の前に設定する。リポジトリを public にし、配信元を GitHub Actions にした。
 
 ## PR の一覧と着地の順番
 
@@ -60,7 +60,7 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 | P10 | `prototype/ui/`、`docs/plan.md` |
 | P11 | `web/`、`crates/template/`、`crates/wasm/`、`.github/dependabot.yml`、`README.md`、`docs/adr/`、`docs/plan.md` |
 | P12 | 同上のうち batch の画面 |
-| P13 | `.github/workflows/pages.yml` |
+| P13 | `.github/workflows/pages.yml`、`Makefile`、`web/licenses.py`、`web/vite.config.ts`、`web/playwright.config.ts`、`web/e2e/`、`web/src/ui/Screen.tsx`、`README.md`、`docs/adr/`、`docs/plan.md` |
 | P14 | `prototype/` |
 | H1 | `issue/`、`.github/ISSUE_TEMPLATE/`、`.claude/skills/issue/`、`Makefile`、`.github/workflows/ci.yml` の issue job、`docs/adr/`、`docs/plan.md` |
 
@@ -282,7 +282,7 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 - [x] 実物 4: axe の違反が 0。スクリーンショットが基準と一致する。axe は CI でも通った。文字を含めたスクリーンショットは、CI で 1,189 画素ずれて落ちた。文字を透明にして、枠、線、色、配置を比べる形にした (ADR-0032)。commit `a622694` の CI で一致した
 - [x] 性能: 指標は、入力を変えてから `Finding` が描き替わるまでの時間。Playwright で 20 回測り、95 パーセンタイルを採る。3 秒を超えたら失敗。1.87 秒だった
 - [x] 未確認だった点を確かめる: `.tsx` と React の部品を含むコードに、lint と依存の規則が当たる (ADR-0018)。canary を 3 件足し、71 件になった
-- [ ] レビュー待ち: 操作を変えるので、merge の前に運用者が見る
+- [x] レビュー待ち: 操作を変えるので、merge の前に運用者が見る。運用者が merge を認めた
 - [ ] 画面が呼ばなくなった `echo` を、エンジンから消す (ADR-0019、ADR-0032)
 
 ## P12 `feat(ui): batch template screen`
@@ -299,15 +299,15 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 
 ## P13 `chore(deploy): GitHub Pages`
 
-- [ ] 待つ相手: P11、GitHub Pages の有効化
-- [ ] 作るもの: main への merge で Pages に配信する workflow
-- [ ] 先に決める: Vite の base の指定。今は `/` でビルドしている (ADR-0019)
-- [ ] 配る Wasm に入っている外部の crate (`libm`、`serde` など) のライセンスの表示を用意する (ADR-0026)
-- [ ] 見える結果: 公開の URL で SLO Lab が開く
-- [ ] 単体: workflow の構文検査
-- [ ] 実物: 公開の URL に対して、P11 の実物 1 を走らせる
-- [ ] 性能: 指標は、最初の表示までに転送する量。Playwright で測る。2 MB を超えたら失敗
-- [ ] レビュー待ち: 外に公開する。開始の前に運用者が確認する
+- [x] 待つ相手: P11、GitHub Pages の有効化
+- [x] 作るもの: main への merge で Pages に配信する workflow。判断は ADR-0033 にある
+- [x] 先に決める: Vite の base の指定。今は `/` でビルドしている (ADR-0019)。`./` にした。ファイルは互いを相対パスで指し、置き場所の名前をどこにも書かない
+- [x] 配る Wasm に入っている外部の crate (`libm`、`serde` など) のライセンスの表示を用意する (ADR-0026)。`web/licenses.py` が、npm の 44 個と Rust の 24 個のライセンスを 1 つのファイルにする。画面の「ライセンス」から開ける
+- [ ] 見える結果: 公開の URL で SLO Lab が開く。main に入れたあとの最初の配信で確かめる
+- [x] 単体: workflow の構文検査。actionlint 1.7.12 は、3 つの workflow に指摘を出さなかった。`needs` を存在しない job の名前に変えると、指摘を出した
+- [ ] 実物: 公開の URL に対して、P11 の実物 1 を走らせる。workflow の `verify` job が、配信のたびに走らせる。手元では、サブパスの下に置いた同じファイルで通った。公開の URL では、最初の配信で確かめる
+- [ ] 性能: 指標は、最初の表示までに転送する量。Playwright で測る。2 MB を超えたら失敗。`verify` job が測る。gzip をかけた大きさの合計は約 694 kB である。公開の URL での実測は、最初の配信で確かめる
+- [x] レビュー待ち: 外に公開する。開始の前に運用者が確認する。運用者がリポジトリを public にし、Pages を有効にした
 
 ## P14 `chore: delete throwaway prototypes`
 

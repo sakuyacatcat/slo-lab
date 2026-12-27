@@ -3,7 +3,7 @@
 .PHONY: help check \
 	rust rust-fmt rust-lint rust-test rust-deny rust-canary fixtures-write \
 	web web-gen web-gen-write web-fmt web-lint web-typecheck web-arch web-test web-canary \
-	e2e e2e-test \
+	e2e e2e-test e2e-deployed web-build \
 	issue issue-forms issue-forms-write issue-canary \
 	scheduled scheduled-rest scheduled-pbt scheduled-rust-pbt scheduled-rust-mutants scheduled-rust-advisories scheduled-web-audit
 
@@ -82,8 +82,15 @@ web-canary: ## わざと破った規則が、すべて報告されることを�
 
 e2e: e2e-test ## ビルドした画面の検査をすべて走らせる。CI の e2e job はこれを呼ぶ
 
-e2e-test: $(WASM) ## 画面をビルドしてブラウザで開き、表示を確かめる
+web-build: $(WASM) ## 配るファイルを web/dist に作る。Pages の workflow はこれを呼ぶ
 	cd web && node_modules/.bin/vite build
+	python3 web/licenses.py > web/dist/licenses.txt
+
+e2e-test: web-build ## 画面をビルドしてブラウザで開き、表示を確かめる
+	cd web && node_modules/.bin/playwright test --config playwright.config.ts
+
+# 検査ではない。公開した URL を E2E_BASE_URL に渡して、Pages の workflow が配信のあとに呼ぶ。
+e2e-deployed: ## 公開した画面をブラウザで開き、動くことと、転送する量を確かめる
 	cd web && node_modules/.bin/playwright test --config playwright.config.ts
 
 issue: issue-forms issue-canary ## issue の道具の検査をすべて走らせる。CI の issue job はこれを呼ぶ

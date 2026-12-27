@@ -1,0 +1,82 @@
+name: pages
+
+# main に入った画面を GitHub Pages に配り、公開した URL で動くことを確かめる (ADR-0033)。
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 配信は 1 つずつ行う。走っている配信は、途中で止めない。
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  WASM_PACK_VERSION: 0.15.2
+  WASM_PACK_SHA256: 2de6f571dc0dcaa5e141930310b2ac63be16d93712f74897c110399a16203adf
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the toolchain in rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Install wasm-pack
+        working-directory: ${{ runner.temp }}
+        run: |
+          name="wasm-pack-v${WASM_PACK_VERSION}-x86_64-unknown-linux-musl"
+          curl -fsSLO "https://github.com/wasm-bindgen/wasm-pack/releases/download/v${WASM_PACK_VERSION}/${name}.tar.gz"
+          echo "${WASM_PACK_SHA256}  ${name}.tar.gz" | sha256sum --check
+          tar -xzf "${name}.tar.gz" -C "$HOME/.cargo/bin" --strip-components=1 "${name}/wasm-pack"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .wasm-pack-cache
+          key: wasm-bindgen-cli-${{ runner.os }}-${{ env.WASM_PACK_VERSION }}-${{ hashFiles('crates/wasm/Cargo.toml') }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - run: npm ci
+        working-directory: web
+      # 配るファイルの作り方は Makefile にだけ書く。画面のテストが開くのと同じファイルである。
+      - run: make web-build
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: web/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  # 公開した URL を実物のブラウザで開く。落ちても配信は取り消さない。落ちたことが、この workflow の失敗として見える。
+  verify:
+    needs: deploy
+    runs-on: ubuntu-24.04
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright-browsers
+      E2E_BASE_URL: ${{ needs.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - run: npm ci
+        working-directory: web
+      - run: node_modules/.bin/playwright install --with-deps --only-shell chromium
+        working-directory: web
+      - run: make e2e-deployed
