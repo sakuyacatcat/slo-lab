@@ -80,7 +80,7 @@ mod workspace_edges {
             name: "slo-sim",
             internal: &["slo-model", "slo-kernel"],
             external: &["libm"],
-            external_in_tests: &[],
+            external_in_tests: &["proptest"],
         },
         Row {
             name: "slo-assess",

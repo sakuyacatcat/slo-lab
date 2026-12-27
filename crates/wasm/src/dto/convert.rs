@@ -4,11 +4,13 @@ use slo_check as check;
 use slo_kernel as kernel;
 use slo_model as model;
 use slo_model::unvalidated as raw;
+use slo_sim as sim;
 
 use super::{
-    AckOrder, Action, CheckOutcome, CheckOutcomes, Delivery, Fault, FaultBounds, FaultTime, Load,
-    Number, Pool, Redelivery, Replication, Scenario, ServiceTime, Slo, Spec, SpecError, Stage,
-    Store, StoreNodes, TimedFault, ValueType, Violation, Workload,
+    AckOrder, Action, CheckOutcome, CheckOutcomes, Completion, Counts, Delivery, Fault,
+    FaultBounds, FaultTime, Incident, Load, Number, Pool, Recovery, Redelivery, Replication,
+    Scenario, ServiceTime, Simulated, Slo, Spec, SpecError, Stage, Store, StoreNodes, TimedFault,
+    ValueType, Violation, Within, Workload,
 };
 
 impl From<Number> for f64 {
@@ -494,6 +496,85 @@ impl From<kernel::Action> for Action {
             kernel::Action::Replicate(item) => Action::Replicate { item: item.0 },
             kernel::Action::StoreFail => Action::StoreFail,
             kernel::Action::StoreRecover => Action::StoreRecover,
+        }
+    }
+}
+
+impl From<sim::Simulated> for Simulated {
+    fn from(simulated: sim::Simulated) -> Simulated {
+        match simulated {
+            sim::Simulated::Open {
+                observed_seconds,
+                counts,
+                incident,
+            } => Simulated::Open {
+                observed_seconds,
+                counts: counts.into(),
+                incident: incident.map(Into::into),
+            },
+            sim::Simulated::Backlog { counts, completion } => Simulated::Backlog {
+                counts: counts.into(),
+                completion: completion.into(),
+            },
+        }
+    }
+}
+
+impl From<sim::Counts> for Counts {
+    fn from(counts: sim::Counts) -> Counts {
+        Counts {
+            arrivals: counts.arrivals,
+            succeeded: counts.succeeded,
+            gave_up: counts.gave_up,
+            pending: counts.pending,
+            duplicates: counts.duplicates,
+            lost: counts.lost,
+            within: counts.within.into_iter().map(Into::into).collect(),
+            live_timeouts: counts.live_timeouts,
+        }
+    }
+}
+
+impl From<sim::Within> for Within {
+    fn from(within: sim::Within) -> Within {
+        Within {
+            threshold: within.threshold.get(),
+            succeeded: within.succeeded,
+        }
+    }
+}
+
+impl From<sim::Incident> for Incident {
+    fn from(incident: sim::Incident) -> Incident {
+        Incident {
+            baseline_failures: incident.baseline_failures,
+            recovery: incident.recovery.into(),
+        }
+    }
+}
+
+impl From<sim::Recovery> for Recovery {
+    fn from(recovery: sim::Recovery) -> Recovery {
+        match recovery {
+            sim::Recovery::Recovered {
+                after,
+                extra_failures,
+            } => Recovery::Recovered {
+                after: after.get(),
+                extra_failures,
+            },
+            sim::Recovery::DoesNotRecover => Recovery::DoesNotRecover,
+            sim::Recovery::FaultNotReached => Recovery::FaultNotReached,
+        }
+    }
+}
+
+impl From<sim::Completion> for Completion {
+    fn from(completion: sim::Completion) -> Completion {
+        match completion {
+            sim::Completion::At(time) => Completion::At { time: time.get() },
+            sim::Completion::AfterMaxSeconds => Completion::AfterMaxSeconds,
+            sim::Completion::Never => Completion::Never,
         }
     }
 }

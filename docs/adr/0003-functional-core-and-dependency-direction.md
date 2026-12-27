@@ -1,6 +1,6 @@
 # ADR-0003: 関数型コアと命令型シェルに分け、依存の向きをディレクトリで固定する
 
-- 状態: 採用。Rust の canary の置き場所は ADR-0014 で、Rust 側の守らせる仕組みは ADR-0015 で、TypeScript 側の守らせる仕組みは ADR-0018 で改めた。`e2e` と Wasm の出力の扱いは ADR-0019 にある。テストでだけ使ってよい外部の crate の列は ADR-0023 で足した。`slo-model`、`slo-template`、`slo-kernel`、`slo-check`、`slo-wasm` は `proptest` をテストでだけ使う
+- 状態: 採用。Rust の canary の置き場所は ADR-0014 で、Rust 側の守らせる仕組みは ADR-0015 で、TypeScript 側の守らせる仕組みは ADR-0018 で改めた。`e2e` と Wasm の出力の扱いは ADR-0019 にある。テストでだけ使ってよい外部の crate の列は ADR-0023 で足した。`slo-wasm` のほか、コアの 5 つの crate (`slo-model`、`slo-template`、`slo-kernel`、`slo-check`、`slo-sim`) は `proptest` をテストでだけ使う
 - 日付: 2026-12-25
 
 ## 背景

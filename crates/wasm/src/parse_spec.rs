@@ -1,16 +1,24 @@
+use serde::de::DeserializeOwned;
 use serde_json::error::Category;
 use slo_model::{Spec, validate};
 
 use crate::dto::{self, ParseError, SpecResponse};
 
-pub(crate) fn parse(json: &str) -> Result<Spec, ParseError> {
-    let spec: dto::Spec = serde_json::from_str(json).map_err(|error| match error.classify() {
+pub(crate) fn read<T: DeserializeOwned>(json: &str) -> Result<T, ParseError> {
+    serde_json::from_str(json).map_err(|error| match error.classify() {
         Category::Data => ParseError::WrongShape,
         Category::Io | Category::Syntax | Category::Eof => ParseError::InvalidJson,
-    })?;
+    })
+}
+
+pub(crate) fn validated(spec: dto::Spec) -> Result<Spec, ParseError> {
     validate(&spec.into()).map_err(|errors| ParseError::Invalid {
         errors: errors.into_iter().map(Into::into).collect(),
     })
+}
+
+pub(crate) fn parse(json: &str) -> Result<Spec, ParseError> {
+    validated(read(json)?)
 }
 
 pub fn parse_spec(json: &str) -> String {

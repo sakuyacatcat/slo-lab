@@ -7,6 +7,6 @@ mod store;
 mod transition;
 
 pub use action::{Action, AttemptId, ItemId, ProcId};
-pub use property::{all_done, no_duplicate_effect, no_lost_acked_work};
+pub use property::{all_done, lost_acked_work, no_duplicate_effect, no_lost_acked_work};
 pub use state::{Attempt, Outcome, Phase, State};
 pub use transition::{Timing, apply, enabled, guard};

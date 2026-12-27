@@ -5,6 +5,7 @@ import type { Result } from "../domain/result";
 import type { CheckOutcomes } from "../generated/CheckOutcomes";
 import type { ParseError } from "../generated/ParseError";
 import type { Spec } from "../generated/Spec";
+import { clientOnThisThread } from "./client-on-this-thread";
 import { parseCheckResponse } from "./parse";
 
 const files = import.meta.glob<string>("../../../fixtures/check/*/*.json", {
@@ -17,22 +18,7 @@ const inputs = Object.keys(files).filter((path) =>
 );
 
 await init({ module_or_path: fetch(wasm) });
-
-// Node には Web Worker がない。worker.ts を同じスレッドで動かし、client.ts の依頼を渡す。
-Object.assign(globalThis, {
-  self: globalThis,
-  onmessage: null,
-  reportError: (error: unknown) => {
-    throw error;
-  },
-  Worker: class {
-    postMessage(data: string, ports: MessagePort[]) {
-      self.onmessage?.(new MessageEvent("message", { data, ports }));
-    }
-  },
-});
-await import("./worker");
-const { check } = await import("./client");
+const { check } = await clientOnThisThread();
 
 /** 処理役 2 台、crash 1 回まで、retry あり、冪等なし。 */
 const retryWithoutIdempotency: Spec = {

@@ -2,7 +2,7 @@
 
 use std::env;
 
-use slo_wasm::dto::{CheckResponse, Spec, SpecResponse};
+use slo_wasm::dto::{CheckResponse, SimulateRequest, SimulateResponse, Spec, SpecResponse};
 use slo_wasm::echo::{EchoRequest, EchoResponse};
 use ts_rs::{Config, ExportError, TS};
 
@@ -12,5 +12,7 @@ fn main() -> Result<(), ExportError> {
     EchoResponse::export_all(&config)?;
     Spec::export_all(&config)?;
     SpecResponse::export_all(&config)?;
-    CheckResponse::export_all(&config)
+    CheckResponse::export_all(&config)?;
+    SimulateRequest::export_all(&config)?;
+    SimulateResponse::export_all(&config)
 }

@@ -11,6 +11,8 @@ mod guard;
 #[cfg(test)]
 mod is_fault;
 #[cfg(test)]
+mod lost_acked_work;
+#[cfg(test)]
 mod no_duplicate_effect;
 #[cfg(test)]
 mod no_lost_acked_work;

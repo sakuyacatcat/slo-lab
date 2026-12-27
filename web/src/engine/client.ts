@@ -1,12 +1,15 @@
 import type { CheckResponse } from "../generated/CheckResponse";
 import type { EchoRequest } from "../generated/EchoRequest";
 import type { EchoResponse } from "../generated/EchoResponse";
+import type { SimulateRequest } from "../generated/SimulateRequest";
+import type { SimulateResponse } from "../generated/SimulateResponse";
 import type { Spec } from "../generated/Spec";
 import type { SpecResponse } from "../generated/SpecResponse";
 import {
   type Call,
   parseCheckResponse,
   parseEchoResponse,
+  parseSimulateResponse,
   parseSpecResponse,
 } from "./parse";
 
@@ -46,5 +49,14 @@ export async function parseSpec(json: string): Promise<SpecResponse> {
 export async function check(spec: Spec): Promise<CheckResponse> {
   return parseCheckResponse(
     await send({ name: "check", request: JSON.stringify(spec) }),
+  );
+}
+
+/** 結果は、`request.spec` の `scenarios` と同じ順に並ぶ。 */
+export async function simulate(
+  request: SimulateRequest,
+): Promise<SimulateResponse> {
+  return parseSimulateResponse(
+    await send({ name: "simulate", request: JSON.stringify(request) }),
   );
 }

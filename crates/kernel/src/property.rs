@@ -1,3 +1,4 @@
+use std::cell::LazyCell;
 use std::collections::BTreeSet;
 
 use crate::action::ItemId;
@@ -11,20 +12,27 @@ pub fn no_duplicate_effect(state: &State) -> bool {
         .is_none_or(|effects| effects.values().all(|&count| count <= 1))
 }
 
-/// `NoLostAckedWork`。結末が成功の Item はどれも、応答中の node に effect が残っているか、
-/// まだ effect していない生きた attempt を持つ。
-pub fn no_lost_acked_work(state: &State) -> bool {
-    let effect_to_come: BTreeSet<_> = state
-        .live
-        .iter()
-        .filter(|(_, attempt)| !matches!(attempt.phase, Phase::Effected(_)))
-        .map(|(_, attempt)| attempt.item)
-        .collect();
+/// 失われた Item。結末が成功なのに、応答中の node に effect がなく、まだ effect していない生きた attempt もない。
+pub fn lost_acked_work(state: &State) -> impl Iterator<Item = ItemId> {
+    let effect_to_come = LazyCell::new(|| -> BTreeSet<_> {
+        state
+            .live
+            .iter()
+            .filter(|(_, attempt)| !matches!(attempt.phase, Phase::Effected(_)))
+            .map(|(_, attempt)| attempt.item)
+            .collect()
+    });
     state
         .items
         .iter()
         .filter(|(_, item)| item.outcome == Some(Outcome::Succeeded))
-        .all(|(&item, _)| state.effects(item) > 0 || effect_to_come.contains(&item))
+        .map(|(&item, _)| item)
+        .filter(move |item| state.effects(*item) == 0 && !effect_to_come.contains(item))
+}
+
+/// `NoLostAckedWork`。失われた Item がない。
+pub fn no_lost_acked_work(state: &State) -> bool {
+    lost_acked_work(state).next().is_none()
 }
 
 /// すべての Item が成功し、effect が残っている。`AlwaysCompletable` が行き先にする状態。

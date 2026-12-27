@@ -12,7 +12,7 @@
     },
     "pool": {
       "replicas": 2,
-      "concurrency": 4,
+      "concurrency": 3,
       "service": {
         "kind": "exponential",
         "mean": 0.02

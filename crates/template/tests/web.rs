@@ -9,7 +9,7 @@ mod web {
             normal_traffic: Rate::try_new(200.0).unwrap(),
             peak_traffic: Rate::try_new(450.0).unwrap(),
             app_replicas: Count::try_new(3).unwrap(),
-            app_concurrency: Count::try_new(4).unwrap(),
+            app_concurrency: Count::try_new(3).unwrap(),
             mean_processing_time: Seconds::try_new(0.02).unwrap(),
             client_timeout: Seconds::try_new(1.0).unwrap(),
             max_attempts: Attempts::try_new(2).unwrap(),
@@ -55,7 +55,7 @@ mod web {
                     },
                     pool: raw::Pool {
                         replicas: 3.0,
-                        concurrency: 4.0,
+                        concurrency: 3.0,
                         service: raw::ServiceTime::Exponential { mean: 0.02 },
                     },
                     store: raw::Store {

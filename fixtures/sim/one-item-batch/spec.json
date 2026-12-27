@@ -1,0 +1,54 @@
+{
+  "stage": {
+    "delivery": {
+      "max_attempts": 5,
+      "redelivery": {
+        "kind": "visibility",
+        "timeout": 120.0
+      },
+      "ack": {
+        "kind": "afterEffect",
+        "effect_at": 0.0
+      }
+    },
+    "pool": {
+      "replicas": 3,
+      "concurrency": 1,
+      "service": {
+        "kind": "exponential",
+        "mean": 1.0
+      }
+    },
+    "store": {
+      "nodes": {
+        "kind": "standby",
+        "replication": {
+          "kind": "sync"
+        },
+        "failover": 0.0
+      },
+      "idempotent_effect": true
+    }
+  },
+  "workload": {
+    "kind": "backlog",
+    "items": 1,
+    "start": 0.0
+  },
+  "slos": [
+    {
+      "kind": "completion",
+      "deadline": 21600.0
+    }
+  ],
+  "faults": {
+    "processor_crashes": 1,
+    "store_failures": 0
+  },
+  "scenarios": [
+    {
+      "load": "backlog",
+      "faults": []
+    }
+  ]
+}

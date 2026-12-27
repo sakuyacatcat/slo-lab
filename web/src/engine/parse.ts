@@ -1,10 +1,11 @@
 import type { CheckResponse } from "../generated/CheckResponse";
 import type { EchoResponse } from "../generated/EchoResponse";
+import type { SimulateResponse } from "../generated/SimulateResponse";
 import type { SpecResponse } from "../generated/SpecResponse";
 
 /** Worker への依頼。`name` は Wasm の関数の名前、`request` はそれに渡す JSON。 */
 export type Call = {
-  readonly name: "echo" | "parseSpec" | "check";
+  readonly name: "echo" | "parseSpec" | "check" | "simulate";
   readonly request: string;
 };
 
@@ -22,4 +23,8 @@ export function parseSpecResponse(json: string): SpecResponse {
 
 export function parseCheckResponse(json: string): CheckResponse {
   return JSON.parse(json) as CheckResponse;
+}
+
+export function parseSimulateResponse(json: string): SimulateResponse {
+  return JSON.parse(json) as SimulateResponse;
 }
