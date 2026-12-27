@@ -190,10 +190,27 @@ struct Finding {
 	assumptions: Vec<Assumption>,
 }
 
+enum Requirement { NoDuplicateEffect, NoLostAckedWork, AlwaysCompletable, Capacity, Slo(Slo) }
+
 enum Evidence {
-	Computed { value: f64 },
-	Simulated { estimate: Estimate, scenario: Scenario, seeds: u32 }, // Estimate は mean, min, max
+	Computed { quantity: Quantity, value: f64 },       // 値は有限
+	Simulated { scenario: u32, observed: Observed },   // scenario は Spec の scenarios の添字。seed は 1 つ
 	Checked(CheckOutcome),
+}
+
+enum Quantity {
+	CapacityAfterCrashes,             // 処理役が FaultBounds の回数だけ止まったあとの処理能力
+	ErrorBudgetSeconds,               // 期間 × (1 − 目標)
+	ErrorBudgetItems { load: Load },  // 到着率 × 期間 × (1 − 目標)
+	RecoveryMargin { load: Load },    // 処理能力 − max_attempts × 到着率
+}
+
+enum Observed {
+	NotMeasured,                              // Item が 1 つも到着しなかった、など
+	Steady { failed: u32, arrivals: u32 },    // 障害のない場面で、成功しなかった Item
+	Incident(IncidentAllowance),
+	Within { succeeded: u32, arrivals: u32 }, // 閾値以内に成功した Item
+	Completion(Completion),                   // At(Seconds) | AfterMaxSeconds | Never
 }
 
 enum CheckOutcome {
@@ -203,12 +220,15 @@ enum CheckOutcome {
 }
 
 struct Assumption { kind: AssumptionKind, tested: Tested }
+enum AssumptionKind { TimelyTimeouts, RestoredBetweenIncidents }
 enum Tested {
 	NotTested,
 	Held,
-	Broken { times: u32, scenario: Scenario },
+	Broken { times: u32, scenario: u32 },
 }
 ```
+
+最初の版は、`Simulated` が平均と幅を持つ `Estimate` と seed の数を持ち、場面を写しで持っていた。seed を 1 つにしたこと、割合を件数の組で持つこと、場面を添字で指すことは [ADR-0028](adr/0028-findings-from-one-seed-and-baseline-first.md) で決めた。
 
 要求と根拠の対応は次のとおり。1 つの `Finding` が、根拠の示す範囲を超えた主張をしない。
 
@@ -219,10 +239,12 @@ checker は、訪れる状態の数に上限を持つ。上限は 100,000 状態
 | 二重書き込み禁止 | `Checked(NoDuplicateEffect)` | 違反なし |
 | データ消失なし | `Checked(NoLostAckedWork)` | 違反なし |
 | 受理した仕事を障害で失わない構造 | `Checked(AlwaysCompletable)` と、試した仮定 | 違反なし。仮定が破れた場面は `Broken` として並べる |
-| 処理能力 | `Computed` | 障害後の処理能力がピーク負荷以上 |
+| 処理能力 | `Computed` | 障害後の処理能力がピーク負荷以上。到着が続く workload にだけある |
 | Availability | `Simulated`。場面ごとの `IncidentAllowance` | 下の節 |
 | Latency | `Simulated`。全 Item のうち閾値以内に成功した割合 | 全場面で目標以上 |
 | Completion | `Simulated`。`Sweep` の最悪の完了時刻 | 全 Item が成功し、最悪でも期限以内 |
+
+場面ごとの判定のうち、いちばん悪いものを `Finding` の判定にする。測れなかった場面が 1 つでもあり、満たさない場面がなければ、`Undetermined` である。
 
 Web では、あきらめた request は Availability が数える。batch では、あきらめた Item が 1 つでもあれば Completion は NotMet になる。`AlwaysCompletable` が成り立つ構成でも、時間の設定が悪ければ Item は失われる。そのとき Completion は simulator の根拠で NotMet になり、構造の `Finding` は仮定が `Broken` と表示される。
 
@@ -234,12 +256,15 @@ Web では、あきらめた request は Availability が数える。batch で�
 
 ```rust
 enum IncidentAllowance {
-	BaselineOverBudget { bad_ratio: Ratio }, // 障害なしで予算を超える
-	DoesNotRecover { observed: Seconds },    // 障害のあと、混雑が解けない
-	Unlimited,                               // この障害は Item を失わない
-	AtMost(u32),                             // 期間内にこの回数まで
+	BaselineOverBudget { failed: u32, arrivals: u32 }, // 障害なしで予算を超える
+	DoesNotRecover { observed_seconds: u32 },          // 障害のあと、混雑が解けない
+	FaultNotReached { observed_seconds: u32 },         // 障害の時刻より前に、実行の上限に届いた
+	Unlimited,                                         // この障害は Item を失わない
+	AtMost { times: u32, lost: u32, recovered_after: Seconds }, // 期間内にこの回数まで
 }
 ```
+
+障害のある場面は、先に障害なしの実行の失敗を読む。予算を超えていれば `BaselineOverBudget` と答え、回復したかどうかは読まない。順番の理由は [ADR-0028](adr/0028-findings-from-one-seed-and-baseline-first.md) にある。
 
 200 req/s、30 日、99.95% のバジェットは 259,200 requests である。Web の既定の構成 (App 3 台、retry 2 回、DB は同期複製) での結果は次のとおり。
 

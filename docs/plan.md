@@ -56,7 +56,7 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 | P6 | `crates/kernel/` |
 | P7 | `crates/check/`、`fixtures/check/` |
 | P8 | `crates/sim/`、`fixtures/sim/` |
-| P9 | `crates/assess/`、`crates/wasm/src/`、`web/src/generated/`、`fixtures/assess/` |
+| P9 | `crates/assess/`、`crates/wasm/`、`crates/check/src/lib.rs`、`Cargo.lock`、`web/src/generated/`、`web/src/engine/`、`web/src/app/`、`web/e2e/`、`fixtures/assess/`、`Makefile`、`README.md`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
 | P10 | `prototype/ui/` |
 | P11 | `web/src/domain/`、`web/src/ui/`、`web/src/app/`、`web/e2e/` |
 | P12 | 同上のうち batch の画面 |
@@ -212,7 +212,7 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 - [x] 性能: 指標は既定の Web の `Spec` の検査時間と状態数。release ビルドで測る。200 ms を超えたら失敗。状態数は記録する。1.0 ミリ秒で、276、276、63 状態だった
 - [x] 変異テスト: 生き残り 0。`slo-check` と `slo-wasm` で 88 個を試し、見逃しは 0 だった
 - [ ] 不具合: 処理役の数が多いと、上限に届くまでの時間が延びる。1,000 台で約 1 秒、10,000 台で約 10 秒である。値の型は 1,000,000 台まで受け入れる。処理役の数の上限を下げるか、仕事量に上限を置く (ADR-0025)
-- [ ] 先に決める: 「Item は 1 個」という数を、境界から `slo-check` に移す。P9 で所見を作るときに扱う (ADR-0025)
+- [x] 先に決める: 「Item は 1 個」という数を、境界から `slo-check` に移す。P9 で所見を作るときに扱う (ADR-0025)。`slo-check` の定数 `ITEMS` にした (ADR-0028)
 
 ## P8 `feat(sim): discrete-event simulator`
 
@@ -236,18 +236,21 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 
 ## P9 `feat(assess): findings and engine API`
 
-- [ ] 待つ相手: P7、P8
-- [ ] 作るもの: `Finding`、`IncidentAllowance`、回復の判定、`Sweep`、仮定の `Tested`。`simulate`、`check`、`assess` を Wasm から公開する
-- [ ] 先に決める: 「回復した」を所見にするとき、障害なしの実行の失敗 (`baseline_failures`) をどう読むか (ADR-0026)
-- [ ] 見える結果: `Spec` を渡すと、要求ごとの `Finding` の列が返る
-- [ ] 単体: design.md の Availability の表。5 つの場面が `AtMost`、`Unlimited`、`DoesNotRecover`、`BaselineOverBudget` に分かれる
-- [ ] 単体: visibility timeout が処理時間より短い構成で、構造の `Finding` の仮定が `Broken` になり、Completion が NotMet になる
-- [ ] 単体: Latency は、成功率 1.2% の場面で NotMet になる
-- [ ] 単体: 性質テスト。simulator が安全性の違反を観測した構成は、checker でも違反になる
-- [ ] 単体: JSON に無限大と NaN が出ない
-- [ ] 実物: 画面の開発者ツールから既定の Web の `Spec` を渡す。返った `Finding` の列に、根拠が空のものが 1 つもなければ合格
-- [ ] 性能: 指標は、ブラウザの Worker で既定の Web の `Spec` を `assess` する時間と、Wasm の gzip 後の大きさ。Playwright で測る。3 秒、500 kB を超えたら失敗
-- [ ] 変異テスト: 生き残り 0
+- [x] 待つ相手: P7、P8
+- [x] 作るもの: `Finding`、`IncidentAllowance`、回復の判定、`Sweep`、仮定の `Tested`。`simulate`、`check`、`assess` を Wasm から公開する。判断は ADR-0028 にある
+- [x] 先に決める: 「回復した」を所見にするとき、障害なしの実行の失敗 (`baseline_failures`) をどう読むか (ADR-0026)。回復より先に読む。予算を超えていれば、回復したかどうかは読まない (ADR-0028)
+- [x] 先に決める: seed をいくつ走らせるか。1 つにした。2 つ目は 3 秒の予算に入らない (ADR-0028)
+- [x] 見える結果: `Spec` を渡すと、要求ごとの `Finding` の列が返る。URL の `#spec=` に `seed=` を足すと、画面が所見を表示する
+- [x] 単体: design.md の Availability の表。5 つの場面が `AtMost`、`Unlimited`、`DoesNotRecover`、`BaselineOverBudget` に分かれる。DB failover は 5 回まで。retry なしは seed によって 24 回か 25 回になる
+- [x] 単体: visibility timeout が処理時間より短い構成で、構造の `Finding` の仮定が `Broken` になり、Completion が NotMet になる。仮定は 4 回破れた
+- [x] 単体: Latency は、成功率 1.2% の場面で NotMet になる
+- [x] 単体: 性質テスト。simulator が安全性の違反を観測した構成は、checker でも違反になる
+- [x] 単体: JSON に無限大と NaN が出ない。処理能力だけが無限大になりえた。`f64` の最大値に丸める
+- [x] 実物: 画面の開発者ツールから既定の Web の `Spec` を渡す。返った `Finding` の列に、根拠が空のものが 1 つもなければ合格。URL に `Spec` と seed を置き、ビルドした画面を Playwright で開いた。6 つの所見が返り、どれも根拠を持つ
+- [x] 性能: 指標は、ブラウザの Worker で既定の Web の `Spec` を `assess` する時間と、Wasm の gzip 後の大きさ。Playwright で測る。3 秒、500 kB を超えたら失敗。1.60 から 1.88 秒と、176,035 バイトだった
+- [x] 変異テスト: 生き残り 0。`slo-assess` は 89 個を試し、見逃しは 0 だった
+- [ ] 先に決める: 既定の Web の構成は、処理能力、Availability、Latency が NotMet になる。ピークの既定値が処理能力と同じ 450 req/s だからである。テンプレートの既定値か判定の決まりを見直すかを、P11 の前に運用者が決める (ADR-0028)
+- [ ] 先に決める: `Sweep` の最悪の障害時刻を、simulator の結果に足す。P12 の「最悪の障害時刻が示される」に要る (ADR-0028)
 
 ## P10 `prototype(ui): layout alternatives`
 
