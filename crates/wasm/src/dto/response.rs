@@ -1,13 +1,21 @@
 use serde::Serialize;
 use ts_rs::TS;
 
-use super::{Fault, Spec};
+use super::{CheckOutcomes, Fault, Spec};
 
 /// `web/src/domain/result.ts` の `Result` と同じ形。
 #[derive(Serialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SpecResponse {
     Ok { value: Box<Spec> },
+    Err { error: ParseError },
+}
+
+/// `web/src/domain/result.ts` の `Result` と同じ形。
+#[derive(Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum CheckResponse {
+    Ok { value: CheckOutcomes },
     Err { error: ParseError },
 }
 

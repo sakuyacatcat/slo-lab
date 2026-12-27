@@ -1,0 +1,1 @@
+{"kind":"ok","value":{"no_duplicate_effect":{"kind":"holds","bounds":{"processor_crashes":1,"store_failures":0},"states":42},"no_lost_acked_work":{"kind":"holds","bounds":{"processor_crashes":1,"store_failures":0},"states":42},"always_completable":{"kind":"violated","bounds":{"processor_crashes":1,"store_failures":0},"trace":[{"kind":"crash","processor":0}]}}}

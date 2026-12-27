@@ -222,6 +222,11 @@ version = "0.1.0"
 [[package]]
 name = "slo-check"
 version = "0.1.0"
+dependencies = [
+ "proptest",
+ "slo-kernel",
+ "slo-model",
+]
 
 [[package]]
 name = "slo-kernel"
@@ -257,6 +262,8 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
+ "slo-check",
+ "slo-kernel",
  "slo-model",
  "slo-template",
  "ts-rs",

@@ -212,7 +212,7 @@ enum Tested {
 
 要求と根拠の対応は次のとおり。1 つの `Finding` が、根拠の示す範囲を超えた主張をしない。
 
-checker は、訪れる状態の数に上限を持つ。違反を見つけないまま上限に届いたら `LimitReached` を返す。その `Finding` は `Undetermined` にする。境界の整数を `u32` までにすることと合わせて、[ADR-0022](adr/0022-boundary-integers-and-state-limit.md) で決めた。プロトタイプには上限がない。
+checker は、訪れる状態の数に上限を持つ。上限は 100,000 状態で、探索の進め方と合わせて [ADR-0025](adr/0025-checker-soundness-and-limit.md) にある。違反を見つけないまま上限に届いたら `LimitReached` を返す。その `Finding` は `Undetermined` にする。境界の整数を `u32` までにすることと合わせて、[ADR-0022](adr/0022-boundary-integers-and-state-limit.md) で決めた。プロトタイプには上限がない。
 
 | 要求 | 根拠 | Met の条件 |
 | --- | --- | --- |

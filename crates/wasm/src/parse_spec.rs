@@ -3,7 +3,7 @@ use slo_model::{Spec, validate};
 
 use crate::dto::{self, ParseError, SpecResponse};
 
-fn parse(json: &str) -> Result<Spec, ParseError> {
+pub(crate) fn parse(json: &str) -> Result<Spec, ParseError> {
     let spec: dto::Spec = serde_json::from_str(json).map_err(|error| match error.classify() {
         Category::Data => ParseError::WrongShape,
         Category::Io | Category::Syntax | Category::Eof => ParseError::InvalidJson,

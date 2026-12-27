@@ -1,12 +1,14 @@
 //! コアの型との変換。項目を写すだけにする。
 
+use slo_check as check;
+use slo_kernel as kernel;
 use slo_model as model;
 use slo_model::unvalidated as raw;
 
 use super::{
-    AckOrder, Delivery, Fault, FaultBounds, FaultTime, Load, Number, Pool, Redelivery, Replication,
-    Scenario, ServiceTime, Slo, Spec, SpecError, Stage, Store, StoreNodes, TimedFault, ValueType,
-    Violation, Workload,
+    AckOrder, Action, CheckOutcome, CheckOutcomes, Delivery, Fault, FaultBounds, FaultTime, Load,
+    Number, Pool, Redelivery, Replication, Scenario, ServiceTime, Slo, Spec, SpecError, Stage,
+    Store, StoreNodes, TimedFault, ValueType, Violation, Workload,
 };
 
 impl From<Number> for f64 {
@@ -442,6 +444,56 @@ impl From<model::OutOfRange> for ValueType {
             model::OutOfRange::Ratio => ValueType::Ratio,
             model::OutOfRange::Count => ValueType::Count,
             model::OutOfRange::Attempts => ValueType::Attempts,
+        }
+    }
+}
+
+impl From<check::CheckOutcomes> for CheckOutcomes {
+    fn from(outcomes: check::CheckOutcomes) -> CheckOutcomes {
+        CheckOutcomes {
+            no_duplicate_effect: outcomes.no_duplicate_effect.into(),
+            no_lost_acked_work: outcomes.no_lost_acked_work.into(),
+            always_completable: outcomes.always_completable.into(),
+        }
+    }
+}
+
+impl From<check::CheckOutcome> for CheckOutcome {
+    fn from(outcome: check::CheckOutcome) -> CheckOutcome {
+        match outcome {
+            check::CheckOutcome::Holds { bounds, states } => CheckOutcome::Holds {
+                bounds: bounds.into(),
+                states,
+            },
+            check::CheckOutcome::Violated { bounds, trace } => CheckOutcome::Violated {
+                bounds: bounds.into(),
+                trace: trace.into_iter().map(Into::into).collect(),
+            },
+            check::CheckOutcome::LimitReached { bounds, states } => CheckOutcome::LimitReached {
+                bounds: bounds.into(),
+                states,
+            },
+        }
+    }
+}
+
+impl From<kernel::Action> for Action {
+    fn from(action: kernel::Action) -> Action {
+        match action {
+            kernel::Action::Dispatch(item) => Action::Dispatch { item: item.0 },
+            kernel::Action::GiveUp(item) => Action::GiveUp { item: item.0 },
+            kernel::Action::Start(attempt, processor) => Action::Start {
+                attempt: attempt.0,
+                processor: processor.0,
+            },
+            kernel::Action::Effect(attempt) => Action::Effect { attempt: attempt.0 },
+            kernel::Action::Ack(attempt) => Action::Ack { attempt: attempt.0 },
+            kernel::Action::Crash(processor) => Action::Crash {
+                processor: processor.0,
+            },
+            kernel::Action::Replicate(item) => Action::Replicate { item: item.0 },
+            kernel::Action::StoreFail => Action::StoreFail,
+            kernel::Action::StoreRecover => Action::StoreRecover,
         }
     }
 }

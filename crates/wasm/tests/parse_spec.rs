@@ -1,4 +1,7 @@
 #[cfg(test)]
+mod shared;
+
+#[cfg(test)]
 mod defaults {
     use slo_model::{Attempts, Count, Rate, Ratio, Replication, Seconds, StoreNodes};
     use slo_template::{BatchInput, Records, WebInput, batch as batch_spec, web as web_spec};
@@ -64,21 +67,11 @@ mod defaults {
 mod property {
     use proptest::collection::vec;
     use proptest::prelude::*;
-    use proptest::test_runner::RngSeed;
     use slo_wasm::dto::{
         AckOrder, Delivery, Fault, FaultBounds, FaultTime, Load, Number, Pool, Redelivery,
         Replication, Scenario, ServiceTime, Slo, Spec, Stage, Store, StoreNodes, TimedFault,
         Workload,
     };
-
-    /// 環境変数 `PROPTEST_RNG_SEED` と `PROPTEST_CASES` は、この設定より優先される。
-    pub fn config() -> ProptestConfig {
-        ProptestConfig {
-            rng_seed: RngSeed::Fixed(20_261_225),
-            failure_persistence: None,
-            ..ProptestConfig::default()
-        }
-    }
 
     /// 規則を満たさない値も含む、JSON で書ける任意の `Spec`。
     pub fn spec() -> impl Strategy<Value = Spec> {
@@ -400,7 +393,8 @@ mod parse_spec {
         use serde_json::Value;
 
         use super::response;
-        use crate::property::{config, spec};
+        use crate::property::spec;
+        use crate::shared::config;
 
         /// `scenarios[2].faults[0].at` を `/scenarios/2/faults/0/at` にする。
         fn pointer(path: &str) -> String {
@@ -431,7 +425,8 @@ mod dto_spec {
         use proptest::prelude::*;
         use slo_wasm::dto::Spec;
 
-        use crate::property::{config, spec};
+        use crate::property::spec;
+        use crate::shared::config;
 
         proptest! {
             #![proptest_config(config())]
