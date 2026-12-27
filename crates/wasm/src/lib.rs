@@ -1,3 +1,4 @@
+mod check;
 pub mod dto;
 pub mod echo;
 mod parse_spec;
@@ -12,4 +13,9 @@ pub fn echo(request: &str) -> String {
 #[wasm_bindgen(js_name = parseSpec)]
 pub fn parse_spec(json: &str) -> String {
     parse_spec::parse_spec(json)
+}
+
+#[wasm_bindgen]
+pub fn check(json: &str) -> String {
+    check::check(json)
 }

@@ -25,3 +25,9 @@ pub struct CheckOutcomes {
 /// 1 回の探索で訪れる状態の数の上限。どの `u32` も正しい。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StateLimit(pub u32);
+
+impl StateLimit {
+    /// ブラウザの中で検査を終わらせる上限。ここで打ち切ると、Wasm で約 70 MB を使う。
+    /// 時間は処理役の数で延びる。100 台で約 0.6 秒、1 万台で約 10 秒かかる。
+    pub const BROWSER: StateLimit = StateLimit(100_000);
+}

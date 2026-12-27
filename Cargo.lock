@@ -262,6 +262,8 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
+ "slo-check",
+ "slo-kernel",
  "slo-model",
  "slo-template",
  "ts-rs",
