@@ -194,7 +194,7 @@ enum Requirement { NoDuplicateEffect, NoLostAckedWork, AlwaysCompletable, Capaci
 
 enum Evidence {
 	Computed { quantity: Quantity, value: f64 },       // 値は有限
-	Simulated { scenario: u32, observed: Observed },   // scenario は Spec の scenarios の添字。seed は 1 つ
+	Simulated { scenario: u32, observed: Observed, verdict: Verdict }, // scenario は Spec の scenarios の添字。seed は 1 つ
 	Checked(CheckOutcome),
 }
 
@@ -244,7 +244,7 @@ checker は、訪れる状態の数に上限を持つ。上限は 100,000 状態
 | Latency | `Simulated`。全 Item のうち閾値以内に成功した割合 | 全場面で目標以上 |
 | Completion | `Simulated`。`Sweep` の最悪の完了時刻 | 全 Item が成功し、最悪でも期限以内 |
 
-場面ごとの判定のうち、いちばん悪いものを `Finding` の判定にする。測れなかった場面が 1 つでもあり、満たさない場面がなければ、`Undetermined` である。
+場面ごとの判定は、根拠の `verdict` に入る ([ADR-0029](adr/0029-verdict-per-scene.md))。そのうち、いちばん悪いものを `Finding` の判定にする。測れなかった場面が 1 つでもあり、満たさない場面がなければ、`Undetermined` である。
 
 Web では、あきらめた request は Availability が数える。batch では、あきらめた Item が 1 つでもあれば Completion は NotMet になる。`AlwaysCompletable` が成り立つ構成でも、時間の設定が悪ければ Item は失われる。そのとき Completion は simulator の根拠で NotMet になり、構造の `Finding` は仮定が `Broken` と表示される。
 

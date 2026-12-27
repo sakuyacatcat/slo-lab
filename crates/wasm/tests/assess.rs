@@ -91,7 +91,8 @@ mod assess {
 
         /// `docs/design.md` の「Availability SLO の答え方」の表。場面は通常とピークの 3 つずつ。
         #[test]
-        fn 同値分割_既定の_web_なら_通常の負荷の停止は何回でも_failover_は5回まで() {
+        fn 同値分割_既定の_web_なら_通常の負荷の停止は何回でも_failover_は5回までで通常の3場面だけが_met()
+         {
             let findings = findings(spec("default-web"), 1);
             let evidence = findings[4]["evidence"].as_array().expect("根拠の列");
             let scenes: Vec<_> = evidence
@@ -106,6 +107,11 @@ mod assess {
             assert_eq!(
                 scenes[1]["observed"],
                 json!({ "kind": "incident", "allowance": { "kind": "unlimited" } })
+            );
+            let verdicts: Vec<_> = scenes.iter().map(|scene| &scene["verdict"]).collect();
+            assert_eq!(
+                verdicts,
+                ["met", "met", "met", "notMet", "notMet", "notMet"]
             );
             let failover = &scenes[2]["observed"]["allowance"];
             assert_eq!(
@@ -352,8 +358,8 @@ mod dto_finding {
         }
 
         #[test]
-        fn デシジョンテーブル_5通りの観測と5通りの回数の答え_なら_場面の添字とそれぞれの_kind_と数()
-        {
+        fn デシジョンテーブル_5通りの観測と5通りの回数の答えと3通りの判定_なら_場面の添字とそれぞれの_kind_と数と判定()
+         {
             let allowance = |allowance| Observed::Incident(allowance);
             let incident = |allowance: Value| json!({ "kind": "incident", "allowance": allowance });
             for (observed, expected) in [
@@ -413,11 +419,26 @@ mod dto_finding {
                     })),
                 ),
             ] {
-                let scenario = 23;
-                assert_eq!(
-                    copied(&finding(Evidence::Simulated { scenario, observed }))["evidence"],
-                    json!([{ "kind": "simulated", "scenario": 23, "observed": expected }])
-                );
+                for (verdict, name) in [
+                    (Verdict::Met, "met"),
+                    (Verdict::NotMet, "notMet"),
+                    (Verdict::Undetermined, "undetermined"),
+                ] {
+                    let simulated = Evidence::Simulated {
+                        scenario: 23,
+                        observed,
+                        verdict,
+                    };
+                    assert_eq!(
+                        copied(&finding(simulated))["evidence"],
+                        json!([{
+                            "kind": "simulated",
+                            "scenario": 23,
+                            "observed": expected,
+                            "verdict": name,
+                        }])
+                    );
+                }
             }
         }
 

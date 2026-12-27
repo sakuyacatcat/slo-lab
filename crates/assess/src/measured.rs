@@ -17,7 +17,12 @@ pub(crate) fn scenes(
     let (evidence, verdicts): (Vec<_>, Vec<_>) = (0..=u32::MAX)
         .zip(observed)
         .map(|(scenario, (observed, verdict))| {
-            (Evidence::Simulated { scenario, observed }, verdict)
+            let evidence = Evidence::Simulated {
+                scenario,
+                observed,
+                verdict,
+            };
+            (evidence, verdict)
         })
         .unzip();
     let worst = verdicts.into_iter().max();

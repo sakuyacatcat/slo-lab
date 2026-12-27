@@ -1,5 +1,5 @@
 use proptest::test_runner::{Config, RngSeed};
-use slo_assess::{Evidence, Finding, Observed, Requirement, findings};
+use slo_assess::{Evidence, Finding, Observed, Requirement, Verdict, findings};
 use slo_check::{CheckOutcome, CheckOutcomes};
 use slo_model::unvalidated as raw;
 use slo_model::{Fault, Load, Seconds, Slo, Spec, validate};
@@ -237,20 +237,40 @@ pub fn requirement(findings: &[Finding], requirement: Requirement) -> &Finding {
         .expect("この要求の所見がある")
 }
 
-/// 場面ごとの観測を、場面の順に並べる。
-pub fn observed(finding: &Finding) -> Vec<Observed> {
+/// 場面ごとの観測と判定を、場面の順に並べる。
+///
+/// 場面があれば、所見の判定が、場面の判定のうちいちばん悪いものであることも確かめる。
+pub fn scenes(finding: &Finding) -> Vec<(Observed, Verdict)> {
     let mut scenarios = 0..;
-    finding
+    let scenes: Vec<_> = finding
         .evidence
         .iter()
         .filter_map(|evidence| match *evidence {
-            Evidence::Simulated { scenario, observed } => {
+            Evidence::Simulated {
+                scenario,
+                observed,
+                verdict,
+            } => {
                 assert_eq!(Some(scenario), scenarios.next());
-                Some(observed)
+                Some((observed, verdict))
             }
             Evidence::Computed { .. } | Evidence::Checked(_) => None,
         })
-        .collect()
+        .collect();
+    if let Some(worst) = scenes.iter().map(|&(_, verdict)| verdict).max() {
+        assert_eq!(finding.verdict, worst, "{finding:?}");
+    }
+    scenes
+}
+
+pub fn observed(finding: &Finding) -> Vec<Observed> {
+    let scenes = scenes(finding);
+    scenes.into_iter().map(|(observed, _)| observed).collect()
+}
+
+pub fn scene_verdicts(finding: &Finding) -> Vec<Verdict> {
+    let scenes = scenes(finding);
+    scenes.into_iter().map(|(_, verdict)| verdict).collect()
 }
 
 pub fn is_availability(requirement: Requirement) -> bool {

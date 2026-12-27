@@ -43,9 +43,11 @@ pub enum Evidence {
         value: f64,
     },
     /// 1 つの seed で走らせた場面の観測。`scenario` は `Spec` の `scenarios` の添字。
+    /// `verdict` は、この場面だけを見た判定。所見の判定は、場面の判定のうちいちばん悪いもの。
     Simulated {
         scenario: u32,
         observed: Observed,
+        verdict: Verdict,
     },
     Checked(CheckOutcome),
 }

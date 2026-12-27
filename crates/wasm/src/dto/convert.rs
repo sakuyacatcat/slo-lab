@@ -626,9 +626,14 @@ impl From<&assess::Evidence> for Evidence {
                 quantity: quantity.into(),
                 value,
             },
-            &assess::Evidence::Simulated { scenario, observed } => Evidence::Simulated {
+            &assess::Evidence::Simulated {
+                scenario,
+                observed,
+                verdict,
+            } => Evidence::Simulated {
                 scenario,
                 observed: observed.into(),
+                verdict: verdict.into(),
             },
             assess::Evidence::Checked(outcome) => Evidence::Checked {
                 outcome: outcome.clone().into(),
