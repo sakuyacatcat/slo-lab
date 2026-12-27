@@ -27,3 +27,4 @@
 | [0021](0021-issue-harness.md) | issue の項目は 1 つの表で定義し、forms の生成、下書きの検査、聞き取りをそこから引く | 採用 |
 | [0022](0022-boundary-integers-and-state-limit.md) | 境界の整数は u32 までにし、checker に状態数の上限を持たせる | 採用 |
 | [0023](0023-value-ranges-and-spec-validation.md) | 値の型の受理範囲を決め、Spec の検証は slo-model に置く | 採用 |
+| [0024](0024-kernel-state-identity.md) | kernel の状態は、attempt の番号を無視して比べる | 採用 |
