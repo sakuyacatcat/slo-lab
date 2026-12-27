@@ -1,0 +1,21 @@
+{
+  "name": "slo-lab-prototype-ui",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 4174 --strictPort",
+    "shoot": "node shoot.mjs"
+  },
+  "dependencies": {
+    "@cloudscape-design/components": "3.0.1442",
+    "@cloudscape-design/global-styles": "1.0.73",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1",
+    "vite": "8.4.5"
+  }
+}
