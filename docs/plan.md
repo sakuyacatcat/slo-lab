@@ -10,7 +10,7 @@
 ## 着手前に運用者がすること
 
 - [x] `rustup` と、`cargo-deny`、`wasm-pack`、`cargo-mutants` を入れる。入れ方は ADR-0013 にある。そのあとリポジトリの中で `rustup toolchain install` を実行する。
-- [ ] GitHub で、main への merge に `ci-ok` の成功を必須にする。P1 のあとに設定する。
+- [x] GitHub で、main への merge に `ci-ok` の成功を必須にする。P1 のあとに設定する。運用者が、最初の配信のあとに設定した。開発に使っている環境からは、この設定を読めない。設定の中身は確かめていない。
 - [x] GitHub Pages を有効にする。P13 の前に設定する。リポジトリを public にし、配信元を GitHub Actions にした。
 
 ## PR の一覧と着地の順番
