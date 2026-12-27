@@ -1,14 +1,14 @@
 #[cfg(test)]
+mod fixtures;
+#[cfg(test)]
 mod shared;
 
 #[cfg(test)]
 mod table {
-    use std::fs;
-    use std::path::{Path, PathBuf};
-
     use slo_wasm::dto::{AckOrder, Number, Replication, Spec, StoreNodes};
 
     use self::Verdict::{Holds, Violated};
+    use crate::fixtures::spec;
 
     #[derive(Debug, PartialEq)]
     pub enum Verdict {
@@ -89,7 +89,7 @@ mod table {
     impl Row {
         /// 判定表の前提は、処理役 2 台、crash 1 回まで。ほかは既定の Web と同じにする。
         pub fn spec(&self) -> Spec {
-            let mut spec = default_web();
+            let mut spec = spec("default-web");
             spec.stage.pool.replicas = Number::Integer(2);
             spec.faults.store_failures = Number::Integer(0);
             spec.slos.clear();
@@ -97,15 +97,6 @@ mod table {
             (self.change)(&mut spec);
             spec
         }
-    }
-
-    pub fn default_web() -> Spec {
-        let json = fs::read_to_string(fixtures().join("spec/default-web/input.json"));
-        serde_json::from_str(&json.expect("fixture is readable")).expect("fixture is a spec")
-    }
-
-    pub fn fixtures() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures")
     }
 }
 
@@ -145,40 +136,26 @@ mod check {
     }
 
     mod 判定表の構成と_fixtures_が一致する {
-        use std::{env, fs};
-
         use slo_wasm::check;
 
-        use crate::table::{TABLE, fixtures};
+        use crate::fixtures::assert_fixture;
+        use crate::table::TABLE;
 
         /// `output.json` は `check` に作らせた応答で、変化に気づくためにある。要求は判定表のほうである。
-        /// `make fixtures-write` は、環境変数 `WRITE_FIXTURES` を付けてこのテストを走らせる。
         #[test]
         fn デシジョンテーブル_判定表の9構成_なら_入力はその_spec_で出力はその応答() {
             for row in TABLE {
                 let input = serde_json::to_string_pretty(&row.spec()).expect("spec is JSON");
-                let output = check(&input);
-                let case = fixtures().join("check").join(row.name);
-                for (file, text) in [("input.json", input), ("output.json", output)] {
-                    let path = case.join(file);
-                    let text = format!("{text}\n");
-                    if env::var_os("WRITE_FIXTURES").is_some() {
-                        fs::create_dir_all(&case).expect("fixtures is writable");
-                        fs::write(&path, &text).expect("fixtures is writable");
-                    }
-                    let fixture = fs::read_to_string(&path).expect("fixture is readable");
-                    assert_eq!(text, fixture, "{} が違う", path.display());
-                }
+                assert_fixture(&format!("check/{}/input.json", row.name), &input);
+                assert_fixture(&format!("check/{}/output.json", row.name), &check(&input));
             }
         }
     }
 
     mod 読めない入力と検証で断る入力には_parse_spec_と同じ誤りを返す {
-        use std::fs;
-
         use slo_wasm::check;
 
-        use crate::table::fixtures;
+        use crate::fixtures::read;
 
         #[test]
         fn デシジョンテーブル_fixtures_spec_の誤りの入力_なら_同じ場所の出力とバイト列が一致() {
@@ -188,10 +165,8 @@ mod check {
                 "negative-count",
                 "three-errors",
             ] {
-                let case = fixtures().join("spec").join(name);
-                let read = |file| fs::read_to_string(case.join(file)).expect("fixture is a pair");
-                let actual = format!("{}\n", check(&read("input.json")));
-                assert_eq!(actual, read("output.json"), "{name}");
+                let actual = format!("{}\n", check(&read(&format!("spec/{name}/input.json"))));
+                assert_eq!(actual, read(&format!("spec/{name}/output.json")), "{name}");
             }
         }
     }
@@ -206,11 +181,11 @@ mod dto_check_outcomes {
         use slo_model::validate;
         use slo_wasm::dto;
 
-        use crate::table::default_web;
+        use crate::fixtures::spec;
 
         #[test]
         fn デシジョンテーブル_3通りの結果と9種類の手_なら_性質と順番と番号が同じ_json() {
-            let mut spec = default_web();
+            let mut spec = spec("default-web");
             spec.faults.store_failures = dto::Number::Integer(2);
             let bounds = validate(&spec.into()).expect("規則を満たす").faults();
             let outcomes = dto::CheckOutcomes::from(CheckOutcomes {

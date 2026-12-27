@@ -2,6 +2,7 @@ mod check;
 pub mod dto;
 pub mod echo;
 mod parse_spec;
+mod simulate;
 
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -18,4 +19,9 @@ pub fn parse_spec(json: &str) -> String {
 #[wasm_bindgen]
 pub fn check(json: &str) -> String {
     check::check(json)
+}
+
+#[wasm_bindgen]
+pub fn simulate(json: &str) -> String {
+    simulate::simulate(json)
 }

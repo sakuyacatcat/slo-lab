@@ -14,6 +14,12 @@ impl RunLimit {
         arrivals: 36_000_000,
     };
 
+    /// ブラウザで走らせる上限。設計が「回復しない」と答えるまでに観測した 600 秒と、`Rate::MAX` でその秒数に到着する件数。
+    pub const BROWSER: RunLimit = RunLimit {
+        seconds: 600,
+        arrivals: 6_000_000,
+    };
+
     /// `OPEN` のどちらかを超える値には `None` を返す。
     pub fn try_new(seconds: u32, arrivals: u32) -> Option<RunLimit> {
         (seconds <= Self::OPEN.seconds && arrivals <= Self::OPEN.arrivals)
@@ -26,5 +32,26 @@ impl RunLimit {
 
     pub fn arrivals(self) -> u32 {
         self.arrivals
+    }
+}
+
+#[cfg(test)]
+mod run_limit_browser {
+    mod 設計が観測した長さとその間に到着しうる件数で止める {
+        use slo_model::Rate;
+
+        use crate::limit::RunLimit;
+
+        /// 600 秒は `docs/design.md` の「Availability SLO の答え方」にある。
+        #[test]
+        fn 同値分割_browser_なら_600秒と到着率の上限を掛けた件数で_openを超えない() {
+            let limit = RunLimit::BROWSER;
+            assert_eq!(limit.seconds(), 600);
+            assert_eq!(f64::from(limit.arrivals()), Rate::MAX.get() * 600.0);
+            assert_eq!(
+                RunLimit::try_new(limit.seconds(), limit.arrivals()),
+                Some(limit)
+            );
+        }
     }
 }
