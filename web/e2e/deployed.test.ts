@@ -121,6 +121,59 @@ test.describe("main", () => {
       await expect(page).toHaveURL(/faults_per_year/);
     });
 
+    test("状態遷移: DB の障害を年 150 回にして、通常とピークを時間の割合で混ぜる → 見積もりは予算を超え、混ぜると予算に入る", async ({
+      page,
+    }) => {
+      await page.goto("./");
+      const availability = page.getByRole("article", {
+        name: "Availability 99.95% (30 日)",
+        exact: true,
+      });
+      await expect(availability).toContainText("6 場面のうち", {
+        timeout: 30_000,
+      });
+      await page.getByRole("button", { name: /場面と障害/ }).click();
+      await page.getByText("頻度から Availability を見積もる").click();
+      await page.getByLabel("DB の障害 (回/年)", { exact: true }).fill("150");
+      await expect(availability).toContainText(
+        "6 場面のうち 0 場面が満たさない、見積もりは予算を超える",
+        { timeout: 30_000 },
+      );
+      await page.getByText("時間の割合で混ぜる").click();
+      await expect(availability).toContainText(
+        "6 場面のうち 0 場面が満たさない、見積もりは予算に入る",
+        { timeout: 30_000 },
+      );
+      await expect(page).toHaveURL(/peak_share/);
+    });
+
+    test("状態遷移: batch で checkpoint を外し、頻度から見積もるを入れる → Completion は「満たさない」になり、見積もりで目標を満たすに変わる", async ({
+      page,
+    }) => {
+      await page.goto("./");
+      await expect(
+        page.getByRole("article", { name: DUPLICATE, exact: true }),
+      ).toBeVisible({ timeout: 30_000 });
+      await page.getByRole("button", { name: "batch", exact: true }).click();
+      const completion = page.getByRole("article", {
+        name: "Completion 06:00 までに完了",
+        exact: true,
+      });
+      await expect(completion).toBeVisible({ timeout: 30_000 });
+      await page.getByText("checkpoint から再開する").click();
+      await expect(completion).toContainText(
+        "2 場面のうち 1 場面が満たさない",
+        { timeout: 30_000 },
+      );
+      await page.getByRole("button", { name: /場面と障害/ }).click();
+      await page.getByText("頻度から、期限に間に合う割合を見積もる").click();
+      await expect(completion).toContainText(
+        "2 場面のうち 0 場面が満たさない、見積もりは目標を満たす",
+        { timeout: 30_000 },
+      );
+      await expect(page).toHaveURL(/on_time/);
+    });
+
     test("同値分割: ライセンスの一覧を開く → 画面のコードと Wasm に入るソフトウェアの名前がある", async ({
       request,
     }) => {

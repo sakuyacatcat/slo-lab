@@ -407,7 +407,7 @@ MVP に入れないものと理由は次のとおり。
 ## まだ証明していないこと
 
 - 第 2 版には敵対レビューをかけていない。
-- Rust と Wasm での速度は測っていない。
+- Rust と Wasm での速度は、測った。既定の Web の所見は、ブラウザの Worker で 3 秒以内に出る (計画の P9)。重い構成は、構成から決まる上限で打ち切る ([ADR-0038](adr/0038-work-limits-from-the-spec.md))。検査器の時間は [ADR-0045](adr/0045-check-up-to-processor-renaming.md) にある。配る Wasm は gzip 後 222 kB で、上限は 500 kB である ([ADR-0051](adr/0051-wasm-size-limit.md))。
 - Item 1 個の検査で十分だという主張は、証明していない。第 2 版の kernel では、432 の構成で Item 2 個と判定が一致した。
 - checker の状態数は `max_attempts` と処理役の数で増える。敵対者の報告では、第 1 版で Item 2 個、処理役 3 台、`max_attempts` 5 が 200 万状態を超えた。第 2 版では測っていない。処理役の対称性を使う削減は、[ADR-0045](adr/0045-check-up-to-processor-renaming.md) で入れた。状態の数は、処理役の数では増えなくなった。
 - p99 レイテンシは処理時間の分布の仮定に強く依存する。
