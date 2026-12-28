@@ -57,6 +57,12 @@ mod assess {
             assert_pinned("web-with-frequencies", 1);
         }
 
+        /// 頻度を書いた Web に、ピークが時間の 1 割を占めると書いた構成。見積もりは、混ぜた 1 つになる。
+        #[test]
+        fn 同値分割_ピークの割合も書いた_web_なら_同じバイト列() {
+            assert_pinned("web-with-peak-share", 1);
+        }
+
         /// checkpoint のない batch に、99% の目標と、Worker の停止が年に 12 回という頻度を書いた構成。
         /// Completion の根拠に、1 回の実行が期限に間に合う確率の見積もりが並ぶ。
         #[test]
@@ -370,7 +376,11 @@ mod assess {
             }
         }
 
-        /// Availability の所見の判定と、見積もりの種類と判定を、根拠に並んだ順に返す。
+        fn basis(load: &str) -> Value {
+            json!({ "kind": "load", "load": load })
+        }
+
+        /// Availability の所見の判定と、見積もりの前提と種類と判定を、根拠に並んだ順に返す。
         fn estimates(spec: Spec) -> (Value, Vec<(Value, Value, Value)>) {
             let findings = findings(spec, 1);
             let availability = &findings[4];
@@ -382,13 +392,46 @@ mod assess {
                 .filter(|evidence| evidence["kind"] == "estimated")
                 .map(|evidence| {
                     (
-                        evidence["load"].clone(),
+                        evidence["basis"].clone(),
                         evidence["estimate"]["kind"].clone(),
                         evidence["verdict"].clone(),
                     )
                 })
                 .collect();
             (availability["verdict"].clone(), estimates)
+        }
+
+        /// ピークが占める時間の割合を書くと、通常とピークを混ぜた 1 つの見積もりになる (ADR-0049)。
+        #[test]
+        fn 同値分割_ピークが時間の1割と書く_なら_混ぜた見積もりが1つだけ出て_met() {
+            let spec = Spec {
+                peak_share: Some(0.1),
+                ..rated(12.0, 2.0)
+            };
+            assert_eq!(
+                estimates(spec),
+                (
+                    json!("met"),
+                    vec![(
+                        json!({ "kind": "mixed", "peak_share": 0.1 }),
+                        json!("expected"),
+                        json!("met")
+                    )]
+                )
+            );
+        }
+
+        /// DB の障害が年に 150 回なら、ピークがずっと続くと予算を超える。ピークが 1 割なら、収まる。
+        #[test]
+        fn 同値分割_db_の障害が年に150回でピークが時間の1割_なら_混ぜた見積もりは_met() {
+            let spec = Spec {
+                peak_share: Some(0.1),
+                ..rated(12.0, 150.0)
+            };
+            let (verdict, estimates) = estimates(spec);
+            assert_eq!(verdict, json!("met"));
+            assert_eq!(estimates.len(), 1);
+            assert_eq!(estimates[0].2, json!("met"));
         }
 
         #[test]
@@ -404,8 +447,8 @@ mod assess {
                 (
                     json!("met"),
                     vec![
-                        (json!("normal"), json!("expected"), json!("met")),
-                        (json!("peak"), json!("expected"), json!("met")),
+                        (basis("normal"), json!("expected"), json!("met")),
+                        (basis("peak"), json!("expected"), json!("met")),
                     ]
                 )
             );
@@ -419,8 +462,8 @@ mod assess {
                 (
                     json!("notMet"),
                     vec![
-                        (json!("normal"), json!("expected"), json!("met")),
-                        (json!("peak"), json!("expected"), json!("notMet")),
+                        (basis("normal"), json!("expected"), json!("met")),
+                        (basis("peak"), json!("expected"), json!("notMet")),
                     ]
                 )
             );
@@ -439,8 +482,8 @@ mod assess {
                 (
                     json!("undetermined"),
                     vec![
-                        (json!("normal"), json!("unknown"), json!("undetermined")),
-                        (json!("peak"), json!("unknown"), json!("undetermined")),
+                        (basis("normal"), json!("unknown"), json!("undetermined")),
+                        (basis("peak"), json!("unknown"), json!("undetermined")),
                     ]
                 )
             );
@@ -456,7 +499,7 @@ mod assess {
             assert_eq!(verdict, json!("notMet"));
             assert_eq!(
                 estimates.last(),
-                Some(&(json!("peak"), json!("unbounded"), json!("notMet")))
+                Some(&(basis("peak"), json!("unbounded"), json!("notMet")))
             );
         }
     }
@@ -528,7 +571,10 @@ mod assess {
                 assert_eq!(evidence[0]["verdict"], "met");
                 assert_eq!(evidence[1]["verdict"], "notJudged");
                 assert_eq!(evidence[2]["kind"], "estimated");
-                assert_eq!(evidence[2]["load"], "backlog");
+                assert_eq!(
+                    evidence[2]["basis"],
+                    json!({ "kind": "load", "load": "backlog" })
+                );
                 assert_eq!(evidence[2]["estimate"]["kind"], "onTime");
                 assert_eq!(evidence[2]["estimate"]["objective"], json!(objective));
                 assert_eq!(evidence[2]["verdict"], verdict);

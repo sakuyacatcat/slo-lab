@@ -3,8 +3,8 @@ use slo_sim::{Incident, Recovery, Simulated};
 
 use crate::capacity;
 use crate::finding::{
-    Assumption, AssumptionKind, Estimate, Evidence, Finding, IncidentAllowance, NonEmpty, Observed,
-    Quantity, Requirement, Tested, Verdict,
+    Assumption, AssumptionKind, Basis, Estimate, Evidence, Finding, IncidentAllowance, NonEmpty,
+    Observed, Quantity, Requirement, Tested, Verdict,
 };
 use crate::measured::scenes;
 
@@ -85,25 +85,44 @@ pub(crate) fn finding(
     });
     evidence.extend(observed);
 
-    // 構成に障害の頻度が書いてあれば、負荷ごとに、期間の失敗を見積もる。場面のある負荷だけを見積もる。
+    // 構成に障害の頻度が書いてあれば、期間の失敗を見積もる。
     let estimates: Vec<_> = spec
         .faults_per_year()
-        .into_iter()
-        .flat_map(|rates| {
-            [Load::Normal, Load::Peak]
-                .into_iter()
-                .filter_map(move |load| {
-                    let runs = || {
-                        spec.scenarios()
-                            .iter()
-                            .zip(simulated)
-                            .filter(move |(scenario, _)| scenario.load() == load)
-                    };
-                    runs().next()?;
-                    Some((load, estimate(runs(), rates, window, budget(load))))
-                })
+        .map(|rates| {
+            let measured = |load| {
+                let runs = || {
+                    spec.scenarios()
+                        .iter()
+                        .zip(simulated)
+                        .filter(move |(scenario, _)| scenario.load() == load)
+                };
+                runs().next().map(|_| measure(runs(), rates, window))
+            };
+            let (normal, peak) = (measured(Load::Normal), measured(Load::Peak));
+            match spec.peak_share() {
+                // ピークが占める時間の割合が書いてあれば、通常とピークを混ぜて、1 つにする (ADR-0049)。
+                Some(share) => {
+                    let share = share.get();
+                    let mixed = mix(
+                        [
+                            (1.0 - share, normal, budget(Load::Normal)),
+                            (share, peak, budget(Load::Peak)),
+                        ],
+                        ratio,
+                    );
+                    vec![(Basis::Mixed { peak_share: share }, mixed)]
+                }
+                // なければ、場面のある負荷ごとに、その負荷がずっと続くとして見積もる。
+                None => [(Load::Normal, normal), (Load::Peak, peak)]
+                    .into_iter()
+                    .filter_map(|(load, measured)| {
+                        let whole = mix([(1.0, Some(measured?), budget(load))], ratio);
+                        Some((Basis::Load(load), whole))
+                    })
+                    .collect(),
+            }
         })
-        .collect();
+        .unwrap_or_default();
     let verdict = estimates
         .iter()
         .map(|&(_, (_, verdict))| verdict)
@@ -113,15 +132,13 @@ pub(crate) fn finding(
             .into_iter()
             .any(|fault| rates.of(fault).get() > 0.0)
     });
-    evidence.extend(
-        estimates
-            .into_iter()
-            .map(|(load, (estimate, verdict))| Evidence::Estimated {
-                load,
-                estimate,
-                verdict,
-            }),
-    );
+    evidence.extend(estimates.into_iter().map(|(basis, (estimate, verdict))| {
+        Evidence::Estimated {
+            basis,
+            estimate,
+            verdict,
+        }
+    }));
     Finding {
         requirement,
         verdict,
@@ -191,42 +208,85 @@ enum Loss {
     Unbounded,
 }
 
-/// 1 つの負荷の場面から、期間の失敗を見積もる (ADR-0046)。`runs` は、その負荷の場面と実行。
+/// 1 つの負荷の場面から読んだ、見積もりの材料。
+#[derive(Clone, Copy)]
+struct Measured {
+    /// 障害がなくても失敗する割合。
+    baseline: f64,
+    /// 障害の種類ごとの「期間に起きる見込みの回数 × 1 回の損失」の和。
+    incidents: f64,
+    /// 損失が読めなかった障害のうち、いちばん悪いもの。どれも読めたら `Loss::Items`。
+    worst: Loss,
+}
+
+/// 1 つの負荷の場面から、見積もりの材料を読む (ADR-0046)。`runs` は、その負荷の場面と実行。
 ///
 /// 障害がなくても失敗する割合は、場面のうち、いちばん大きいものを使う。
 /// 障害 1 回の損失は、その障害だけを 1 回起こす場面から読む。そのような場面がいくつかあれば、いちばん悪いものを使う。
 /// 頻度が 0 の障害は、数えない。場面も要らない。
-fn estimate<'a>(
+fn measure<'a>(
     runs: impl Iterator<Item = (&'a Scenario, &'a Simulated)> + Clone,
     rates: FaultsPerYear,
     window: Seconds,
-    budget: Budget,
-) -> (Estimate, Verdict) {
+) -> Measured {
     let baseline = runs
         .clone()
         .filter_map(|(_, run)| baseline_ratio(run))
         .fold(0.0, f64::max);
-    let mut failures = baseline * budget.arrivals_in_window;
+    let mut incidents = 0.0;
     let mut worst = Loss::Items(0);
     for fault in [Fault::ProcessorCrash, Fault::StoreFailure] {
         let times = rates.of(fault).within(window);
         if times > 0.0 {
             match loss_of(runs.clone(), fault) {
-                Loss::Items(items) => failures += times * f64::from(items),
+                Loss::Items(items) => incidents += times * f64::from(items),
                 unmeasured => worst = worst.max(unmeasured),
             }
         }
     }
+    Measured {
+        baseline,
+        incidents,
+        worst,
+    }
+}
+
+/// 負荷ごとの材料を、時間の重みで混ぜて、期間の失敗を見積もる。`ratio` は、失敗してよい割合。
+///
+/// `loads` は、時間の重み、その負荷の材料、その負荷がずっと続くとしたときの予算。重みの和は 1 である。
+/// 障害は、時間のどこにも同じように起きる。重み `w` の負荷のあいだに起きる障害は、期間の見込みの回数の `w` 倍である。
+/// 重みが 0 の負荷は、数えない。場面も要らない。重みのある負荷に場面がなければ、見積もれない。
+fn mix<const N: usize>(
+    loads: [(f64, Option<Measured>, Budget); N],
+    ratio: f64,
+) -> (Estimate, Verdict) {
+    let mut arrivals = 0.0;
+    let mut failures = 0.0;
+    let mut worst = Loss::Items(0);
+    for (weight, measured, budget) in loads {
+        if weight > 0.0 {
+            arrivals += weight * budget.arrivals_in_window;
+            match measured {
+                Some(measured) => {
+                    failures += weight
+                        * (measured.baseline * budget.arrivals_in_window + measured.incidents);
+                    worst = worst.max(measured.worst);
+                }
+                None => worst = worst.max(Loss::Unknown),
+            }
+        }
+    }
+    let budget = arrivals * ratio;
     match worst {
         Loss::Unbounded => (Estimate::Unbounded, Verdict::NotMet),
         Loss::Unknown => (Estimate::Unknown, Verdict::Undetermined),
         Loss::Items(_) => {
             let estimate = Estimate::Expected {
                 failures,
-                budget: budget.items(),
-                availability: (1.0 - failures / budget.arrivals_in_window).max(0.0),
+                budget,
+                availability: (1.0 - failures / arrivals).max(0.0),
             };
-            let verdict = if failures > budget.items() {
+            let verdict = if failures > budget {
                 Verdict::NotMet
             } else {
                 Verdict::Met

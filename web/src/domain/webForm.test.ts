@@ -245,6 +245,8 @@ describe("specOf", () => {
           crashesPerYear: "12",
           storeFailuresPerYear: "1",
           onTimePercent: "99",
+          mix: false,
+          peakPercent: "10",
         },
       });
       expect(spec?.scenarios).toEqual([
@@ -278,6 +280,39 @@ describe("specOf", () => {
       const opened = draftOf(rated);
       const result =
         opened.kind === "ok" ? specOf(opened.value, rated) : undefined;
+      expect(result?.kind === "ok" && JSON.stringify(result.value)).toBe(
+        JSON.stringify(rated),
+      );
+    });
+    it("同値分割: 頻度と割合のある Spec を開いて、そのまま Spec に戻す → 項目の並びも同じ。URL に書く JSON が変わらない", () => {
+      const mixed: Spec = {
+        ...webSpec,
+        faults_per_year: { processor_crashes: 24, store_failures: 2 },
+        peak_share: 0.0833,
+      };
+      const opened = draftOf(mixed);
+      const result =
+        opened.kind === "ok" ? specOf(opened.value, mixed) : undefined;
+      expect(result?.kind === "ok" && JSON.stringify(result.value)).toBe(
+        JSON.stringify(mixed),
+      );
+    });
+    it("同値分割: 頻度と割合のある Spec を開いて、混ぜるを切にする → 元の Spec の割合を写さず、頻度だけの Spec", () => {
+      const rated: Spec = {
+        ...webSpec,
+        faults_per_year: { processor_crashes: 12, store_failures: 1 },
+      };
+      const opened = draftOf({ ...rated, peak_share: 0.0833 });
+      const result =
+        opened.kind === "ok"
+          ? specOf(
+              {
+                ...opened.value,
+                scenes: { ...opened.value.scenes, mix: false },
+              },
+              { ...rated, peak_share: 0.0833 },
+            )
+          : undefined;
       expect(result?.kind === "ok" && JSON.stringify(result.value)).toBe(
         JSON.stringify(rated),
       );

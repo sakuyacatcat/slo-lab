@@ -37,6 +37,7 @@
 | P17 | `feat(check): states up to processor renaming` | P7 | |
 | P18 | `feat(assess): estimate availability from fault frequencies` | P9、P16 | 運用者が、判定に使うかと、頻度の単位を選ぶ |
 | P19 | `feat(assess): estimate on-time runs for batch` | P18 | 運用者が、判定の使い方を選ぶ |
+| P20 | `feat(assess): mix normal and peak in the estimate` | P18 | |
 | H1 | `chore(issue): forms, draft check, interview skill` | P4 | skill のコピーは運用者がする |
 
 H1 は製品の段階の外にある。P4 のあとなら、いつ入れてもよい。P5 以降とは触るファイルが重ならない。
@@ -72,6 +73,7 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 | P17 | `crates/kernel/`、`crates/check/`、`crates/assess/`、`crates/wasm/`、`fixtures/`、`web/`、`README.md`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
 | P18 | `crates/model/`、`crates/assess/`、`crates/wasm/`、`crates/*/tests/`、`fixtures/`、`web/`、`README.md`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
 | P19 | `crates/model/`、`crates/sim/`、`crates/assess/`、`crates/template/`、`crates/wasm/`、`fixtures/`、`web/`、`README.md`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
+| P20 | `crates/model/`、`crates/assess/`、`crates/wasm/`、`crates/*/tests/`、`fixtures/`、`web/`、`README.md`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
 | H1 | `issue/`、`.github/ISSUE_TEMPLATE/`、`.claude/skills/issue/`、`Makefile`、`.github/workflows/ci.yml` の issue job、`docs/adr/`、`docs/plan.md` |
 
 ## 検証の約束
@@ -404,5 +406,18 @@ Completion は、最悪の場合に間に合うかだけを答えていた。目
 - [x] 実物 2: 目標と頻度を書かない構成の所見が、変える前と同じなら合格。所見の fixture は変わらなかった。合格した
 - [x] 実物 3: 画面で、目標と頻度を入れた URL を開き直す。入のままで、同じ判定が出れば合格。合格した
 - [x] 変異テストと、1 か所ずつ壊す確認: 見逃しが 0 なら合格。変異テストは 114 個で見逃しが 0、壊す確認は 17 通りで見逃しが 0 だった
+
+## P20 `feat(assess): mix normal and peak in the estimate`
+
+見積もりは、「通常がずっと続く」と「ピークがずっと続く」の 2 つを別々に出していた。ピークが占める時間の割合を入れると、混ぜた 1 つの見積もりにする (ADR-0049)。
+
+- [x] 待つ相手: P18
+- [x] 作るもの: `Spec` の `peak_share`、混ぜる見積もり、見積もりの根拠の前提 (`Basis`)、Web の「障害の頻度」の「時間の割合で混ぜる」
+- [x] 見える結果: 既定の Web で DB の障害を年に 150 回にすると、ピークがずっと続く見積もりは予算の 129% で「満たさない」。ピークを時間の 1 割として混ぜると、65% で「満たす」に変わる
+- [x] 単体: P9 と同じ規則。Rust は 573 件、Vitest は 268 件
+- [x] 実物 1: 手で計算できる構成で、混ぜた見込みが予算ちょうどなら「満たす」、少し多ければ「満たさない」なら合格。合格した
+- [x] 実物 2: 割合を書かない構成の見積もりの数字が、変える前と同じなら合格。fixture の差分は、前提の書き方だけだった。合格した
+- [x] 実物 3: 画面で、割合を入れた URL を開き直す。入のままで、同じ判定が出れば合格。合格した
+- [x] 変異テストと、1 か所ずつ壊す確認: 見逃しが 0 なら合格。変異テストは 161 個で見逃しが 0。壊す確認は 14 通りのうち 1 通りを見逃し、batch の画面のテストに確認を足して、0 にした
 
 ---

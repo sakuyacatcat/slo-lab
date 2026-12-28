@@ -33,23 +33,39 @@ pub fn validate(spec: &raw::Spec) -> Result<Spec, Vec<SpecError>> {
         "faults_per_year",
         check_faults_per_year(spec.faults_per_year),
     );
+    let peak_share = field(
+        "peak_share",
+        check_peak_share(spec.peak_share, spec.workload),
+    );
     both(
         stage,
         both(
             workload,
-            both(slos, both(faults, both(scenarios, faults_per_year))),
+            both(
+                slos,
+                both(faults, both(scenarios, both(faults_per_year, peak_share))),
+            ),
         ),
     )
     .map(
-        |(stage, (workload, (slos, (faults, (scenarios, faults_per_year)))))| Spec {
+        |(stage, (workload, (slos, (faults, (scenarios, (faults_per_year, peak_share))))))| Spec {
             stage,
             workload,
             slos,
             faults,
             scenarios,
             faults_per_year,
+            peak_share,
         },
     )
+}
+
+/// ピークが占める時間の割合は、通常とピークの負荷を持つ workload にだけ書ける。
+fn check_peak_share(share: Option<f64>, workload: raw::Workload) -> Result<Option<Ratio>> {
+    let Some(share) = share else {
+        return Ok(None);
+    };
+    both(only_open(workload), value(Ratio::try_new(share))).map(|((), share)| Some(share))
 }
 
 /// 障害の頻度は、見積もりに使う。到着が続く workload では Availability に、全量が始めにある workload では

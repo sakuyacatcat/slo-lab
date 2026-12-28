@@ -11,8 +11,8 @@ use slo_model::{Slo, Spec, Workload};
 use slo_sim::{RunLimit, Simulated};
 
 pub use finding::{
-    Assumption, AssumptionKind, Estimate, Evidence, Finding, IncidentAllowance, NonEmpty, Observed,
-    Quantity, Requirement, Tested, Verdict,
+    Assumption, AssumptionKind, Basis, Estimate, Evidence, Finding, IncidentAllowance, NonEmpty,
+    Observed, Quantity, Requirement, Tested, Verdict,
 };
 
 /// 検査器とシミュレーターを止める上限。

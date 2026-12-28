@@ -98,12 +98,12 @@ function Estimates({
       wrapLines
       ariaLabels={{ tableLabel: "障害の頻度からの見積もり" }}
       items={estimates}
-      trackBy={({ load }) => load}
+      trackBy={({ basis }) => (basis.kind === "load" ? basis.load : basis.kind)}
       columnDefinitions={[
         {
           id: "load",
           header: "見積もりの前提",
-          cell: ({ load }) => estimateLabel(spec, load),
+          cell: ({ basis }) => estimateLabel(spec, basis),
           isRowHeader: true,
         },
         {

@@ -11,6 +11,8 @@ pub struct Spec {
     pub scenarios: Vec<Scenario>,
     /// 障害が 1 年に起きる見込みの回数。`None` は、見積もらない。
     pub faults_per_year: Option<FaultsPerYear>,
+    /// 時間のうち、ピークの負荷が占める割合。`None` は、通常とピークを別々に見積もる。
+    pub peak_share: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

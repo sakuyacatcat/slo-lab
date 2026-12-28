@@ -23,6 +23,7 @@ mod specs {
     /// 規則をすべて満たす Web の構成。
     pub fn open() -> raw::Spec {
         raw::Spec {
+            peak_share: None,
             faults_per_year: None,
             stage: raw::Stage {
                 delivery: raw::Delivery {
@@ -75,6 +76,7 @@ mod specs {
     /// 規則をすべて満たす batch の構成。enum は、`open` と違う variant を選ぶ。
     pub fn backlog() -> raw::Spec {
         raw::Spec {
+            peak_share: None,
             faults_per_year: None,
             stage: raw::Stage {
                 delivery: raw::Delivery {
@@ -136,6 +138,7 @@ mod specs {
         let pool = spec.stage().pool();
         let store = spec.stage().store();
         raw::Spec {
+            peak_share: spec.peak_share().map(slo_model::Ratio::get),
             faults_per_year: spec.faults_per_year().map(|rates| raw::FaultsPerYear {
                 processor_crashes: rates.of(Fault::ProcessorCrash).get(),
                 store_failures: rates.of(Fault::StoreFailure).get(),
@@ -1109,6 +1112,70 @@ mod validate {
                     "faults_per_year.processor_crashes",
                     Violation::Value(OutOfRange::PerYear)
                 )]
+            );
+        }
+    }
+
+    mod ピークが占める時間の割合は_0_以上_1_以下で_到着が続く_workload_にだけ書ける {
+        use slo_model::unvalidated as raw;
+        use slo_model::{OutOfRange, Violation, validate};
+
+        use super::{error, errors};
+        use crate::specs::{backlog, open, read_back};
+
+        fn with(peak_share: Option<f64>) -> raw::Spec {
+            raw::Spec {
+                peak_share,
+                ..open()
+            }
+        }
+
+        #[test]
+        fn デシジョンテーブル_割合を書かない_0_25と書く_なら_none_と_0_25で_getter_で同じ値が読める()
+         {
+            for peak_share in [None, Some(0.25)] {
+                let valid = validate(&with(peak_share)).expect("規則を満たす");
+                assert_eq!(valid.peak_share().map(slo_model::Ratio::get), peak_share);
+                assert_eq!(read_back(&valid), with(peak_share));
+            }
+        }
+
+        #[test]
+        fn 境界値_割合が0と1_なら_受け入れる() {
+            for peak_share in [0.0, 1.0] {
+                assert_eq!(errors(&with(Some(peak_share))), [], "{peak_share}");
+            }
+        }
+
+        #[test]
+        fn 境界値_割合が0より僅かに小さい_1より僅かに大きい_百分率の25_なら_ratio_の範囲の外() {
+            for peak_share in [-f64::MIN_POSITIVE, 1.0_f64.next_up(), 25.0] {
+                assert_eq!(
+                    errors(&with(Some(peak_share))),
+                    [error("peak_share", Violation::Value(OutOfRange::Ratio))],
+                    "{peak_share}"
+                );
+            }
+        }
+
+        /// 全量が始めにある workload には、通常もピークもない。
+        #[test]
+        fn デシジョンテーブル_backlog_に割合を書く_範囲の外の割合を書く_なら_workload_mismatch_と_両方の誤り()
+         {
+            let on = |peak_share| raw::Spec {
+                peak_share: Some(peak_share),
+                ..backlog()
+            };
+            assert_eq!(
+                errors(&on(0.25)),
+                [error("peak_share", Violation::WorkloadMismatch)]
+            );
+            assert_eq!(
+                errors(&on(2.0)),
+                [
+                    error("peak_share", Violation::WorkloadMismatch),
+                    error("peak_share", Violation::Value(OutOfRange::Ratio)),
+                ]
             );
         }
     }

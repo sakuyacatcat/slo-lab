@@ -92,6 +92,7 @@ struct Words {
 
 fn spec(words: &Words) -> Result<Spec, Vec<SpecError>> {
     validate(&raw::Spec {
+        peak_share: None,
         faults_per_year: None,
         stage: raw::Stage {
             delivery: raw::Delivery {

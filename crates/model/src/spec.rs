@@ -40,6 +40,7 @@ pub struct Spec {
     faults: FaultBounds,
     scenarios: Vec<Scenario>,
     faults_per_year: Option<FaultsPerYear>,
+    peak_share: Option<Ratio>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -209,6 +210,12 @@ impl Spec {
     /// 障害の頻度。書かれていなければ `None`。
     pub fn faults_per_year(&self) -> Option<FaultsPerYear> {
         self.faults_per_year
+    }
+
+    /// 時間のうち、ピークの負荷が占める割合。書かれていなければ `None`。
+    /// Availability の見積もりで、通常とピークを 1 つに混ぜるのに使う (ADR-0049)。
+    pub fn peak_share(&self) -> Option<Ratio> {
+        self.peak_share
     }
 }
 

@@ -9,8 +9,8 @@ mod simulate;
 mod spec;
 
 pub use assess::{
-    AssessRequest, Assumption, AssumptionKind, Estimate, Evidence, Finding, IncidentAllowance,
-    Observed, Quantity, Requirement, SceneVerdict, Tested, Verdict,
+    AssessRequest, Assumption, AssumptionKind, Basis, Estimate, Evidence, Finding,
+    IncidentAllowance, Observed, Quantity, Requirement, SceneVerdict, Tested, Verdict,
 };
 pub use batch::BatchInput;
 pub use outcome::{Action, CheckOutcome, CheckOutcomes};

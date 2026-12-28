@@ -103,15 +103,17 @@ mod property {
             faults,
             vec(scenario(), 0..4),
             faults_per_year,
+            proptest::option::of(any::<f64>()),
         )
             .prop_map(
-                |(stage, workload, slos, faults, scenarios, faults_per_year)| Spec {
+                |(stage, workload, slos, faults, scenarios, faults_per_year, peak_share)| Spec {
                     stage,
                     workload,
                     slos,
                     faults,
                     scenarios,
                     faults_per_year,
+                    peak_share,
                 },
             )
     }
@@ -636,6 +638,27 @@ mod dto_spec {
             assert_eq!(response["value"], given);
         }
 
+        /// ピークが占める時間の割合も、書いた構成だけが持つ (ADR-0049)。
+        #[test]
+        fn デシジョンテーブル_割合を書かない_null_と書く_0_1と書く_百分率の10と書く_なら_項目なしと項目なしと同じ値と範囲の外()
+         {
+            let without = serde_json::to_value(web()).expect("spec is JSON");
+            let with = |share: Value| {
+                let mut given = without.clone();
+                given["peak_share"] = share;
+                given
+            };
+            assert_eq!(response(&with(Value::Null))["value"], without);
+            assert_eq!(response(&with(json!(0.1)))["value"], with(json!(0.1)));
+            assert_eq!(
+                response(&with(json!(10.0)))["error"]["errors"],
+                json!([{
+                    "path": "peak_share",
+                    "violation": { "kind": "outOfRange", "expected": "ratio" },
+                }])
+            );
+        }
+
         #[test]
         fn デシジョンテーブル_負の頻度と100万を超える頻度_なら_それぞれの場所で_per_year_の範囲の外()
          {
@@ -670,6 +693,14 @@ mod dto_spec {
             }
         }
 
+        /// `web_with_frequencies` に、ピークが時間の 1 割を占めると書いた構成。
+        fn web_with_peak_share() -> slo_wasm::dto::Spec {
+            slo_wasm::dto::Spec {
+                peak_share: Some(0.1),
+                ..web_with_frequencies()
+            }
+        }
+
         /// `make fixtures-write` は、環境変数 `WRITE_FIXTURES` を付けてこのテストを走らせる。
         #[test]
         fn デシジョンテーブル_web_と_batch_の既定と頻度を書いた_web_なら_入力はその_spec_で出力はその_ok()
@@ -680,6 +711,7 @@ mod dto_spec {
                 ("default-batch", batch()),
                 ("web-with-frequencies", web_with_frequencies()),
                 ("batch-with-frequencies", batch_with_frequencies()),
+                ("web-with-peak-share", web_with_peak_share()),
             ] {
                 let input = serde_json::to_string_pretty(&spec).expect("spec is JSON");
                 let value = serde_json::to_string(&spec).expect("spec is JSON");

@@ -9,7 +9,7 @@ use slo_sim as sim;
 use slo_template as template;
 
 use super::{
-    AckOrder, Action, Assumption, AssumptionKind, BatchInput, CheckOutcome, CheckOutcomes,
+    AckOrder, Action, Assumption, AssumptionKind, Basis, BatchInput, CheckOutcome, CheckOutcomes,
     Completion, Counts, Delivery, Estimate, Evidence, Fault, FaultBounds, FaultTime, FaultsPerYear,
     Finding, Incident, IncidentAllowance, Load, Number, Observed, Pool, Quantity, Recovery,
     Redelivery, Replication, Requirement, Scenario, SceneVerdict, ServiceTime, Simulated, Slo,
@@ -90,6 +90,7 @@ impl From<Number> for f64 {
 impl From<Spec> for raw::Spec {
     fn from(spec: Spec) -> raw::Spec {
         raw::Spec {
+            peak_share: spec.peak_share,
             faults_per_year: spec.faults_per_year.map(Into::into),
             stage: spec.stage.into(),
             workload: spec.workload.into(),
@@ -296,6 +297,7 @@ impl From<&model::Spec> for Spec {
                 processor_crashes: rates.of(model::Fault::ProcessorCrash).get(),
                 store_failures: rates.of(model::Fault::StoreFailure).get(),
             }),
+            peak_share: spec.peak_share().map(model::Ratio::get),
         }
     }
 }
@@ -737,11 +739,14 @@ impl From<&assess::Evidence> for Evidence {
                 outcome: outcome.clone().into(),
             },
             &assess::Evidence::Estimated {
-                load,
+                basis,
                 estimate,
                 verdict,
             } => Evidence::Estimated {
-                load: load.into(),
+                basis: match basis {
+                    assess::Basis::Load(load) => Basis::Load { load: load.into() },
+                    assess::Basis::Mixed { peak_share } => Basis::Mixed { peak_share },
+                },
                 estimate: match estimate {
                     assess::Estimate::Expected {
                         failures,

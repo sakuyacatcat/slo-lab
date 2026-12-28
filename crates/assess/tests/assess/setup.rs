@@ -1,5 +1,5 @@
 use proptest::test_runner::{Config, RngSeed};
-use slo_assess::{Estimate, Evidence, Finding, Observed, Requirement, Verdict, findings};
+use slo_assess::{Basis, Estimate, Evidence, Finding, Observed, Requirement, Verdict, findings};
 use slo_check::{CheckOutcome, CheckOutcomes};
 use slo_model::unvalidated as raw;
 use slo_model::{Fault, Load, Seconds, Slo, Spec, validate};
@@ -21,6 +21,7 @@ pub fn config() -> Config {
 /// SLO と場面は持たない。
 pub fn web() -> raw::Spec {
     raw::Spec {
+        peak_share: None,
         faults_per_year: None,
         stage: raw::Stage {
             delivery: raw::Delivery {
@@ -299,20 +300,27 @@ pub fn scenes(finding: &Finding) -> Vec<(Observed, Option<Verdict>)> {
 }
 
 /// 障害の頻度からの見積もりを、根拠に並んだ順に返す。
-pub fn estimates(finding: &Finding) -> Vec<(Load, Estimate, Verdict)> {
+pub fn estimates(finding: &Finding) -> Vec<(Basis, Estimate, Verdict)> {
     finding
         .evidence
         .iter()
         .filter_map(|evidence| match *evidence {
             Evidence::Estimated {
-                load,
+                basis,
                 estimate,
                 verdict,
-            } => Some((load, estimate, verdict)),
+            } => Some((basis, estimate, verdict)),
             _ => None,
         })
         .collect()
 }
+
+/// 通常の負荷がずっと続くとした見積もり。
+pub const NORMAL: Basis = Basis::Load(Load::Normal);
+/// ピークの負荷がずっと続くとした見積もり。
+pub const PEAK: Basis = Basis::Load(Load::Peak);
+/// batch の 1 回の実行の見積もり。
+pub const RUN: Basis = Basis::Load(Load::Backlog);
 
 pub fn observed(finding: &Finding) -> Vec<Observed> {
     let scenes = scenes(finding);

@@ -33,6 +33,8 @@ const batchDraft: ScenesDraft = {
   crashesPerYear: "12",
   storeFailuresPerYear: "1",
   onTimePercent: "99",
+  mix: false,
+  peakPercent: "10",
 };
 
 describe("scenesDraftOf", () => {
@@ -68,6 +70,8 @@ describe("scenesDraftOf", () => {
         crashesPerYear: "12",
         storeFailuresPerYear: "1",
         onTimePercent: "99",
+        mix: false,
+        peakPercent: "10",
       });
     });
   });
@@ -228,6 +232,8 @@ describe("scenesOf", () => {
           crashesPerYear: "12",
           storeFailuresPerYear: "1",
           onTimePercent: "99",
+          mix: false,
+          peakPercent: "10",
         }),
       ).toEqual({
         kind: "err",
@@ -238,6 +244,55 @@ describe("scenesOf", () => {
           "scenarios[2].faults[1].at.points",
         ],
       });
+    });
+  });
+});
+
+describe("scenesOf", () => {
+  describe("見積もるときに混ぜるが入なら、ピークが占める時間の割合を項目にする", () => {
+    const written = { ...batchDraft, estimate: true, peakPercent: "8.33" };
+    it("デシジョンテーブル: 混ぜるが入、切 → 0.0833 の項目がある、項目そのものがない。頻度のあとに置く", () => {
+      const on = scenesOf({ ...written, mix: true });
+      expect(on.kind === "ok" && on.value.peak_share).toBe(0.0833);
+      expect(on.kind === "ok" && Object.keys(on.value)).toEqual([
+        "scenarios",
+        "faults",
+        "faults_per_year",
+        "peak_share",
+      ]);
+      const off = scenesOf({ ...written, mix: false });
+      expect(off.kind === "ok" && Object.keys(off.value)).not.toContain(
+        "peak_share",
+      );
+    });
+    it("同値分割: 混ぜるが入で、見積もるが切 → 項目はない。混ぜるのは、見積もるときだけである", () => {
+      const result = scenesOf({ ...written, estimate: false, mix: true });
+      expect(result.kind === "ok" && Object.keys(result.value)).toEqual([
+        "scenarios",
+        "faults",
+      ]);
+    });
+    it("デシジョンテーブル: 割合の欄が空で、混ぜるが入、切、見積もるが切 → 場所を並べる、誤りにしない、誤りにしない", () => {
+      const empty = { ...written, peakPercent: "" };
+      expect(scenesOf({ ...empty, mix: true })).toEqual({
+        kind: "err",
+        error: ["peak_share"],
+      });
+      expect(scenesOf({ ...empty, mix: false }).kind).toBe("ok");
+      expect(scenesOf({ ...empty, mix: true, estimate: false }).kind).toBe(
+        "ok",
+      );
+    });
+  });
+});
+
+describe("scenesDraftOf", () => {
+  describe("ピークの割合のある構成だけ、混ぜるを入にする", () => {
+    it("デシジョンテーブル: 割合が 0.0833、割合なし → 入で 8.33、切で 10", () => {
+      const mixed = scenesDraftOf({ ...webSpec, peak_share: 0.0833 });
+      expect([mixed.mix, mixed.peakPercent]).toEqual([true, "8.33"]);
+      const plain = scenesDraftOf(webSpec);
+      expect([plain.mix, plain.peakPercent]).toEqual([false, "10"]);
     });
   });
 });
@@ -299,8 +354,9 @@ describe("isScenePath", () => {
           "faults_per_year.processor_crashes",
           "faults_per_year.store_failures",
           "slos[0].on_time",
+          "peak_share",
         ].map(isScenePath),
-      ).toEqual(Array.from({ length: 9 }, () => true));
+      ).toEqual(Array.from({ length: 10 }, () => true));
     });
     it("デシジョンテーブル: 場面の並び全体、ほかの項目、前後に余分のある場所 → false", () => {
       expect(
@@ -319,8 +375,10 @@ describe("isScenePath", () => {
           "faults_per_year.processor_crashes.x",
           "slos[1].on_time",
           "slos[0].deadline",
+          "peak_share.x",
+          "workload.peak_share",
         ].map(isScenePath),
-      ).toEqual(Array.from({ length: 14 }, () => false));
+      ).toEqual(Array.from({ length: 16 }, () => false));
     });
   });
 });

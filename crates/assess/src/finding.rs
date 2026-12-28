@@ -51,13 +51,22 @@ pub enum Evidence {
         verdict: Option<Verdict>,
     },
     Checked(CheckOutcome),
-    /// 障害の頻度から見積もった、SLO の期間の失敗 (ADR-0046)。構成に頻度が書いてあるときだけ出る。
-    /// 負荷がずっと `load` だとして数える。場面の判定と同じく、所見の判定に入る。
+    /// 障害の頻度からの見積もり (ADR-0046)。構成に頻度が書いてあるときだけ出る。
+    /// `basis` は、どの負荷のもとで数えたか。場面の判定と同じく、所見の判定に入る。
     Estimated {
-        load: Load,
+        basis: Basis,
         estimate: Estimate,
         verdict: Verdict,
     },
+}
+
+/// 見積もりの前提にした負荷。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Basis {
+    /// 負荷がずっとこの値だとして数える。全量が始めにある構成では、1 回の実行。
+    Load(Load),
+    /// 通常とピークを、時間の割合で混ぜて数える。`peak_share` は、ピークが占める時間の割合 (ADR-0049)。
+    Mixed { peak_share: f64 },
 }
 
 /// 障害の頻度から見積もった、SLO の期間の失敗。
