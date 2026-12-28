@@ -217,6 +217,23 @@ test.describe("main", () => {
   test.describe("基準と比べている画面も、アクセシビリティの検査を通る", () => {
     test.use({ viewport: { width: 1440, height: 900 } });
 
+    test("同値分割: 幅 1440、高さ 900 の画面で、基準と違う構成にした直後 → 最後の入力欄、構成図、最後の要求が、どれも画面の中にある", async ({
+      page,
+    }) => {
+      await pinDefault(page);
+      await attempts(page, "3 回");
+      await expect(requirement(page, AVAILABILITY)).toContainText(DIFFERS, {
+        timeout: 20_000,
+      });
+      for (const part of [
+        page.getByLabel("Latency の目標 (%)"),
+        page.getByRole("img", { name: /いまの構成/ }),
+        requirement(page, "Latency 300 ms 以内が 99%"),
+      ]) {
+        await expect(part).toBeInViewport({ ratio: 1 });
+      }
+    });
+
     test("同値分割: 違いのある要求と、基準の根拠を開いた画面 → axe の違反が 0 件", async ({
       page,
     }) => {

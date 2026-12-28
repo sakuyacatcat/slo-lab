@@ -32,6 +32,7 @@
 | P12 | `feat(ui): batch template screen` | P11 | 同上 |
 | P13 | `chore(deploy): GitHub Pages` | P11 | 公開するので開始前に確認 |
 | P14 | `chore: delete throwaway prototypes` | P9、P11 | |
+| P15 | `feat(ui): compare with a pinned baseline` | P12 | 運用者が比べ方を選ぶ |
 | H1 | `chore(issue): forms, draft check, interview skill` | P4 | skill のコピーは運用者がする |
 
 H1 は製品の段階の外にある。P4 のあとなら、いつ入れてもよい。P5 以降とは触るファイルが重ならない。
@@ -62,6 +63,7 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 | P12 | `web/`、`crates/sim/`、`crates/assess/`、`crates/template/`、`crates/model/`、`crates/wasm/`、`fixtures/`、`Makefile`、`README.md`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
 | P13 | `.github/workflows/pages.yml`、`Makefile`、`web/licenses.py`、`web/vite.config.ts`、`web/playwright.config.ts`、`web/e2e/`、`web/src/ui/Screen.tsx`、`README.md`、`docs/adr/`、`docs/plan.md` |
 | P14 | `prototype/` |
+| P15 | `web/`、`README.md`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
 | H1 | `issue/`、`.github/ISSUE_TEMPLATE/`、`.claude/skills/issue/`、`Makefile`、`.github/workflows/ci.yml` の issue job、`docs/adr/`、`docs/plan.md` |
 
 ## 検証の約束
@@ -318,6 +320,21 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 - [x] 単体: `docs/` に `prototype/` への参照が残っていない。設計、構想メモ、README には残っていない。ADR と、この計画の済んだ段階には残る。書いた時点の記録なので、書き換えない (ADR-0037)
 - [ ] 実物: design.md の各表の数字を、対応する fixture の名前で引ける。**すべては満たさない。** fixture の名前で引けるのは、検査器の判定表、batch の表の 1 行目、バジェットの値、Store の障害の判定である。ほかはテストの名前で引く。「消費 46.3%、残り 11.60 分」と、プロトタイプの乱数で出た 4 つの値は、どこにも持っていない (ADR-0037)。満たすには、構想メモの構成の fixture を足し、設計の表をエンジンの数字に書き換える
 - [x] 性能: 該当なし
+
+## P15 `feat(ui): compare with a pinned baseline`
+
+MVP の計画 (P0 から P14) のあとに足した段階である。構想メモの 6 章「アーキテクチャの選択肢を比較する」にあたる。
+
+- [x] 待つ相手: P12
+- [x] 先に決める: 比べ方の形。基準を固定して比べる、左右に並べる、表を別に出す、の 3 つを運用者に示した。運用者が、基準を固定する形を選んだ (ADR-0041)
+- [x] 作るもの: 「いまの構成を基準にする」と「基準を外す」。要求ごとの基準といまの判定、基準との違いの印、入力の下の基準の値、基準の根拠。URL の `&base=` と `&basebatch=`。エンジンは変えない
+- [x] 見える結果: 基準のあと対策をいくつ変えても、基準と違う要求と、変えた入力が分かる。URL を渡すと、同じ比較を開ける
+- [x] 単体: P11 と同じ規則。Vitest は 189 件。`domain` と store を 1 か所ずつ壊した 17 通りは、どれも落ちた
+- [x] 実物 1: 基準のあと送信回数を 3 回にし、2 回に戻す。Availability だけに基準との違いが出て、戻すと消えれば合格。合格した
+- [x] 実物 2: 基準と違う構成の URL を、別のページで開く。同じ違いの印と、同じ基準の値が出れば合格。合格した
+- [ ] 実物 3: axe の違反が 0。スクリーンショットが基準と一致する。手元では、どちらも通った。見出しにボタンが増えたので、スクリーンショットの基準を 2 枚作り直した。CI の機械で一致することは、プルリクエストの CI で確かめる
+- [x] 性能: P11 と同じ指標と値。比べているあいだの描き直しは、中央値 0.88 秒、最大 0.89 秒。基準のある URL を開いてから、基準との違いが出るまで 1.5 秒
+- [ ] レビュー待ち: 操作を変えるので、merge の前に運用者が見る
 
 ---
 
