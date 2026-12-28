@@ -185,6 +185,66 @@ test.describe("main", () => {
     });
   });
 
+  test.describe("通常とピークを、時間の割合で混ぜて、1 つの見積もりにする", () => {
+    const MIX = "時間の割合で混ぜる";
+    const MIXED = "時間の 10% がピーク 300 件/秒、残りが通常 200 件/秒として";
+
+    test("状態遷移: DB の障害を年 150 回にして混ぜ、ピークを 100% にし、混ぜるを外す → ピークが 1 割なら 1 つの見積もりで「満たす」。100% なら「満たさない」。外すと 2 つに戻る", async ({
+      page,
+    }) => {
+      await estimating(page);
+      await rate(page, "DB の障害 (回/年)").fill("150");
+      const availability = requirement(page, AVAILABILITY);
+      await expect(availability).toContainText(OVER, { timeout: 20_000 });
+      await expect(rate(page, "ピークが占める時間 (%)")).toHaveCount(0);
+      await page.getByText(MIX).click();
+      await expect(rate(page, "ピークが占める時間 (%)")).toHaveValue("10");
+      await expect(summary(page)).toContainText("ピークは、時間の 10%。");
+      await expect(availability).toContainText(WITHIN, { timeout: 20_000 });
+      await expect(availability).toContainText(
+        "判定が変わった: 満たさない → 満たす",
+      );
+      await expand(page, AVAILABILITY);
+      // 通常だけなら 140,795 件、ピークだけなら 501,103 件。0.9 と 0.1 で混ぜると、176,825 件になる。
+      const rows = estimates(page).getByRole("row");
+      await expect(rows).toHaveCount(2);
+      await expect(rows.filter({ hasText: MIXED })).toContainText(
+        "期間に 176,825 件を失う見込み (予算 272,160 件の 65%)。可用性の見込みは 99.9675%",
+      );
+      await expect(page).toHaveURL(/%22peak_share%22%3A0\.1/);
+      // ピークが 100% なら、ピークがずっと続く見積もりと同じになる。
+      await rate(page, "ピークが占める時間 (%)").fill("100");
+      await expect(availability).toContainText(OVER, { timeout: 20_000 });
+      await expect(estimates(page)).toContainText("予算 388,800 件の 128.9%");
+      await settled(page);
+      await page.reload();
+      await expect(availability).toContainText(OVER, { timeout: 20_000 });
+      await expect(summary(page)).toContainText("ピークは、時間の 100%。");
+      await page.getByRole("button", { name: /場面と障害/ }).click();
+      await expect(page.getByRole("switch", { name: MIX })).toBeChecked();
+      await page.getByText(MIX).click();
+      await expect(page).not.toHaveURL(/peak_share/, { timeout: 20_000 });
+      await expand(page, AVAILABILITY);
+      await expect(estimates(page).getByRole("row")).toHaveCount(3);
+      await expect(summary(page)).not.toContainText("ピークは、時間の");
+    });
+
+    test("デシジョンテーブル: ピークの割合を空にする、150% にする → 「数を書く。」、範囲の外の文が欄の下に出る", async ({
+      page,
+    }) => {
+      await estimating(page);
+      await page.getByText(MIX).click();
+      const group = page.getByRole("group", { name: "障害の頻度" });
+      await rate(page, "ピークが占める時間 (%)").fill("");
+      await expect(group).toContainText("数を書く。");
+      await rate(page, "ピークが占める時間 (%)").fill("150");
+      await expect(group).toContainText("受け入れられる範囲の外にある。", {
+        timeout: 20_000,
+      });
+      await expect(page.getByText("この構成は検証を通らない")).toHaveCount(0);
+    });
+  });
+
   test.describe("頻度の誤りを、その欄の下に出す", () => {
     test("デシジョンテーブル: 頻度を空にする、負の数にする → 「数を書く。」、範囲の外の文が欄の下に出て、前の結果のまま", async ({
       page,

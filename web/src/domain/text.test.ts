@@ -111,7 +111,7 @@ describe("evidenceKinds", () => {
     it("同値分割: 計算、場面、見積もり、見積もり → 計算、シミュレーション、見積もり", () => {
       const estimated: Evidence = {
         kind: "estimated",
-        load: "peak",
+        basis: { kind: "load", load: "peak" },
         estimate: { kind: "unbounded" },
         verdict: "notMet",
       };
@@ -438,17 +438,26 @@ describe("estimateLabel", () => {
   describe("見積もりの前提にした負荷を、到着率つきで書く", () => {
     it("デシジョンテーブル: 見本の Web の構成の通常、ピーク → 200 件/秒、300 件/秒が続くとして", () => {
       expect([
-        estimateLabel(webSpec, "normal"),
-        estimateLabel(webSpec, "peak"),
+        estimateLabel(webSpec, { kind: "load", load: "normal" }),
+        estimateLabel(webSpec, { kind: "load", load: "peak" }),
       ]).toEqual([
         "通常 200 件/秒が続くとして",
         "ピーク 300 件/秒が続くとして",
       ]);
     });
     it("同値分割: 見本の batch の構成の全量 → 1,000 件の実行 1 回", () => {
-      expect(estimateLabel(batchSpec, "backlog")).toBe(
+      expect(estimateLabel(batchSpec, { kind: "load", load: "backlog" })).toBe(
         "全量 1,000 件の実行 1 回",
       );
+    });
+    it("デシジョンテーブル: 通常とピークを混ぜて、ピークが時間の 10%、8.33% → 割合と、両方の到着率を書く", () => {
+      expect([
+        estimateLabel(webSpec, { kind: "mixed", peak_share: 0.1 }),
+        estimateLabel(webSpec, { kind: "mixed", peak_share: 0.0833 }),
+      ]).toEqual([
+        "時間の 10% がピーク 300 件/秒、残りが通常 200 件/秒として",
+        "時間の 8.33% がピーク 300 件/秒、残りが通常 200 件/秒として",
+      ]);
     });
   });
 });
@@ -493,7 +502,7 @@ describe("summary", () => {
         verdict: "met" | "notMet" | "undetermined",
       ): Evidence => ({
         kind: "estimated",
-        load,
+        basis: { kind: "load", load },
         estimate: { kind: "unknown" },
         verdict,
       });
@@ -514,7 +523,7 @@ describe("summary", () => {
     it("デシジョンテーブル: 間に合う確率の見積もりが目標を満たす、届かない → 予算ではなく、目標の言葉で添える", () => {
       const onTime = (verdict: "met" | "notMet"): Evidence => ({
         kind: "estimated",
-        load: "backlog",
+        basis: { kind: "load", load: "backlog" },
         estimate: {
           kind: "onTime",
           on_time: 0.99,

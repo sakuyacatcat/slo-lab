@@ -38,6 +38,10 @@ export type ScenesDraft = {
   readonly storeFailuresPerYear: string;
   /** 期限に間に合う実行の割合の目標 (%)。batch だけが使う。 */
   readonly onTimePercent: string;
+  /** 通常とピークを、時間の割合で混ぜて見積もる。Web だけが使う。見積もらないあいだは読まない。 */
+  readonly mix: boolean;
+  /** 時間のうち、ピークが占める割合 (%)。 */
+  readonly peakPercent: string;
 };
 
 /** 場面と上限と頻度。`Spec` が、この形で持つ。batch の入力は、頻度を持たない。 */
@@ -46,6 +50,8 @@ export type Scenes = {
   readonly faults: FaultBounds;
   /** 見積もらない構成には、この項目がない。 */
   readonly faults_per_year?: FaultsPerYear;
+  /** 通常とピークを混ぜない構成には、この項目がない。 */
+  readonly peak_share?: number;
 };
 
 /** 使わない欄に入れておく値。障害の時刻 (秒) と、試す数。 */
@@ -65,6 +71,9 @@ const FIRST_BATCH_RATES: FaultsPerYear = {
 
 /** 見積もりを入れた直後の、期限に間に合う実行の割合の目標。 */
 const FIRST_ON_TIME = 0.99;
+
+/** 混ぜるを入れた直後の、ピークが占める時間の割合。 */
+const FIRST_PEAK_SHARE = 0.1;
 
 /** 足したばかりの障害。処理役の停止を、60 秒に起こす。 */
 export const NEW_FAULT: FaultDraft = {
@@ -106,6 +115,8 @@ export function scenesDraftOf(
     crashesPerYear: decimal(rates.processor_crashes, 9),
     storeFailuresPerYear: decimal(rates.store_failures, 9),
     onTimePercent: decimal((batch?.onTime ?? FIRST_ON_TIME) * 100, 9),
+    mix: scenes.peak_share !== undefined,
+    peakPercent: decimal((scenes.peak_share ?? FIRST_PEAK_SHARE) * 100, 9),
   };
 }
 
@@ -129,6 +140,7 @@ export const scenePath = {
   storeFailuresPerYear: "faults_per_year.store_failures",
   /** batch の構成の SLO は、Completion の 1 つだけである。 */
   onTime: "slos[0].on_time",
+  peakShare: "peak_share",
 } as const;
 
 /** 場面の編集欄が、その下に誤りを出せる場所か。場面の並び全体の誤り (`scenarios`) は含めない。 */
@@ -139,7 +151,8 @@ export function isScenePath(path: string): boolean {
     path === scenePath.storeFailures ||
     path === scenePath.crashesPerYear ||
     path === scenePath.storeFailuresPerYear ||
-    path === scenePath.onTime
+    path === scenePath.onTime ||
+    path === scenePath.peakShare
   );
 }
 
@@ -191,9 +204,23 @@ export function scenesOf(
         },
       }
     : {};
+  // 混ぜるのは、見積もるときだけである。見積もらないあいだは、割合の欄も読まない。
+  const share =
+    draft.estimate && draft.mix ? percentOf(draft.peakPercent) : undefined;
+  if (draft.estimate && draft.mix && share === undefined) {
+    unreadable.push(scenePath.peakShare);
+  }
   return unreadable.length > 0
     ? { kind: "err", error: unreadable }
-    : { kind: "ok", value: { scenarios, faults, ...rates } };
+    : {
+        kind: "ok",
+        value: {
+          scenarios,
+          faults,
+          ...rates,
+          ...(share === undefined ? {} : { peak_share: share }),
+        },
+      };
 }
 
 /**

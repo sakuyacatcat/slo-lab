@@ -17,4 +17,9 @@ export type Spec = {
    * 見積もらない構成では、この項目を書き出さない。項目を足す前に渡された URL と、同じ JSON になる。
    */
   faults_per_year?: FaultsPerYear;
+  /**
+   * 時間のうち、ピークの負荷が占める割合。0 以上 1 以下。書けば、Availability の見積もりで、通常とピークを 1 つに混ぜる。
+   * 書かないときは、JSON にも出さない。
+   */
+  peak_share?: number;
 };

@@ -74,7 +74,7 @@ describe("changes", () => {
     it("デシジョンテーブル: 判定は同じで、見積もりの種類が変わる、見積もりの数字だけが変わる → 場面の違い、違いなし", () => {
       const expected = (failures: number): Evidence => ({
         kind: "estimated",
-        load: "peak",
+        basis: { kind: "load", load: "peak" },
         estimate: {
           kind: "expected",
           failures,
@@ -85,7 +85,7 @@ describe("changes", () => {
       });
       const unbounded: Evidence = {
         kind: "estimated",
-        load: "peak",
+        basis: { kind: "load", load: "peak" },
         estimate: { kind: "unbounded" },
         verdict: "notMet",
       };

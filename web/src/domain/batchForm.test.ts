@@ -48,6 +48,8 @@ describe("batchDraftOf", () => {
           crashesPerYear: "12",
           storeFailuresPerYear: "0",
           onTimePercent: "99",
+          mix: false,
+          peakPercent: "10",
         },
       });
     });
@@ -169,6 +171,8 @@ describe("batchInputOf", () => {
             crashesPerYear: "12",
             storeFailuresPerYear: "0",
             onTimePercent: "99",
+            mix: false,
+            peakPercent: "10",
           },
         }),
       ).toEqual({
@@ -211,6 +215,8 @@ describe("batchInputOf", () => {
         crashesPerYear: "12",
         storeFailuresPerYear: "0",
         onTimePercent: "99",
+        mix: false,
+        peakPercent: "10",
       });
     });
     it("デシジョンテーブル: 見積もるを入れて目標 99.5%、年に 24 回と 0.5 回、切 → 目標と頻度のある入力、どちらの項目もない入力", () => {

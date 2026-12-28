@@ -57,6 +57,12 @@ mod assess {
             assert_pinned("web-with-frequencies", 1);
         }
 
+        /// 頻度を書いた Web に、ピークが時間の 1 割を占めると書いた構成。見積もりは、混ぜた 1 つになる。
+        #[test]
+        fn 同値分割_ピークの割合も書いた_web_なら_同じバイト列() {
+            assert_pinned("web-with-peak-share", 1);
+        }
+
         /// checkpoint のない batch に、99% の目標と、Worker の停止が年に 12 回という頻度を書いた構成。
         /// Completion の根拠に、1 回の実行が期限に間に合う確率の見積もりが並ぶ。
         #[test]
@@ -393,6 +399,39 @@ mod assess {
                 })
                 .collect();
             (availability["verdict"].clone(), estimates)
+        }
+
+        /// ピークが占める時間の割合を書くと、通常とピークを混ぜた 1 つの見積もりになる (ADR-0049)。
+        #[test]
+        fn 同値分割_ピークが時間の1割と書く_なら_混ぜた見積もりが1つだけ出て_met() {
+            let spec = Spec {
+                peak_share: Some(0.1),
+                ..rated(12.0, 2.0)
+            };
+            assert_eq!(
+                estimates(spec),
+                (
+                    json!("met"),
+                    vec![(
+                        json!({ "kind": "mixed", "peak_share": 0.1 }),
+                        json!("expected"),
+                        json!("met")
+                    )]
+                )
+            );
+        }
+
+        /// DB の障害が年に 150 回なら、ピークがずっと続くと予算を超える。ピークが 1 割なら、収まる。
+        #[test]
+        fn 同値分割_db_の障害が年に150回でピークが時間の1割_なら_混ぜた見積もりは_met() {
+            let spec = Spec {
+                peak_share: Some(0.1),
+                ..rated(12.0, 150.0)
+            };
+            let (verdict, estimates) = estimates(spec);
+            assert_eq!(verdict, json!("met"));
+            assert_eq!(estimates.len(), 1);
+            assert_eq!(estimates[0].2, json!("met"));
         }
 
         #[test]

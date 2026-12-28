@@ -2,6 +2,7 @@ import type { Action } from "../generated/Action";
 import type { Assumption } from "../generated/Assumption";
 import type { CheckOutcome } from "../generated/CheckOutcome";
 import type { Completion } from "../generated/Completion";
+import type { Basis } from "../generated/Basis";
 import type { Estimate } from "../generated/Estimate";
 import type { Evidence } from "../generated/Evidence";
 import type { Fault } from "../generated/Fault";
@@ -160,10 +161,20 @@ function loadRate(spec: Spec, load: Load): string {
   }
 }
 
-/** 見積もりの前提。到着が続く構成では「ピーク 300 件/秒が続くとして」、batch では「全量 1,000 件の実行 1 回」。 */
-export function estimateLabel(spec: Spec, load: Load): string {
-  const label = `${loadLabel(load)} ${loadRate(spec, load)}`;
-  return load === "backlog" ? `${label}の実行 1 回` : `${label}が続くとして`;
+/**
+ * 見積もりの前提。到着が続く構成では「ピーク 300 件/秒が続くとして」、batch では「全量 1,000 件の実行 1 回」。
+ * 通常とピークを混ぜたときは、ピークが占める時間の割合を書く。
+ */
+export function estimateLabel(spec: Spec, basis: Basis): string {
+  const label = (load: Load) => `${loadLabel(load)} ${loadRate(spec, load)}`;
+  switch (basis.kind) {
+    case "load":
+      return basis.load === "backlog"
+        ? `${label(basis.load)}の実行 1 回`
+        : `${label(basis.load)}が続くとして`;
+    case "mixed":
+      return `時間の ${decimal(basis.peak_share * 100, 4)}% が${label("peak")}、残りが${label("normal")}として`;
+  }
 }
 
 /** 障害の頻度からの見積もりを、文にする。 */

@@ -68,8 +68,12 @@ function summary(template: Template, draft: ScenesDraft): string {
     template === "batch"
       ? `目標は、${draft.onTimePercent}% の実行が間に合うこと。`
       : "";
+  const mixed =
+    template === "web" && draft.mix
+      ? `ピークは、時間の ${draft.peakPercent}%。`
+      : "";
   const rates = draft.estimate
-    ? ` 見積もる頻度は、${processor} の停止 年 ${draft.crashesPerYear} 回、${store} の障害 年 ${draft.storeFailuresPerYear} 回。${objective}`
+    ? ` 見積もる頻度は、${processor} の停止 年 ${draft.crashesPerYear} 回、${store} の障害 年 ${draft.storeFailuresPerYear} 回。${objective}${mixed}`
     : "";
   return `${count(draft.scenes.length)} 場面を走らせる。検査する障害は、${processor} の停止 ${draft.crashes} 回、${store} の障害 ${draft.storeFailures} 回まで。${rates}`;
 }
@@ -282,7 +286,8 @@ export function Scenes({
       | "storeFailures"
       | "crashesPerYear"
       | "storeFailuresPerYear"
-      | "onTimePercent",
+      | "onTimePercent"
+      | "peakPercent",
     label: string,
     path: string,
   ) => (
@@ -355,6 +360,26 @@ export function Scenes({
                   `${store} の障害 (回/年)`,
                   scenePath.storeFailuresPerYear,
                 )}
+              </ColumnLayout>
+            )}
+            {draft.estimate && template === "web" && (
+              <ColumnLayout columns={2} minColumnWidth={130}>
+                <FormField label="通常とピーク">
+                  <Toggle
+                    checked={draft.mix}
+                    onChange={({ detail }) => {
+                      onChange({ ...draft, mix: detail.checked });
+                    }}
+                  >
+                    時間の割合で混ぜる
+                  </Toggle>
+                </FormField>
+                {draft.mix &&
+                  bound(
+                    "peakPercent",
+                    "ピークが占める時間 (%)",
+                    scenePath.peakShare,
+                  )}
               </ColumnLayout>
             )}
           </SpaceBetween>
