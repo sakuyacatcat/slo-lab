@@ -64,8 +64,12 @@ function without<T>(items: readonly T[], index: number): T[] {
 /** 閉じているときにも見える、場面と上限と頻度のまとめ。 */
 function summary(template: Template, draft: ScenesDraft): string {
   const { processor, store } = WORDS[template];
+  const objective =
+    template === "batch"
+      ? `目標は、${draft.onTimePercent}% の実行が間に合うこと。`
+      : "";
   const rates = draft.estimate
-    ? ` 見積もる頻度は、${processor} の停止 年 ${draft.crashesPerYear} 回、${store} の障害 年 ${draft.storeFailuresPerYear} 回。`
+    ? ` 見積もる頻度は、${processor} の停止 年 ${draft.crashesPerYear} 回、${store} の障害 年 ${draft.storeFailuresPerYear} 回。${objective}`
     : "";
   return `${count(draft.scenes.length)} 場面を走らせる。検査する障害は、${processor} の停止 ${draft.crashes} 回、${store} の障害 ${draft.storeFailures} 回まで。${rates}`;
 }
@@ -274,7 +278,11 @@ export function Scenes({
   const differs = baseline !== undefined && !sameScenes(baseline, draft);
   const bound = (
     field:
-      "crashes" | "storeFailures" | "crashesPerYear" | "storeFailuresPerYear",
+      | "crashes"
+      | "storeFailures"
+      | "crashesPerYear"
+      | "storeFailuresPerYear"
+      | "onTimePercent",
     label: string,
     path: string,
   ) => (
@@ -314,37 +322,43 @@ export function Scenes({
             </ColumnLayout>
           </SpaceBetween>
         </div>
-        {template === "web" && (
-          <div role="group" aria-label="障害の頻度">
-            <SpaceBetween size="xs">
-              <Box variant="h3" padding="n">
-                障害の頻度
-              </Box>
-              <Toggle
-                checked={draft.estimate}
-                onChange={({ detail }) => {
-                  onChange({ ...draft, estimate: detail.checked });
-                }}
-              >
-                頻度から Availability を見積もる
-              </Toggle>
-              {draft.estimate && (
-                <ColumnLayout columns={2} minColumnWidth={130}>
-                  {bound(
-                    "crashesPerYear",
-                    `${processor} の停止 (回/年)`,
-                    scenePath.crashesPerYear,
+        <div role="group" aria-label="障害の頻度">
+          <SpaceBetween size="xs">
+            <Box variant="h3" padding="n">
+              障害の頻度
+            </Box>
+            <Toggle
+              checked={draft.estimate}
+              onChange={({ detail }) => {
+                onChange({ ...draft, estimate: detail.checked });
+              }}
+            >
+              {template === "web"
+                ? "頻度から Availability を見積もる"
+                : "頻度から、期限に間に合う割合を見積もる"}
+            </Toggle>
+            {draft.estimate && (
+              <ColumnLayout columns={2} minColumnWidth={130}>
+                {template === "batch" &&
+                  bound(
+                    "onTimePercent",
+                    "間に合う実行の目標 (%)",
+                    scenePath.onTime,
                   )}
-                  {bound(
-                    "storeFailuresPerYear",
-                    `${store} の障害 (回/年)`,
-                    scenePath.storeFailuresPerYear,
-                  )}
-                </ColumnLayout>
-              )}
-            </SpaceBetween>
-          </div>
-        )}
+                {bound(
+                  "crashesPerYear",
+                  `${processor} の停止 (回/年)`,
+                  scenePath.crashesPerYear,
+                )}
+                {bound(
+                  "storeFailuresPerYear",
+                  `${store} の障害 (回/年)`,
+                  scenePath.storeFailuresPerYear,
+                )}
+              </ColumnLayout>
+            )}
+          </SpaceBetween>
+        </div>
         {draft.scenes.map((scene, index) => (
           <Scene
             // 場面は、並びの順番でしか区別できない。

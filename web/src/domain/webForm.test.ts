@@ -244,6 +244,7 @@ describe("specOf", () => {
           estimate: false,
           crashesPerYear: "12",
           storeFailuresPerYear: "1",
+          onTimePercent: "99",
         },
       });
       expect(spec?.scenarios).toEqual([

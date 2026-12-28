@@ -5,5 +5,6 @@
  */
 export type Estimate =
   | { kind: "expected"; failures: number; budget: number; availability: number }
+  | { kind: "onTime"; on_time: number; objective: number; faults: number }
   | { kind: "unbounded" }
   | { kind: "unknown" };

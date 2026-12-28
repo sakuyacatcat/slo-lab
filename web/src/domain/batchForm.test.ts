@@ -46,7 +46,8 @@ describe("batchDraftOf", () => {
           storeFailures: "0",
           estimate: false,
           crashesPerYear: "12",
-          storeFailuresPerYear: "1",
+          storeFailuresPerYear: "0",
+          onTimePercent: "99",
         },
       });
     });
@@ -54,6 +55,26 @@ describe("batchDraftOf", () => {
       expect(
         batchDraftOf({ ...batchInput, varying_service: true }).serviceVaries,
       ).toBe(true);
+    });
+    it("デシジョンテーブル: 目標 0.995 と頻度がある、目標だけ、頻度だけ → 見積もるが入で欄にその値、切、切", () => {
+      const rates = { processor_crashes: 24, store_failures: 0.5 };
+      const both = batchDraftOf({
+        ...batchInput,
+        on_time: 0.995,
+        faults_per_year: rates,
+      }).scenes;
+      expect([
+        both.estimate,
+        both.onTimePercent,
+        both.crashesPerYear,
+        both.storeFailuresPerYear,
+      ]).toEqual([true, "99.5", "24", "0.5"]);
+      expect(
+        batchDraftOf({ ...batchInput, on_time: 0.995 }).scenes.estimate,
+      ).toBe(false);
+      expect(
+        batchDraftOf({ ...batchInput, faults_per_year: rates }).scenes.estimate,
+      ).toBe(false);
     });
     it("同値分割: ack を先に返す入力 → 「書き込んでから ack を返す」が切", () => {
       expect(
@@ -146,7 +167,8 @@ describe("batchInputOf", () => {
             storeFailures: "1",
             estimate: false,
             crashesPerYear: "12",
-            storeFailuresPerYear: "1",
+            storeFailuresPerYear: "0",
+            onTimePercent: "99",
           },
         }),
       ).toEqual({
@@ -187,18 +209,51 @@ describe("batchInputOf", () => {
         storeFailures: "0",
         estimate: false,
         crashesPerYear: "12",
-        storeFailuresPerYear: "1",
+        storeFailuresPerYear: "0",
+        onTimePercent: "99",
       });
     });
-    it("同値分割: 入力欄の中身が、頻度から見積もるになっている → 入力に頻度の項目はない。batch に Availability はない", () => {
-      const result = batchInputOf({
+    it("デシジョンテーブル: 見積もるを入れて目標 99.5%、年に 24 回と 0.5 回、切 → 目標と頻度のある入力、どちらの項目もない入力", () => {
+      const on = batchInputOf({
         ...defaults,
-        scenes: { ...defaults.scenes, estimate: true },
+        scenes: {
+          ...defaults.scenes,
+          estimate: true,
+          onTimePercent: "99.5",
+          crashesPerYear: "24",
+          storeFailuresPerYear: "0.5",
+        },
       });
-      expect(result).toEqual({ kind: "ok", value: batchInput });
-      expect(result.kind === "ok" && Object.keys(result.value)).not.toContain(
+      expect(on).toEqual({
+        kind: "ok",
+        value: {
+          ...batchInput,
+          on_time: 0.995,
+          faults_per_year: { processor_crashes: 24, store_failures: 0.5 },
+        },
+      });
+      // エンジンが書く JSON と、項目の並びも同じにする。目標、頻度の順で、最後に置く。
+      expect(on.kind === "ok" && Object.keys(on.value).slice(-2)).toEqual([
+        "on_time",
+        "faults_per_year",
+      ]);
+      const off = batchInputOf(defaults);
+      expect(off.kind === "ok" && Object.keys(off.value)).not.toContain(
+        "on_time",
+      );
+      expect(off.kind === "ok" && Object.keys(off.value)).not.toContain(
         "faults_per_year",
       );
+    });
+    it("デシジョンテーブル: 目標の欄が空で、見積もるが入、切 → 目標の場所を並べる、読まないので誤りにしない", () => {
+      const empty = { ...defaults.scenes, onTimePercent: "" };
+      expect(
+        batchInputOf({ ...defaults, scenes: { ...empty, estimate: true } }),
+      ).toEqual({ kind: "err", error: ["slos[0].on_time"] });
+      expect(
+        batchInputOf({ ...defaults, scenes: { ...empty, estimate: false } })
+          .kind,
+      ).toBe("ok");
     });
     it("同値分割: 「ばらつく」を入れる → 処理時間がばらつく入力", () => {
       expect(batchInputOf({ ...defaults, serviceVaries: true })).toEqual({

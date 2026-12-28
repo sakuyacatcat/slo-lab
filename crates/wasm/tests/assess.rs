@@ -56,6 +56,13 @@ mod assess {
         fn 同値分割_障害の頻度を書いた_web_なら_同じバイト列() {
             assert_pinned("web-with-frequencies", 1);
         }
+
+        /// checkpoint のない batch に、99% の目標と、Worker の停止が年に 12 回という頻度を書いた構成。
+        /// Completion の根拠に、1 回の実行が期限に間に合う確率の見積もりが並ぶ。
+        #[test]
+        fn 同値分割_目標と頻度を書いた_batch_なら_同じバイト列() {
+            assert_pinned("batch-with-frequencies", 2);
+        }
     }
 
     /// 仕事量は、構成から決まる上限で縛る (ADR-0038)。
@@ -479,6 +486,78 @@ mod assess {
             inside["spec"]["stage"]["pool"]["colour"] = json!("red");
             inside["spec"]["faults_per_year"] = json!(null);
             assert_eq!(errors(&inside), json!([unknown("stage.pool.colour")]));
+        }
+    }
+
+    /// checkpoint のない batch は、Worker がどの時刻に止まっても、期限を過ぎる。頻度と目標を書くと、その確率で判定する (ADR-0048)。
+    mod 目標と頻度を書いた_batch_に_期限に間に合う確率の見積もりを返す {
+        use serde_json::{Value, json};
+        use slo_wasm::dto::{Slo, Spec};
+
+        use crate::fixtures::spec;
+        use crate::setup::findings;
+
+        fn completion(spec: Spec) -> Value {
+            let findings = findings(spec, 2);
+            let finding = findings.last().expect("所見がある").clone();
+            assert_eq!(finding["requirement"]["slo"]["kind"], "completion");
+            finding
+        }
+
+        fn with_objective(on_time: Option<f64>) -> Spec {
+            let mut spec = spec("batch-with-frequencies");
+            let [
+                Slo::Completion {
+                    on_time: objective, ..
+                },
+            ] = spec.slos.as_mut_slice()
+            else {
+                panic!("Completion が 1 つある");
+            };
+            *objective = on_time;
+            spec
+        }
+
+        /// 実行は 11,111 秒で、年に 12 回の停止は、そのあいだに 0.0042 回起きる。間に合う確率は 0.9957 以上。
+        #[test]
+        fn 境界値_目標が0_9957と0_9958_なら_met_と_not_met_で障害の場面は判定に使わない() {
+            for (objective, verdict) in [(0.9957, "met"), (0.9958, "notMet")] {
+                let finding = completion(with_objective(Some(objective)));
+                assert_eq!(finding["verdict"], verdict, "{objective}");
+                let evidence = finding["evidence"].as_array().expect("根拠の列");
+                assert_eq!(evidence[0]["verdict"], "met");
+                assert_eq!(evidence[1]["verdict"], "notJudged");
+                assert_eq!(evidence[2]["kind"], "estimated");
+                assert_eq!(evidence[2]["load"], "backlog");
+                assert_eq!(evidence[2]["estimate"]["kind"], "onTime");
+                assert_eq!(evidence[2]["estimate"]["objective"], json!(objective));
+                assert_eq!(evidence[2]["verdict"], verdict);
+            }
+        }
+
+        /// 目標を書かなければ、見積もらない。障害の場面が期限を過ぎるので、満たさない。
+        #[test]
+        fn 同値分割_目標を書かない_なら_見積もりはなく障害の場面で_not_met() {
+            let finding = completion(with_objective(None));
+            assert_eq!(finding["verdict"], "notMet");
+            let evidence = finding["evidence"].as_array().expect("根拠の列");
+            assert_eq!(evidence.len(), 2);
+            assert_eq!(evidence[1]["verdict"], "notMet");
+        }
+
+        /// Storage の障害にも頻度を書くと、それを `Sweep` で試す場面が要る。既定の場面にはない。
+        #[test]
+        fn 同値分割_storage_の障害にも頻度を書く_なら_unknown_で_undetermined() {
+            let mut spec = with_objective(Some(0.5));
+            if let Some(rates) = spec.faults_per_year.as_mut() {
+                rates.store_failures = 1.0;
+            }
+            let finding = completion(spec);
+            assert_eq!(finding["verdict"], "undetermined");
+            assert_eq!(
+                finding["evidence"][2]["estimate"],
+                json!({ "kind": "unknown" })
+            );
         }
     }
 

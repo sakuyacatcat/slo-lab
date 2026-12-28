@@ -6,6 +6,7 @@ import {
   NEW_FAULT,
   type ScenesDraft,
   isScenePath,
+  percentOf,
   sameScenes,
   scenePath,
   scenesDraftOf,
@@ -31,6 +32,7 @@ const batchDraft: ScenesDraft = {
   estimate: false,
   crashesPerYear: "12",
   storeFailuresPerYear: "1",
+  onTimePercent: "99",
 };
 
 describe("scenesDraftOf", () => {
@@ -65,6 +67,7 @@ describe("scenesDraftOf", () => {
         estimate: false,
         crashesPerYear: "12",
         storeFailuresPerYear: "1",
+        onTimePercent: "99",
       });
     });
   });
@@ -88,6 +91,23 @@ describe("scenesDraftOf", () => {
         plain.crashesPerYear,
         plain.storeFailuresPerYear,
       ]).toEqual([false, "12", "1"]);
+    });
+    it("デシジョンテーブル: batch で目標がない、0.995 → 目標の欄は 99、99.5", () => {
+      expect([
+        scenesDraftOf(batchSpec, { onTime: undefined }).onTimePercent,
+        scenesDraftOf(batchSpec, { onTime: 0.995 }).onTimePercent,
+      ]).toEqual(["99", "99.5"]);
+    });
+    it("デシジョンテーブル: 頻度のない構成で、Web、batch → 保存先の障害の欄は 1、0。batch の場面は保存先の障害を試さない", () => {
+      const rates = (draft: ScenesDraft) => [
+        draft.crashesPerYear,
+        draft.storeFailuresPerYear,
+      ];
+      expect(rates(scenesDraftOf(webSpec))).toEqual(["12", "1"]);
+      expect(rates(scenesDraftOf(batchSpec, { onTime: undefined }))).toEqual([
+        "12",
+        "0",
+      ]);
     });
   });
 });
@@ -207,6 +227,7 @@ describe("scenesOf", () => {
           estimate: false,
           crashesPerYear: "12",
           storeFailuresPerYear: "1",
+          onTimePercent: "99",
         }),
       ).toEqual({
         kind: "err",
@@ -217,6 +238,23 @@ describe("scenesOf", () => {
           "scenarios[2].faults[1].at.points",
         ],
       });
+    });
+  });
+});
+
+describe("percentOf", () => {
+  describe("百分率で書いた欄を、端数のない割合にする", () => {
+    it("デシジョンテーブル: 99.9、99、0、100.5 → 0.999、0.99、0、1.005", () => {
+      expect(["99.9", "99", "0", "100.5"].map(percentOf)).toEqual([
+        0.999, 0.99, 0, 1.005,
+      ]);
+    });
+    it("デシジョンテーブル: 空、空白、数でない文字 → undefined", () => {
+      expect(["", " ", "九十九"].map(percentOf)).toEqual([
+        undefined,
+        undefined,
+        undefined,
+      ]);
     });
   });
 });
@@ -260,8 +298,9 @@ describe("isScenePath", () => {
           "faults.store_failures",
           "faults_per_year.processor_crashes",
           "faults_per_year.store_failures",
+          "slos[0].on_time",
         ].map(isScenePath),
-      ).toEqual(Array.from({ length: 8 }, () => true));
+      ).toEqual(Array.from({ length: 9 }, () => true));
     });
     it("デシジョンテーブル: 場面の並び全体、ほかの項目、前後に余分のある場所 → false", () => {
       expect(
@@ -278,8 +317,10 @@ describe("isScenePath", () => {
           "faults.processor_crashes.x",
           "faults_per_year",
           "faults_per_year.processor_crashes.x",
+          "slos[1].on_time",
+          "slos[0].deadline",
         ].map(isScenePath),
-      ).toEqual(Array.from({ length: 12 }, () => false));
+      ).toEqual(Array.from({ length: 14 }, () => false));
     });
   });
 });
@@ -326,6 +367,16 @@ describe("sameScenes", () => {
         false,
         false,
       ]);
+    });
+    it("デシジョンテーブル: 見積もるが入で目標だけが違う、切で目標だけが違う → false、true", () => {
+      const other = { ...batchDraft, onTimePercent: "95" };
+      expect(
+        sameScenes(
+          { ...batchDraft, estimate: true },
+          { ...other, estimate: true },
+        ),
+      ).toBe(false);
+      expect(sameScenes(batchDraft, other)).toBe(true);
     });
     it("デシジョンテーブル: 見積もるが切で頻度の欄だけが違う、入で頻度が違う、入と切 → true、false、false", () => {
       const other = { ...batchDraft, crashesPerYear: "99" };
