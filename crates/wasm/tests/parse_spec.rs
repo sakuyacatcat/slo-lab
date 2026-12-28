@@ -595,6 +595,66 @@ mod dto_spec {
             assert_eq!(errors(&inside), json!([unknown("faults_per_year.per")]));
         }
 
+        /// 書かなくてもよい項目の名前に、数字を付けた項目。添字を除くときに、名前の数字まで除くと、知っている項目に見える (ADR-0059)。
+        #[test]
+        fn デシジョンテーブル_書かなくてよい項目の名前に数字を付ける_なら_知らない項目として場所を返す()
+         {
+            let mut json = web_json();
+            json["peak_share2"] = json!(0.5);
+            json["faults_per_year9"] = json!({ "processor_crashes": 1.0, "store_failures": 1.0 });
+            json["slos"][0]["on_time1"] = json!(0.5);
+            assert_eq!(
+                errors(&json),
+                json!([
+                    unknown("faults_per_year9"),
+                    unknown("peak_share2"),
+                    unknown("slos[0].on_time1"),
+                ])
+            );
+        }
+
+        /// 期限までに終わる割合の目標は、Completion の SLO だけが読む。ほかの SLO に書いた値は、読まれない。
+        /// `null` は、書かなかったのと同じなので、受け入れる。
+        #[test]
+        fn デシジョンテーブル_availability_と_latency_の_slo_に_on_time_を書く_なら_null_だけ受け入れて値は知らない項目()
+         {
+            let mut null = web_json();
+            null["slos"][0]["on_time"] = json!(null);
+            null["slos"][1]["on_time"] = json!(null);
+            let response: Value =
+                serde_json::from_str(&slo_wasm::parse_spec(&null.to_string())).expect("JSON");
+            assert_eq!(response["kind"], "ok");
+            let mut written = web_json();
+            written["slos"][0]["on_time"] = json!(0.5);
+            written["slos"][1]["on_time"] = json!("garbage");
+            assert_eq!(
+                errors(&written),
+                json!([unknown("slos[0].on_time"), unknown("slos[1].on_time")])
+            );
+        }
+
+        /// 読めてしまうが、書いたとおりには読んでいない入力。オブジェクトの代わりに並びを書く。種類の名前の代わりに番号を書く。
+        /// 中の知らない項目も調べられないので、形が違うと断る (ADR-0059)。
+        #[test]
+        fn デシジョンテーブル_オブジェクトの代わりに並び_種類の名前の代わりに番号_なら_wrong_shape()
+        {
+            let mut bounds = web_json();
+            bounds["faults"] = json!([1, 0]);
+            let mut time = web_json();
+            time["scenarios"][1]["faults"][0]["at"] = json!(["at", 60.0]);
+            let mut tag = web_json();
+            tag["stage"]["store"]["nodes"]["replication"] = json!({ "kind": 0 });
+            for (label, json) in [("上限", bounds), ("時刻", time), ("種類", tag)] {
+                let response: Value =
+                    serde_json::from_str(&slo_wasm::parse_spec(&json.to_string())).expect("JSON");
+                assert_eq!(
+                    response,
+                    json!({ "kind": "err", "error": { "kind": "wrongShape" } }),
+                    "{label}"
+                );
+            }
+        }
+
         #[test]
         fn 同値分割_既定の_web_と_batch_なら_知らない項目はない() {
             for spec in [web(), batch()] {

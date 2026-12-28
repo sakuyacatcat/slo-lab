@@ -4,7 +4,7 @@ import type { FaultsPerYear } from "../generated/FaultsPerYear";
 import type { Load } from "../generated/Load";
 import type { Scenario } from "../generated/Scenario";
 import type { TimedFault } from "../generated/TimedFault";
-import { decimal } from "./number";
+import { decimal, dividedBy } from "./number";
 import type { Result } from "./result";
 
 /** 障害を起こす時刻の決め方。決めた時刻に起こすか、時刻を変えて何通りか試す。 */
@@ -230,7 +230,7 @@ export function scenesOf(
  */
 export function percentOf(written: string): number | undefined {
   const value = numberOf(written);
-  return value === undefined ? undefined : Number((value / 100).toFixed(12));
+  return value === undefined ? undefined : dividedBy(value, 100);
 }
 
 /** 2 つの入力欄の中身が、同じ場面と上限と見積もりを表すか。使わない欄の違いは数えない。 */

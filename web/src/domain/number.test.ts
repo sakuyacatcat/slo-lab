@@ -4,6 +4,7 @@ import {
   clock,
   count,
   decimal,
+  dividedBy,
   percent,
   secondsOfClock,
   share,
@@ -29,6 +30,20 @@ describe("count", () => {
         expect(count(value).replaceAll(",", "")).toBe(String(value));
       },
     );
+  });
+});
+
+describe("dividedBy", () => {
+  describe("入力欄の数を割り、割り算の端数を落とす", () => {
+    it("デシジョンテーブル: 99.9 と 99.99 と 99.95 を 100 で割る → 0.999 と 0.9999 と 0.9995。素の割り算は 0.9990000000000001 になる", () => {
+      expect(99.9 / 100).toBe(0.999_000_000_000_000_1);
+      expect(
+        [99.9, 99.99, 99.95].map((value) => dividedBy(value, 100)),
+      ).toEqual([0.999, 0.9999, 0.9995]);
+    });
+    it("同値分割: 300 と 33 を 1000 で割る → 0.3 と 0.033", () => {
+      expect([dividedBy(300, 1000), dividedBy(33, 1000)]).toEqual([0.3, 0.033]);
+    });
   });
 });
 

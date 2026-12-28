@@ -10,6 +10,15 @@ export function decimal(value: number, digits: number): string {
   return String(Number(value.toFixed(digits)));
 }
 
+/**
+ * 入力欄の数を `divisor` で割る。割り算の端数を落とす。
+ *
+ * 99.9 を 100 で割ると 0.9990000000000001 になる。欄に書いた数と違う数を、エンジンに渡さない。
+ */
+export function dividedBy(value: number, divisor: number): number {
+  return Number((value / divisor).toFixed(12));
+}
+
 /** 割合を、小数点以下 2 桁までのパーセントにする。 */
 export function percent(ratio: number): string {
   return `${decimal(ratio * 100, 2)}%`;

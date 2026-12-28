@@ -3,7 +3,7 @@ import type { ServiceTime } from "../generated/ServiceTime";
 import type { Spec } from "../generated/Spec";
 import type { StoreNodes } from "../generated/StoreNodes";
 import type { Violation } from "../generated/Violation";
-import { decimal } from "./number";
+import { decimal, dividedBy } from "./number";
 import type { Result } from "./result";
 import { type ScenesDraft, scenesDraftOf, scenesOf } from "./scenes";
 
@@ -183,7 +183,7 @@ export function specOf(
           concurrency: number("concurrency"),
           service: serviceOf(
             draft.serviceVaries,
-            number("processingMs") / 1000,
+            dividedBy(number("processingMs"), 1000),
           ),
         },
         store: {
@@ -203,13 +203,13 @@ export function specOf(
       slos: [
         {
           kind: "availability",
-          objective: number("availabilityPercent") / 100,
+          objective: dividedBy(number("availabilityPercent"), 100),
           window: number("windowDays") * DAY,
         },
         {
           kind: "latency",
-          threshold: number("latencyMs") / 1000,
-          objective: number("latencyPercent") / 100,
+          threshold: dividedBy(number("latencyMs"), 1000),
+          objective: dividedBy(number("latencyPercent"), 100),
         },
       ],
     },
@@ -298,6 +298,10 @@ export function violationText(violation: Violation): string {
       return "1 つの場面で、時刻を変えて試す組が多すぎる。";
     case "unknownField":
       return "知らない項目である。名前の書き間違いでないか確かめる。";
+    case "tooManyFaults":
+      return "障害の回数の上限が大きすぎる。";
+    case "tooManySlos":
+      return "SLO が多すぎる。";
     case "tooMuchWork":
       return "Item の数と届ける回数が多すぎて、ブラウザでは走らせられない。Item を減らすか、届ける回数を減らす。";
   }

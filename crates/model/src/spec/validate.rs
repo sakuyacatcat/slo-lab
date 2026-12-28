@@ -19,13 +19,30 @@ const MAX_SWEEP_RUNS: f64 = 64.0;
 /// どの Item も `max_attempts` 回届けるとして数える。処理役の数も足す。実行のたびに、処理役を全部並べるからである。
 const MAX_BACKLOG_DELIVERIES: f64 = 6_000_000.0;
 
+/// 障害の回数の上限は、種類ごとに 16 回までである (ADR-0059)。
+///
+/// 検査器の状態の数と、シミュレーターが 1 つの場面で起こす障害の数は、この数で増える。場面の障害は、この上限までしか書けない。
+const MAX_FAULT_BOUND: u32 = 16;
+
+/// SLO は 16 個までである (ADR-0059)。シミュレーターは、成功のたびに、SLO を 1 つずつ見る。
+const MAX_SLOS: usize = 16;
+
 /// 最初の誤りで止まらず、見つけた誤りをすべて返す。
 pub fn validate(spec: &raw::Spec) -> Result<Spec, Vec<SpecError>> {
     let stage = field("stage", check_stage(spec.stage));
     let workload = field("workload", check_workload(spec.workload));
+    let few_slos = if spec.slos.len() > MAX_SLOS {
+        reject(Violation::TooManySlos)
+    } else {
+        Ok(())
+    };
     let slos = field(
         "slos",
-        each(&spec.slos, |slo| check_slo(*slo, spec.workload)),
+        both(
+            few_slos,
+            each(&spec.slos, |slo| check_slo(*slo, spec.workload)),
+        )
+        .map(|((), slos)| slos),
     );
     let faults = field("faults", check_fault_bounds(spec.faults));
     let scenarios = field("scenarios", check_scenarios(spec));
@@ -245,9 +262,19 @@ fn check_slo(slo: raw::Slo, workload: raw::Workload) -> Result<Slo> {
 }
 
 fn check_fault_bounds(bounds: raw::FaultBounds) -> Result<FaultBounds> {
+    // 受理範囲の外の数は、型の誤りとして返す。範囲の中で、調べられる数を超えるものを、ここで断る。
+    let bound = |number: f64| {
+        count(number).and_then(|bound| {
+            if bound.get() > MAX_FAULT_BOUND {
+                reject(Violation::TooManyFaults)
+            } else {
+                Ok(bound)
+            }
+        })
+    };
     both(
-        field("processor_crashes", count(bounds.processor_crashes)),
-        field("store_failures", count(bounds.store_failures)),
+        field("processor_crashes", bound(bounds.processor_crashes)),
+        field("store_failures", bound(bounds.store_failures)),
     )
     .map(|(processor_crashes, store_failures)| FaultBounds {
         processor_crashes,

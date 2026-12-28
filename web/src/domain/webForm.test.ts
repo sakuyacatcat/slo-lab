@@ -174,6 +174,17 @@ describe("specOf", () => {
     it("同値分割: 見本の入力欄 → 見本の Spec", () => {
       expect(specOf(draft, webSpec)).toEqual({ kind: "ok", value: webSpec });
     });
+    it("デシジョンテーブル: 目標に 99.9 と 99.99、ミリ秒に 33 と書く → 0.999 と 0.9999 と 0.033。割り算の端数を、エンジンに渡さない", () => {
+      const spec = specFrom({
+        availabilityPercent: "99.9",
+        latencyPercent: "99.99",
+        latencyMs: "33",
+      });
+      expect(spec?.slos).toEqual([
+        { kind: "availability", objective: 0.999, window: 2_592_000 },
+        { kind: "latency", threshold: 0.033, objective: 0.9999 },
+      ]);
+    });
     it("同値分割: 見本の入力欄 → 項目の並びも見本の Spec と同じ。URL に書く JSON が変わらない", () => {
       const result = specOf(draft, webSpec);
       expect(result.kind === "ok" && JSON.stringify(result.value)).toBe(
@@ -495,7 +506,7 @@ describe("fieldAt", () => {
 
 describe("violationText", () => {
   describe("検証の誤りを、範囲の数字を書かずに文にする", () => {
-    it("デシジョンテーブル: 11 種類の誤り → それぞれの文", () => {
+    it("デシジョンテーブル: 13 種類の誤り → それぞれの文", () => {
       expect(
         [
           { kind: "outOfRange" as const, expected: "count" as const },
@@ -511,6 +522,8 @@ describe("violationText", () => {
           { kind: "tooManyScenarios" as const },
           { kind: "tooManySweepRuns" as const },
           { kind: "tooMuchWork" as const },
+          { kind: "tooManyFaults" as const },
+          { kind: "tooManySlos" as const },
           { kind: "unknownField" as const },
         ].map(violationText),
       ).toEqual([
@@ -524,6 +537,8 @@ describe("violationText", () => {
         "場面が多すぎる。",
         "1 つの場面で、時刻を変えて試す組が多すぎる。",
         "Item の数と届ける回数が多すぎて、ブラウザでは走らせられない。Item を減らすか、届ける回数を減らす。",
+        "障害の回数の上限が大きすぎる。",
+        "SLO が多すぎる。",
         "知らない項目である。名前の書き間違いでないか確かめる。",
       ]);
     });

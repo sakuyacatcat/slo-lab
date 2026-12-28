@@ -1256,7 +1256,8 @@ mod dto_finding {
             let per_year = || prop_oneof![Just(0.0), Just(1_000_000.0), 0.0..=1_000_000.0];
             (
                 (positive(31_536_000.0), count.clone(), count, 1..=10_u32),
-                (positive(10_000.0), positive(10_000.0), 0..=1_000_000_u32),
+                // 停止の回数の上限は、16 回まで (ADR-0059)。
+                (positive(10_000.0), positive(10_000.0), 0..=16_u32),
                 (ratio.clone(), positive(31_536_000.0), ratio),
                 any::<bool>(),
                 option::of((per_year(), per_year())),
