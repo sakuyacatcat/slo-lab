@@ -1,5 +1,5 @@
 use proptest::test_runner::{Config, RngSeed};
-use slo_assess::{Evidence, Finding, Observed, Requirement, Verdict, findings};
+use slo_assess::{Estimate, Evidence, Finding, Observed, Requirement, Verdict, findings};
 use slo_check::{CheckOutcome, CheckOutcomes};
 use slo_model::unvalidated as raw;
 use slo_model::{Fault, Load, Seconds, Slo, Spec, validate};
@@ -21,6 +21,7 @@ pub fn config() -> Config {
 /// SLO と場面は持たない。
 pub fn web() -> raw::Spec {
     raw::Spec {
+        faults_per_year: None,
         stage: raw::Stage {
             delivery: raw::Delivery {
                 max_attempts: 2.0,
@@ -280,15 +281,36 @@ pub fn scenes(finding: &Finding) -> Vec<(Observed, Option<Verdict>)> {
                 assert_eq!(Some(*scenario), scenarios.next());
                 Some((observed.clone(), *verdict))
             }
-            Evidence::Computed { .. } | Evidence::Checked(_) => None,
+            Evidence::Computed { .. } | Evidence::Checked(_) | Evidence::Estimated { .. } => None,
         })
         .collect();
     if !scenes.is_empty() {
         let worst = scenes.iter().filter_map(|&(_, verdict)| verdict).max();
         let worst = worst.unwrap_or(Verdict::Undetermined);
+        // 頻度からの見積もりがあれば、その判定も所見の判定に入る。
+        let worst = estimates(finding)
+            .into_iter()
+            .map(|(_, _, verdict)| verdict)
+            .fold(worst, Verdict::max);
         assert_eq!(finding.verdict, worst, "{finding:?}");
     }
     scenes
+}
+
+/// 障害の頻度からの見積もりを、根拠に並んだ順に返す。
+pub fn estimates(finding: &Finding) -> Vec<(Load, Estimate, Verdict)> {
+    finding
+        .evidence
+        .iter()
+        .filter_map(|evidence| match *evidence {
+            Evidence::Estimated {
+                load,
+                estimate,
+                verdict,
+            } => Some((load, estimate, verdict)),
+            _ => None,
+        })
+        .collect()
 }
 
 pub fn observed(finding: &Finding) -> Vec<Observed> {

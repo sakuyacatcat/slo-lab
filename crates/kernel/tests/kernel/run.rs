@@ -100,6 +100,7 @@ fn validated(setup: Setup) -> (Stage, FaultBounds) {
         failover: 30.0,
     };
     let spec = validate(&raw::Spec {
+        faults_per_year: None,
         stage: raw::Stage {
             delivery: raw::Delivery {
                 max_attempts: setup.max_attempts.into(),

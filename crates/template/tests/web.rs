@@ -47,6 +47,7 @@ mod web {
 
         fn expected() -> raw::Spec {
             raw::Spec {
+                faults_per_year: None,
                 stage: raw::Stage {
                     delivery: raw::Delivery {
                         max_attempts: 2.0,

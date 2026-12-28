@@ -9,8 +9,8 @@ mod simulate;
 mod spec;
 
 pub use assess::{
-    AssessRequest, Assumption, AssumptionKind, Evidence, Finding, IncidentAllowance, Observed,
-    Quantity, Requirement, SceneVerdict, Tested, Verdict,
+    AssessRequest, Assumption, AssumptionKind, Estimate, Evidence, Finding, IncidentAllowance,
+    Observed, Quantity, Requirement, SceneVerdict, Tested, Verdict,
 };
 pub use batch::BatchInput;
 pub use outcome::{Action, CheckOutcome, CheckOutcomes};
@@ -20,6 +20,7 @@ pub use response::{
 };
 pub use simulate::{Completion, Counts, Incident, Recovery, SimulateRequest, Simulated, Within};
 pub use spec::{
-    AckOrder, Delivery, Fault, FaultBounds, FaultTime, Load, Number, Pool, Redelivery, Replication,
-    Scenario, ServiceTime, Slo, Spec, Stage, Store, StoreNodes, TimedFault, Workload,
+    AckOrder, Delivery, Fault, FaultBounds, FaultTime, FaultsPerYear, Load, Number, Pool,
+    Redelivery, Replication, Scenario, ServiceTime, Slo, Spec, Stage, Store, StoreNodes,
+    TimedFault, Workload,
 };

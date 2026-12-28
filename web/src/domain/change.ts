@@ -22,6 +22,8 @@ function answer(evidence: Evidence): string {
       return evidence.observed.kind === "incident"
         ? `${evidence.verdict} ${evidence.observed.allowance.kind}`
         : `${evidence.verdict} ${evidence.observed.kind}`;
+    case "estimated":
+      return `${evidence.verdict} ${evidence.estimate.kind}`;
   }
 }
 

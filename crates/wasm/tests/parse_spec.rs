@@ -50,9 +50,9 @@ mod property {
     use proptest::collection::vec;
     use proptest::prelude::*;
     use slo_wasm::dto::{
-        AckOrder, Delivery, Fault, FaultBounds, FaultTime, Load, Number, Pool, Redelivery,
-        Replication, Scenario, ServiceTime, Slo, Spec, Stage, Store, StoreNodes, TimedFault,
-        Workload,
+        AckOrder, Delivery, Fault, FaultBounds, FaultTime, FaultsPerYear, Load, Number, Pool,
+        Redelivery, Replication, Scenario, ServiceTime, Slo, Spec, Stage, Store, StoreNodes,
+        TimedFault, Workload,
     };
 
     /// 規則を満たさない値も含む、JSON で書ける任意の `Spec`。
@@ -62,20 +62,30 @@ mod property {
                 processor_crashes,
                 store_failures,
             });
+        let faults_per_year = proptest::option::of((any::<f64>(), any::<f64>()).prop_map(
+            |(processor_crashes, store_failures)| FaultsPerYear {
+                processor_crashes,
+                store_failures,
+            },
+        ));
         (
             stage(),
             workload(),
             vec(slo(), 0..4),
             faults,
             vec(scenario(), 0..4),
+            faults_per_year,
         )
-            .prop_map(|(stage, workload, slos, faults, scenarios)| Spec {
-                stage,
-                workload,
-                slos,
-                faults,
-                scenarios,
-            })
+            .prop_map(
+                |(stage, workload, slos, faults, scenarios, faults_per_year)| Spec {
+                    stage,
+                    workload,
+                    slos,
+                    faults,
+                    scenarios,
+                    faults_per_year,
+                },
+            )
     }
 
     fn number() -> impl Strategy<Value = Number> {
@@ -435,17 +445,82 @@ mod dto_spec {
         }
     }
 
+    /// 頻度を書かない構成は、項目を書き出さない。項目を足す前の URL と、同じ JSON になる。
+    mod 障害の頻度は_書いた構成だけが_json_に持つ {
+        use serde_json::{Value, json};
+
+        use crate::defaults::web;
+
+        fn response(json: &Value) -> Value {
+            serde_json::from_str(&slo_wasm::parse_spec(&json.to_string())).expect("JSON")
+        }
+
+        #[test]
+        fn デシジョンテーブル_頻度を書かない_null_と書く_なら_どちらも応答に項目がない() {
+            let without = serde_json::to_value(web()).expect("spec is JSON");
+            assert_eq!(without.get("faults_per_year"), None);
+            let mut null = without.clone();
+            null["faults_per_year"] = Value::Null;
+            for given in [&without, &null] {
+                let response = response(given);
+                assert_eq!(response["kind"], "ok");
+                assert_eq!(response["value"], without);
+            }
+        }
+
+        #[test]
+        fn 同値分割_停止を年に12回_store_の障害を年に0_5回と書く_なら_応答に同じ値がある() {
+            let mut given = serde_json::to_value(web()).expect("spec is JSON");
+            given["faults_per_year"] = json!({ "processor_crashes": 12.0, "store_failures": 0.5 });
+            let response = response(&given);
+            assert_eq!(response["kind"], "ok");
+            assert_eq!(response["value"], given);
+        }
+
+        #[test]
+        fn デシジョンテーブル_負の頻度と100万を超える頻度_なら_それぞれの場所で_per_year_の範囲の外()
+         {
+            let mut given = serde_json::to_value(web()).expect("spec is JSON");
+            given["faults_per_year"] =
+                json!({ "processor_crashes": -1.0, "store_failures": 2_000_000.0 });
+            let out_of_range = json!({ "kind": "outOfRange", "expected": "perYear" });
+            assert_eq!(
+                response(&given)["error"]["errors"],
+                json!([
+                    { "path": "faults_per_year.processor_crashes", "violation": out_of_range },
+                    { "path": "faults_per_year.store_failures", "violation": out_of_range },
+                ])
+            );
+        }
+    }
+
     mod テンプレートの既定の構成と_fixtures_が一致する {
         use std::path::Path;
         use std::{env, fs};
 
         use crate::defaults::{batch, web};
 
+        /// 既定の Web に、障害の頻度を書いた構成。App の停止は年に 12 回、DB の障害は年に 2 回。
+        fn web_with_frequencies() -> slo_wasm::dto::Spec {
+            slo_wasm::dto::Spec {
+                faults_per_year: Some(slo_wasm::dto::FaultsPerYear {
+                    processor_crashes: 12.0,
+                    store_failures: 2.0,
+                }),
+                ..web()
+            }
+        }
+
         /// `make fixtures-write` は、環境変数 `WRITE_FIXTURES` を付けてこのテストを走らせる。
         #[test]
-        fn デシジョンテーブル_web_と_batch_の既定_なら_入力はその_spec_で出力はその_ok() {
+        fn デシジョンテーブル_web_と_batch_の既定と頻度を書いた_web_なら_入力はその_spec_で出力はその_ok()
+         {
             let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/spec");
-            for (name, spec) in [("default-web", web()), ("default-batch", batch())] {
+            for (name, spec) in [
+                ("default-web", web()),
+                ("default-batch", batch()),
+                ("web-with-frequencies", web_with_frequencies()),
+            ] {
                 let input = serde_json::to_string_pretty(&spec).expect("spec is JSON");
                 let value = serde_json::to_string(&spec).expect("spec is JSON");
                 let output = format!(r#"{{"kind":"ok","value":{value}}}"#);

@@ -637,6 +637,353 @@ mod いちばん悪い場面の判定を_availability_の判定にする {
     }
 }
 
+mod 障害の頻度が書いてあれば_期間の失敗を見積もって_availability_の判定に入れる {
+    use slo_assess::{Assumption, AssumptionKind, Estimate, Finding, Tested, Verdict};
+    use slo_model::Load;
+    use slo_model::unvalidated as raw;
+    use slo_sim::{Recovery, Simulated};
+
+    use crate::setup::{
+        CRASH, STORE, estimates, exact, failing, findings_in, incident, recovered, scene,
+        scene_verdicts, slo_finding, steady,
+    };
+
+    /// 予算は 25%。期間は 1,000 秒。通常は 2,000 件が到着し、500 件まで失敗してよい。ピークは 4,000 件と 1,000 件。
+    const SLO: raw::Slo = raw::Slo::Availability {
+        objective: 0.75,
+        window: 1_000.0,
+    };
+
+    /// 1 年は 31,536,000 秒。1 年に 31,536 回起きる障害は、1,000 秒に 1 回起きる。
+    const ONCE_A_WINDOW: f64 = 31_536.0;
+
+    /// 停止が期間に `crashes` 回、Store の障害が期間に `store_failures` 回起きる頻度を書いた構成。
+    fn finding(
+        (crashes, store_failures): (f64, f64),
+        scenarios: Vec<raw::Scenario>,
+        runs: &[Simulated],
+    ) -> Finding {
+        let mut spec = exact();
+        spec.faults_per_year = Some(raw::FaultsPerYear {
+            processor_crashes: crashes * ONCE_A_WINDOW,
+            store_failures: store_failures * ONCE_A_WINDOW,
+        });
+        slo_finding(findings_in(spec, SLO, scenarios, runs))
+    }
+
+    /// 通常の負荷の 3 場面。障害なし、60 秒に停止、60 秒に Store の障害。停止は `crash` 件、Store の障害は `store` 件を失う。
+    fn normal(rates: (f64, f64), crash: Recovery, store: Recovery) -> Finding {
+        finding(
+            rates,
+            vec![
+                scene(Load::Normal),
+                failing(Load::Normal, CRASH, 60.0),
+                failing(Load::Normal, STORE, 60.0),
+            ],
+            &[steady(8, 8), incident(8, 0, crash), incident(8, 0, store)],
+        )
+    }
+
+    fn expected(failures: f64, budget: f64, availability: f64) -> Estimate {
+        Estimate::Expected {
+            failures,
+            budget,
+            availability,
+        }
+    }
+
+    #[test]
+    fn 同値分割_頻度を書かない構成_なら_見積もりは出ない() {
+        let finding = slo_finding(findings_in(
+            exact(),
+            SLO,
+            vec![scene(Load::Normal), failing(Load::Normal, CRASH, 60.0)],
+            &[steady(8, 8), incident(8, 0, recovered(40.0, 100))],
+        ));
+        assert_eq!(estimates(&finding), []);
+        assert_eq!(finding.verdict, Verdict::Met);
+    }
+
+    /// 見込みの失敗は、回数と 1 回の損失の積の和。2 × 100 + 1 × 200 = 400 件。2,000 件のうち 400 件が失敗するので、80%。
+    #[test]
+    fn 同値分割_停止が期間に2回で100件_store_の障害が1回で200件_なら_400件を失う見込みで予算500件に入り_met()
+     {
+        let finding = normal((2.0, 1.0), recovered(40.0, 100), recovered(40.0, 200));
+        assert_eq!(
+            estimates(&finding),
+            [(Load::Normal, expected(400.0, 500.0, 0.8), Verdict::Met)]
+        );
+        assert_eq!(finding.verdict, Verdict::Met);
+    }
+
+    /// どの場面も、1 回なら予算に入る。足すと超える。場面の判定は満たすのままで、所見は満たさない。
+    #[test]
+    fn 境界値_見込みの失敗が予算ちょうどの500件と501件_なら_met_と_not_met_で場面の判定は変わらない()
+     {
+        for (store, failures, verdict) in
+            [(300, 500.0, Verdict::Met), (301, 501.0, Verdict::NotMet)]
+        {
+            let finding = normal((2.0, 1.0), recovered(40.0, 100), recovered(40.0, store));
+            let [(_, estimate, estimated)] =
+                <[_; 1]>::try_from(estimates(&finding)).expect("見積もりは 1 つ");
+            assert_eq!(
+                estimate,
+                expected(failures, 500.0, 1.0 - failures / 2_000.0),
+                "{store}"
+            );
+            assert_eq!(estimated, verdict, "{store}");
+            assert_eq!(finding.verdict, verdict, "{store}");
+            assert_eq!(scene_verdicts(&finding), [Some(Verdict::Met); 3], "{store}");
+        }
+    }
+
+    /// 小数の回数も、そのまま掛ける。期間に 0.5 回の障害が 200 件を失えば、見込みは 100 件。
+    #[test]
+    fn 同値分割_store_の障害が期間に0_5回で200件_なら_100件を失う見込み() {
+        let finding = normal((0.0, 0.5), recovered(40.0, 100), recovered(40.0, 200));
+        assert_eq!(
+            estimates(&finding),
+            [(Load::Normal, expected(100.0, 500.0, 0.95), Verdict::Met)]
+        );
+    }
+
+    /// 障害がなくても 8 件のうち 1 件が失敗する。期間では 2,000 件のうち 250 件。停止 2 回の 200 件と合わせて 450 件。
+    #[test]
+    fn 同値分割_障害なしでも8件のうち1件が失敗し停止が2回で100件_なら_450件を失う見込み() {
+        let finding = finding(
+            (2.0, 0.0),
+            vec![scene(Load::Normal), failing(Load::Normal, CRASH, 60.0)],
+            &[steady(8, 7), incident(8, 1, recovered(40.0, 100))],
+        );
+        assert_eq!(
+            estimates(&finding),
+            [(Load::Normal, expected(450.0, 500.0, 0.775), Verdict::Met)]
+        );
+    }
+
+    /// 障害がなくても失敗する割合は、その負荷の場面のうち、いちばん大きいものを使う。
+    #[test]
+    fn 同値分割_障害なしの失敗が場面ごとに8件のうち0件と2件_なら_2件のほうで数える() {
+        let finding = finding(
+            (0.0, 0.0),
+            vec![scene(Load::Normal), failing(Load::Normal, CRASH, 60.0)],
+            &[steady(8, 8), incident(8, 2, recovered(40.0, 0))],
+        );
+        assert_eq!(
+            estimates(&finding),
+            [(Load::Normal, expected(500.0, 500.0, 0.75), Verdict::Met)]
+        );
+    }
+
+    /// 何も到着しなかった実行からは、割合を読めない。0 で割らない。
+    #[test]
+    fn 境界値_到着が0件で障害なしの失敗が3件の場面と_8件のうち1件が失敗の場面_なら_8件のうち1件で数える()
+     {
+        let finding = finding(
+            (0.0, 0.0),
+            vec![failing(Load::Normal, CRASH, 60.0), scene(Load::Normal)],
+            &[incident(0, 3, recovered(40.0, 0)), steady(8, 7)],
+        );
+        assert_eq!(
+            estimates(&finding),
+            [(Load::Normal, expected(250.0, 500.0, 0.875), Verdict::Met)]
+        );
+    }
+
+    /// 頻度が 0 の障害は、数えない。その障害の場面が回復しなくても、見積もりには入らない。
+    #[test]
+    fn デシジョンテーブル_頻度が0の障害の場面が回復しない_場面がない_なら_もう片方の障害だけで見積もる()
+     {
+        let unrecovered = normal((2.0, 0.0), recovered(40.0, 100), Recovery::DoesNotRecover);
+        assert_eq!(
+            estimates(&unrecovered),
+            [(Load::Normal, expected(200.0, 500.0, 0.9), Verdict::Met)]
+        );
+        // 場面の判定は満たさないなので、所見は満たさない。
+        assert_eq!(unrecovered.verdict, Verdict::NotMet);
+        let missing = finding(
+            (2.0, 0.0),
+            vec![failing(Load::Normal, CRASH, 60.0)],
+            &[incident(8, 0, recovered(40.0, 100))],
+        );
+        assert_eq!(
+            estimates(&missing),
+            [(Load::Normal, expected(200.0, 500.0, 0.9), Verdict::Met)]
+        );
+    }
+
+    #[test]
+    fn デシジョンテーブル_頻度のある障害の場面が_回復しない_打ち切り_障害に届かない_到着0件_場面なし_なら_上限なしで_not_met_か分からずに_undetermined()
+     {
+        let unknown = (Estimate::Unknown, Verdict::Undetermined);
+        for (store, expected) in [
+            (
+                incident(8, 0, Recovery::DoesNotRecover),
+                (Estimate::Unbounded, Verdict::NotMet),
+            ),
+            (incident(8, 0, Recovery::CutShort), unknown),
+            (incident(8, 0, Recovery::FaultNotReached), unknown),
+            (incident(0, 0, recovered(40.0, 5)), unknown),
+        ] {
+            let finding = finding(
+                (0.0, 1.0),
+                vec![scene(Load::Normal), failing(Load::Normal, STORE, 60.0)],
+                &[steady(8, 8), store.clone()],
+            );
+            let (estimate, verdict) = expected;
+            assert_eq!(
+                estimates(&finding),
+                [(Load::Normal, estimate, verdict)],
+                "{store:?}"
+            );
+        }
+        // Store の障害だけを起こす場面がない。
+        let missing = finding(
+            (1.0, 1.0),
+            vec![scene(Load::Normal), failing(Load::Normal, CRASH, 60.0)],
+            &[steady(8, 8), incident(8, 0, recovered(40.0, 100))],
+        );
+        assert_eq!(
+            estimates(&missing),
+            [(Load::Normal, Estimate::Unknown, Verdict::Undetermined)]
+        );
+        assert_eq!(missing.verdict, Verdict::Undetermined);
+    }
+
+    /// 回復しない障害と、測りきれない障害が両方あれば、回復しないほうを答える。
+    #[test]
+    fn 同値分割_停止は打ち切りで_store_の障害は回復しない_なら_上限なしで_not_met() {
+        for (crash, store) in [
+            (Recovery::CutShort, Recovery::DoesNotRecover),
+            (Recovery::DoesNotRecover, Recovery::CutShort),
+        ] {
+            let finding = normal((1.0, 1.0), crash, store);
+            assert_eq!(
+                estimates(&finding),
+                [(Load::Normal, Estimate::Unbounded, Verdict::NotMet)]
+            );
+        }
+    }
+
+    /// 2 つの障害を重ねた場面は、1 回の損失を読むのに使わない。重なる頻度は、入力にない。
+    #[test]
+    fn 同値分割_停止と_store_の障害を重ねた場面だけ_なら_どちらの損失も分からない() {
+        let both = raw::Scenario {
+            load: Load::Normal,
+            faults: [CRASH, STORE]
+                .into_iter()
+                .map(|fault| raw::TimedFault {
+                    fault,
+                    at: raw::FaultTime::At(60.0),
+                })
+                .collect(),
+        };
+        let mut spec = exact();
+        spec.faults.store_failures = 1.0;
+        spec.faults_per_year = Some(raw::FaultsPerYear {
+            processor_crashes: ONCE_A_WINDOW,
+            store_failures: ONCE_A_WINDOW,
+        });
+        let finding = slo_finding(findings_in(
+            spec,
+            SLO,
+            vec![both],
+            &[incident(8, 0, recovered(40.0, 100))],
+        ));
+        assert_eq!(
+            estimates(&finding),
+            [(Load::Normal, Estimate::Unknown, Verdict::Undetermined)]
+        );
+    }
+
+    /// 同じ障害の場面がいくつかあれば、損失のいちばん多いものを使う。
+    #[test]
+    fn 同値分割_停止の場面が2つで損失が100件と150件_なら_150件で数える() {
+        for (first, second) in [(100, 150), (150, 100)] {
+            let finding = finding(
+                (2.0, 0.0),
+                vec![
+                    failing(Load::Normal, CRASH, 30.0),
+                    failing(Load::Normal, CRASH, 60.0),
+                ],
+                &[
+                    incident(8, 0, recovered(40.0, first)),
+                    incident(8, 0, recovered(40.0, second)),
+                ],
+            );
+            assert_eq!(
+                estimates(&finding),
+                [(Load::Normal, expected(300.0, 500.0, 0.85), Verdict::Met)]
+            );
+        }
+    }
+
+    /// 負荷ごとに見積もる。ピークは 4,000 件が到着し、予算は 1,000 件。場面のない負荷は、見積もらない。
+    #[test]
+    fn デシジョンテーブル_通常とピークの場面_ピークの場面だけ_なら_通常ピークの順の2つと_ピークの1つ()
+     {
+        let both = finding(
+            (2.0, 0.0),
+            vec![
+                failing(Load::Peak, CRASH, 60.0),
+                failing(Load::Normal, CRASH, 60.0),
+            ],
+            &[
+                incident(8, 0, recovered(40.0, 600)),
+                incident(8, 0, recovered(40.0, 100)),
+            ],
+        );
+        assert_eq!(
+            estimates(&both),
+            [
+                (Load::Normal, expected(200.0, 500.0, 0.9), Verdict::Met),
+                (Load::Peak, expected(1_200.0, 1_000.0, 0.7), Verdict::NotMet),
+            ]
+        );
+        assert_eq!(both.verdict, Verdict::NotMet);
+        let peak = finding(
+            (2.0, 0.0),
+            vec![failing(Load::Peak, CRASH, 60.0)],
+            &[incident(8, 0, recovered(40.0, 100))],
+        );
+        assert_eq!(
+            estimates(&peak),
+            [(Load::Peak, expected(200.0, 1_000.0, 0.95), Verdict::Met)]
+        );
+    }
+
+    /// 失敗の見込みが到着を超えても、割合は 0 を下回らない。
+    #[test]
+    fn 境界値_見込みの失敗が到着の2000件を超える_なら_割合は0() {
+        let finding = normal((30.0, 0.0), recovered(40.0, 100), recovered(40.0, 0));
+        assert_eq!(
+            estimates(&finding),
+            [(Load::Normal, expected(3_000.0, 500.0, 0.0), Verdict::NotMet)]
+        );
+    }
+
+    /// 見込みの失敗は、障害と障害のあいだに構成が元に戻るものとして足す。
+    #[test]
+    fn デシジョンテーブル_頻度が0より大きい障害がある_どちらも0_なら_あるときだけ構成が戻る仮定を載せる()
+     {
+        let restored = Assumption {
+            kind: AssumptionKind::RestoredBetweenIncidents,
+            tested: Tested::NotTested,
+        };
+        // どの場面も Item を失わないので、回数で答えた場面はない。
+        let unlimited = || recovered(40.0, 0);
+        assert_eq!(normal((0.0, 0.0), unlimited(), unlimited()).assumptions, []);
+        assert_eq!(
+            normal((0.0, 0.5), unlimited(), unlimited()).assumptions,
+            [restored]
+        );
+        assert_eq!(
+            normal((0.5, 0.0), unlimited(), unlimited()).assumptions,
+            [restored]
+        );
+    }
+}
+
 mod 閾値以内に成功した割合が障害のないどの場面でも目標以上なら_latency_を満たす {
     use slo_assess::{Finding, Observed, Verdict, findings};
     use slo_model::Load;

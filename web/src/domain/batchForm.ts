@@ -133,7 +133,9 @@ export function batchInputOf(
       idempotent_write: draft.idempotent,
       ack_before_write: !draft.ackAfterWrite,
       varying_service: draft.serviceVaries,
-      ...scenes.value,
+      // batch の入力は、障害の頻度を持たない。Availability は、到着が続く構成にしか書けない。
+      scenarios: scenes.value.scenarios,
+      faults: scenes.value.faults,
     },
   };
 }

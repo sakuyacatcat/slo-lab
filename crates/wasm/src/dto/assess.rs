@@ -72,6 +72,29 @@ pub enum Evidence {
     Checked {
         outcome: CheckOutcome,
     },
+    /// 障害の頻度から見積もった、SLO の期間の失敗。構成に頻度が書いてあるときだけ出る。
+    /// 負荷がずっと `load` だとして数える。
+    Estimated {
+        load: Load,
+        estimate: Estimate,
+        verdict: Verdict,
+    },
+}
+
+/// 障害の頻度から見積もった、SLO の期間の失敗。
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Estimate {
+    /// 期間に失敗する見込みの件数と、エラーバジェットの件数と、失敗しない見込みの割合。
+    Expected {
+        failures: f64,
+        budget: f64,
+        availability: f64,
+    },
+    /// 頻度が 0 でない障害のあと、失敗が収まらない。
+    Unbounded,
+    /// 頻度が 0 でない障害について、1 回の損失が分からない。
+    Unknown,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]

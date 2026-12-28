@@ -1,0 +1,1 @@
+{"kind":"err","error":{"kind":"invalid","errors":[{"path":"faults_per_year.processor_crashes","violation":{"kind":"outOfRange","expected":"perYear"}},{"path":"faults_per_year.store_failures","violation":{"kind":"outOfRange","expected":"perYear"}}]}}

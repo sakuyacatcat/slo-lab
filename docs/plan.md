@@ -35,6 +35,7 @@
 | P15 | `feat(ui): compare with a pinned baseline` | P12 | 運用者が比べ方を選ぶ |
 | P16 | `feat(ui): more countermeasures on the screen` | P12 | |
 | P17 | `feat(check): states up to processor renaming` | P7 | |
+| P18 | `feat(assess): estimate availability from fault frequencies` | P9、P16 | 運用者が、判定に使うかと、頻度の単位を選ぶ |
 | H1 | `chore(issue): forms, draft check, interview skill` | P4 | skill のコピーは運用者がする |
 
 H1 は製品の段階の外にある。P4 のあとなら、いつ入れてもよい。P5 以降とは触るファイルが重ならない。
@@ -68,6 +69,7 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 | P15 | `web/`、`README.md`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
 | P16 | `web/`、`crates/template/`、`crates/wasm/`、`fixtures/`、`README.md`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
 | P17 | `crates/kernel/`、`crates/check/`、`crates/assess/`、`crates/wasm/`、`fixtures/`、`web/`、`README.md`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
+| P18 | `crates/model/`、`crates/assess/`、`crates/wasm/`、`crates/*/tests/`、`fixtures/`、`web/`、`README.md`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
 | H1 | `issue/`、`.github/ISSUE_TEMPLATE/`、`.claude/skills/issue/`、`Makefile`、`.github/workflows/ci.yml` の issue job、`docs/adr/`、`docs/plan.md` |
 
 ## 検証の約束
@@ -373,5 +375,19 @@ MVP の計画 (P0 から P14) のあとに足した段階である。構想メ�
 - [x] 実物 3: 画面で App を 100 台にする。安全性が 222 状態を調べて「満たす」なら合格。合格した
 - [x] 性能: 指標は、実物の Wasm での検査器の時間。基準値は main の `b37b281`。既定の Web は 15.9 ms から 2.0 ms。上限まで調べる構成 (5 台、停止 5 回、10 回まで届ける) は 1,941 ms から 1,911 ms。変える前より遅い構成があれば失敗。なかった
 - [x] 変異テスト: 変えた 5 つのファイルで、見逃しが 0 なら合格。125 個のうち 94 個で落ち、31 個はコンパイルできなかった。見逃しは 0 だった
+
+## P18 `feat(assess): estimate availability from fault frequencies`
+
+Availability は、「この障害を期間に何回まで許容できるか」だけを答えていた。障害の頻度を入れた構成では、期間の失敗を見積もって、判定に入れる (ADR-0046)。
+
+- [x] 待つ相手: P9、P16。運用者は、見積もりを判定に使うことと、頻度の単位を年あたりにすることを選んだ
+- [x] 作るもの: `Spec` の `faults_per_year`、値の型 `PerYear`、所見の `Evidence::Estimated`、Web の「場面と障害」の区画の「障害の頻度」、根拠の見積もりの表
+- [x] 見える結果: 既定の Web で、頻度から見積もるを入れると、負荷ごとに、失う見込みの件数、予算のうち使う割合、可用性の見込みが出る。DB の障害を年に 150 回にすると、どの場面も「満たす」のまま、「満たさない」に変わる
+- [x] 単体: P9 と同じ規則。Rust は 529 件、Vitest は 245 件
+- [x] 実物 1: 手で計算できる構成で、見込みが予算ちょうどなら「満たす」、1 件多ければ「満たさない」なら合格。合格した
+- [x] 実物 2: 頻度を書かない構成の所見と JSON が、変える前と同じなら合格。既定の構成の fixture は変わらなかった。合格した
+- [x] 実物 3: 画面で、頻度を入れた URL を開き直す。入のままで、同じ見積もりが出れば合格。合格した
+- [x] 変異テストと、1 か所ずつ壊す確認: 見逃しが 0 なら合格。変異テストは 2 個を見逃し、1 つは比較をなくし、1 つはテストを足して、0 にした。壊す確認は 21 通りのうち 1 通りを見逃し、境界のテストを足して、0 にした
+- [ ] 公開の URL で見積もりが出ることを確かめる。配信のあとの確認に、見積もるを入れるテストを足した
 
 ---

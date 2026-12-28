@@ -228,6 +228,7 @@ mod simulate {
                 "invalid-json",
                 "wrong-shape",
                 "negative-count",
+                "frequencies-out-of-range",
                 "three-errors",
             ] {
                 let input = read(&format!("spec/{name}/input.json"));

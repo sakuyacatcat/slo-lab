@@ -101,4 +101,6 @@ pub enum ValueType {
     Attempts,
     /// batch の records の数。1 以上 4,294,967,295 以下の整数。
     Records,
+    /// 1 年あたりの回数。0 以上 1,000,000 以下。
+    PerYear,
 }

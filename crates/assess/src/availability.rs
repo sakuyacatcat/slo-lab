@@ -1,10 +1,10 @@
-use slo_model::{Load, Ratio, Seconds, Spec, Workload};
+use slo_model::{Fault, FaultsPerYear, Load, Ratio, Scenario, Seconds, Spec, Workload};
 use slo_sim::{Incident, Recovery, Simulated};
 
 use crate::capacity;
 use crate::finding::{
-    Assumption, AssumptionKind, Evidence, Finding, IncidentAllowance, NonEmpty, Observed, Quantity,
-    Requirement, Tested, Verdict,
+    Assumption, AssumptionKind, Estimate, Evidence, Finding, IncidentAllowance, NonEmpty, Observed,
+    Quantity, Requirement, Tested, Verdict,
 };
 use crate::measured::scenes;
 
@@ -84,11 +84,49 @@ pub(crate) fn finding(
         )
     });
     evidence.extend(observed);
+
+    // 構成に障害の頻度が書いてあれば、負荷ごとに、期間の失敗を見積もる。場面のある負荷だけを見積もる。
+    let estimates: Vec<_> = spec
+        .faults_per_year()
+        .into_iter()
+        .flat_map(|rates| {
+            [Load::Normal, Load::Peak]
+                .into_iter()
+                .filter_map(move |load| {
+                    let runs = || {
+                        spec.scenarios()
+                            .iter()
+                            .zip(simulated)
+                            .filter(move |(scenario, _)| scenario.load() == load)
+                    };
+                    runs().next()?;
+                    Some((load, estimate(runs(), rates, window, budget(load))))
+                })
+        })
+        .collect();
+    let verdict = estimates
+        .iter()
+        .map(|&(_, (_, verdict))| verdict)
+        .fold(verdict, Verdict::max);
+    let sums_incidents = spec.faults_per_year().is_some_and(|rates| {
+        [Fault::ProcessorCrash, Fault::StoreFailure]
+            .into_iter()
+            .any(|fault| rates.of(fault).get() > 0.0)
+    });
+    evidence.extend(
+        estimates
+            .into_iter()
+            .map(|(load, (estimate, verdict))| Evidence::Estimated {
+                load,
+                estimate,
+                verdict,
+            }),
+    );
     Finding {
         requirement,
         verdict,
         evidence: NonEmpty::new(budget_seconds, evidence),
-        assumptions: if at_most {
+        assumptions: if at_most || sums_incidents {
             vec![Assumption {
                 kind: AssumptionKind::RestoredBetweenIncidents,
                 tested: Tested::NotTested,
@@ -141,6 +179,97 @@ fn observe(run: &Simulated, budget: Budget) -> (Observed, Verdict) {
             (Observed::Incident(allowance), verdict)
         }
     }
+}
+
+/// 障害 1 回が失う Item の数。悪い順に大きい。
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Loss {
+    Items(u32),
+    /// 測りきれなかった。
+    Unknown,
+    /// 失敗が収まらない。
+    Unbounded,
+}
+
+/// 1 つの負荷の場面から、期間の失敗を見積もる (ADR-0046)。`runs` は、その負荷の場面と実行。
+///
+/// 障害がなくても失敗する割合は、場面のうち、いちばん大きいものを使う。
+/// 障害 1 回の損失は、その障害だけを 1 回起こす場面から読む。そのような場面がいくつかあれば、いちばん悪いものを使う。
+/// 頻度が 0 の障害は、数えない。場面も要らない。
+fn estimate<'a>(
+    runs: impl Iterator<Item = (&'a Scenario, &'a Simulated)> + Clone,
+    rates: FaultsPerYear,
+    window: Seconds,
+    budget: Budget,
+) -> (Estimate, Verdict) {
+    let baseline = runs
+        .clone()
+        .filter_map(|(_, run)| baseline_ratio(run))
+        .fold(0.0, f64::max);
+    let mut failures = baseline * budget.arrivals_in_window;
+    let mut worst = Loss::Items(0);
+    for fault in [Fault::ProcessorCrash, Fault::StoreFailure] {
+        let times = rates.of(fault).within(window);
+        if times > 0.0 {
+            match loss_of(runs.clone(), fault) {
+                Loss::Items(items) => failures += times * f64::from(items),
+                unmeasured => worst = worst.max(unmeasured),
+            }
+        }
+    }
+    match worst {
+        Loss::Unbounded => (Estimate::Unbounded, Verdict::NotMet),
+        Loss::Unknown => (Estimate::Unknown, Verdict::Undetermined),
+        Loss::Items(_) => {
+            let estimate = Estimate::Expected {
+                failures,
+                budget: budget.items(),
+                availability: (1.0 - failures / budget.arrivals_in_window).max(0.0),
+            };
+            let verdict = if failures > budget.items() {
+                Verdict::NotMet
+            } else {
+                Verdict::Met
+            };
+            (estimate, verdict)
+        }
+    }
+}
+
+/// 障害がなくても失敗する割合。何も到着しなかった実行と、到着が続かない実行からは読めない。
+fn baseline_ratio(run: &Simulated) -> Option<f64> {
+    let &Simulated::Open {
+        ref counts,
+        incident,
+        ..
+    } = run
+    else {
+        return None;
+    };
+    let failed = incident.map_or_else(
+        || counts.arrivals.saturating_sub(counts.succeeded),
+        |incident| incident.baseline_failures,
+    );
+    (counts.arrivals > 0).then(|| f64::from(failed) / f64::from(counts.arrivals))
+}
+
+/// `fault` だけを 1 回起こす場面のうち、いちばん悪い損失。そのような場面がなければ、分からない。
+fn loss_of<'a>(runs: impl Iterator<Item = (&'a Scenario, &'a Simulated)>, fault: Fault) -> Loss {
+    runs.filter(|(scenario, _)| matches!(scenario.faults(), [only] if only.fault() == fault))
+        .map(|(_, run)| match run {
+            Simulated::Open {
+                counts,
+                incident: Some(incident),
+                ..
+            } if counts.arrivals > 0 => match incident.recovery {
+                Recovery::Recovered { extra_failures, .. } => Loss::Items(extra_failures),
+                Recovery::DoesNotRecover => Loss::Unbounded,
+                Recovery::CutShort | Recovery::FaultNotReached => Loss::Unknown,
+            },
+            _ => Loss::Unknown,
+        })
+        .max()
+        .unwrap_or(Loss::Unknown)
 }
 
 /// 障害なしの実行が予算を超えていれば、回復したかどうかは読まない。

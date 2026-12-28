@@ -50,6 +50,7 @@ impl Setup {
             failover: 30.0,
         };
         let spec = validate(&raw::Spec {
+            faults_per_year: None,
             stage: raw::Stage {
                 delivery: raw::Delivery {
                     max_attempts: self.max_attempts.into(),

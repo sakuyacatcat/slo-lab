@@ -6,6 +6,7 @@ pub enum OutOfRange {
     Ratio,
     Count,
     Attempts,
+    PerYear,
 }
 
 /// 秒。0 以上 365 日以下。
@@ -156,6 +157,50 @@ impl Count {
 
     pub fn get(self) -> u32 {
         self.0
+    }
+}
+
+/// 1 年あたりの回数。0 以上 1,000,000 以下。小数でもよい。0.5 は、2 年に 1 回である。
+///
+/// ```
+/// use slo_model::{OutOfRange, PerYear, Rate};
+/// fn fail(_: PerYear) {}
+/// fail(PerYear::try_new(0.5)?);
+/// # Ok::<(), OutOfRange>(())
+/// ```
+///
+/// `Rate` を渡すとコンパイルできない。1 秒あたりの件数と、1 年あたりの回数は、取り違えやすい。
+///
+/// ```compile_fail,E0308
+/// use slo_model::{OutOfRange, PerYear, Rate};
+/// fn fail(_: PerYear) {}
+/// fail(Rate::try_new(0.5)?);
+/// # Ok::<(), OutOfRange>(())
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PerYear(f64);
+
+impl PerYear {
+    pub const MAX: PerYear = PerYear(1_000_000.0);
+
+    /// 1 年の秒数。365 日。
+    pub const YEAR: Seconds = Seconds::MAX;
+
+    pub fn try_new(value: f64) -> Result<PerYear, OutOfRange> {
+        if (0.0..=Self::MAX.0).contains(&value) {
+            Ok(PerYear(value))
+        } else {
+            Err(OutOfRange::PerYear)
+        }
+    }
+
+    pub fn get(self) -> f64 {
+        self.0
+    }
+
+    /// `window` のあいだに起きる見込みの回数。
+    pub fn within(self, window: Seconds) -> f64 {
+        self.0 * window.get() / Self::YEAR.get()
     }
 }
 

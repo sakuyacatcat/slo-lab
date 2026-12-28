@@ -50,6 +50,12 @@ mod assess {
         fn 同値分割_既定の_batch_なら_同じバイト列() {
             assert_pinned("default-batch", 2);
         }
+
+        /// App の停止が年に 12 回、DB の障害が年に 2 回。Availability の根拠に、負荷ごとの見積もりが並ぶ。
+        #[test]
+        fn 同値分割_障害の頻度を書いた_web_なら_同じバイト列() {
+            assert_pinned("web-with-frequencies", 1);
+        }
     }
 
     /// 仕事量は、構成から決まる上限で縛る (ADR-0038)。
@@ -338,6 +344,116 @@ mod assess {
         }
     }
 
+    /// 境界は、見積もりの 3 つの形を、そのまま JSON に書く (ADR-0046)。実物のエンジンを通して確かめる。
+    mod 障害の頻度を書いた構成に負荷ごとの見積もりを返す {
+        use serde_json::{Value, json};
+        use slo_wasm::dto::{FaultsPerYear, Number, Spec};
+
+        use crate::fixtures::spec;
+        use crate::setup::findings;
+
+        /// 既定の Web に、App の停止を年に `crashes` 回、DB の障害を年に `store_failures` 回と書く。
+        fn rated(crashes: f64, store_failures: f64) -> Spec {
+            Spec {
+                faults_per_year: Some(FaultsPerYear {
+                    processor_crashes: crashes,
+                    store_failures,
+                }),
+                ..spec("default-web")
+            }
+        }
+
+        /// Availability の所見の判定と、見積もりの種類と判定を、根拠に並んだ順に返す。
+        fn estimates(spec: Spec) -> (Value, Vec<(Value, Value, Value)>) {
+            let findings = findings(spec, 1);
+            let availability = &findings[4];
+            assert_eq!(availability["requirement"]["slo"]["kind"], "availability");
+            let estimates = availability["evidence"]
+                .as_array()
+                .expect("根拠の列")
+                .iter()
+                .filter(|evidence| evidence["kind"] == "estimated")
+                .map(|evidence| {
+                    (
+                        evidence["load"].clone(),
+                        evidence["estimate"]["kind"].clone(),
+                        evidence["verdict"].clone(),
+                    )
+                })
+                .collect();
+            (availability["verdict"].clone(), estimates)
+        }
+
+        #[test]
+        fn 同値分割_頻度を書かない既定の_web_なら_見積もりの根拠がない() {
+            assert_eq!(estimates(spec("default-web")), (json!("met"), Vec::new()));
+        }
+
+        #[test]
+        fn 同値分割_停止が年に12回で_db_の障害が年に2回_なら_通常とピークの順に見込みが出てどちらも_met()
+         {
+            assert_eq!(
+                estimates(rated(12.0, 2.0)),
+                (
+                    json!("met"),
+                    vec![
+                        (json!("normal"), json!("expected"), json!("met")),
+                        (json!("peak"), json!("expected"), json!("met")),
+                    ]
+                )
+            );
+        }
+
+        /// 30 日に 12.3 回の見込み。ピークでは 9 回までしか入らない。場面はどれも満たすのままである。
+        #[test]
+        fn 同値分割_db_の障害が年に150回_なら_ピークの見積もりが_not_met_で所見も_not_met() {
+            assert_eq!(
+                estimates(rated(12.0, 150.0)),
+                (
+                    json!("notMet"),
+                    vec![
+                        (json!("normal"), json!("expected"), json!("met")),
+                        (json!("peak"), json!("expected"), json!("notMet")),
+                    ]
+                )
+            );
+        }
+
+        /// DB の障害だけを起こす場面を消す。1 回の損失を読む場面がない。
+        #[test]
+        fn 同値分割_db_の障害の頻度があるのにその場面がない_なら_unknown_で_undetermined() {
+            let mut spec = rated(0.0, 1.0);
+            spec.scenarios.retain(|scenario| {
+                serde_json::to_string(scenario).is_ok_and(|json| !json.contains("storeFailure"))
+            });
+            assert_eq!(spec.scenarios.len(), 4);
+            assert_eq!(
+                estimates(spec),
+                (
+                    json!("undetermined"),
+                    vec![
+                        (json!("normal"), json!("unknown"), json!("undetermined")),
+                        (json!("peak"), json!("unknown"), json!("undetermined")),
+                    ]
+                )
+            );
+        }
+
+        /// 3 回まで届けると、DB の障害のあと、ピークでは再送が処理能力を超えて、失敗が収まらない。
+        /// 毎秒 300 件が 3 回ずつ届くと 900 件で、処理能力は 750 件である。
+        #[test]
+        fn 同値分割_3回まで届ける構成で_db_の障害に頻度がある_なら_ピークは_unbounded_で_not_met() {
+            let mut spec = rated(0.0, 1.0);
+            spec.stage.delivery.max_attempts = Number::Integer(3);
+            let (verdict, estimates) = estimates(spec);
+            assert_eq!(verdict, json!("notMet"));
+            assert_eq!(
+                estimates.last(),
+                Some(&(json!("peak"), json!("unbounded"), json!("notMet")))
+            );
+        }
+    }
+
     mod seed_だけで乱数の列が決まる {
         use crate::fixtures::spec;
         use crate::setup::findings;
@@ -361,6 +477,7 @@ mod assess {
                 "invalid-json",
                 "wrong-shape",
                 "negative-count",
+                "frequencies-out-of-range",
                 "three-errors",
             ] {
                 let input = read(&format!("spec/{name}/input.json"));
@@ -811,11 +928,14 @@ mod dto_finding {
             let positive = |max: f64| prop_oneof![Just(5e-324), Just(max), 5e-324..=max];
             let count = prop_oneof![Just(1), Just(1_000_000), 1..=1_000_000_u32];
             let ratio = prop_oneof![Just(0.0), Just(1.0), 0.0..=1.0];
+            // 障害の頻度。書かない構成と、範囲の両端を含める。見積もりの数も、有限でなければならない。
+            let per_year = || prop_oneof![Just(0.0), Just(1_000_000.0), 0.0..=1_000_000.0];
             (
                 (positive(31_536_000.0), count.clone(), count, 1..=10_u32),
                 (positive(10_000.0), positive(10_000.0), 0..=1_000_000_u32),
                 (ratio.clone(), positive(31_536_000.0), ratio),
                 any::<bool>(),
+                option::of((per_year(), per_year())),
             )
                 .prop_map(
                     |(
@@ -823,8 +943,14 @@ mod dto_finding {
                         (rate_a, rate_b, crashes),
                         (objective, window, latency_objective),
                         fixed,
+                        rates,
                     )| {
                         let mut spec = spec("default-web");
+                        spec.faults_per_year =
+                            rates.map(|(processor_crashes, store_failures)| dto::FaultsPerYear {
+                                processor_crashes,
+                                store_failures,
+                            });
                         spec.stage.pool.service = if fixed {
                             ServiceTime::Fixed { time: mean }
                         } else {

@@ -28,6 +28,9 @@ const batchDraft: ScenesDraft = {
   ],
   crashes: "1",
   storeFailures: "0",
+  estimate: false,
+  crashesPerYear: "12",
+  storeFailuresPerYear: "1",
 };
 
 describe("scenesDraftOf", () => {
@@ -59,7 +62,69 @@ describe("scenesDraftOf", () => {
         ],
         crashes: "2",
         storeFailures: "1000",
+        estimate: false,
+        crashesPerYear: "12",
+        storeFailuresPerYear: "1",
       });
+    });
+  });
+});
+
+describe("scenesDraftOf", () => {
+  describe("頻度のある構成だけ、見積もるを入にする", () => {
+    it("デシジョンテーブル: 頻度が年に 24 回と 0.5 回、頻度なし → 入でその値、切で 12 と 1", () => {
+      const rated = scenesDraftOf({
+        ...batchSpec,
+        faults_per_year: { processor_crashes: 24, store_failures: 0.5 },
+      });
+      expect([
+        rated.estimate,
+        rated.crashesPerYear,
+        rated.storeFailuresPerYear,
+      ]).toEqual([true, "24", "0.5"]);
+      const plain = scenesDraftOf(batchSpec);
+      expect([
+        plain.estimate,
+        plain.crashesPerYear,
+        plain.storeFailuresPerYear,
+      ]).toEqual([false, "12", "1"]);
+    });
+  });
+});
+
+describe("scenesOf", () => {
+  describe("見積もるが入のときだけ、頻度を読んで項目にする", () => {
+    it("デシジョンテーブル: 入で 24 と 0.5、切で 24 と 0.5 → 頻度の項目がある、項目そのものがない", () => {
+      const written = {
+        ...batchDraft,
+        crashesPerYear: "24",
+        storeFailuresPerYear: "0.5",
+      };
+      const on = scenesOf({ ...written, estimate: true });
+      expect(on.kind === "ok" && on.value.faults_per_year).toEqual({
+        processor_crashes: 24,
+        store_failures: 0.5,
+      });
+      const off = scenesOf({ ...written, estimate: false });
+      expect(off.kind === "ok" && Object.keys(off.value)).toEqual([
+        "scenarios",
+        "faults",
+      ]);
+    });
+    it("デシジョンテーブル: 頻度の欄が 2 つとも空で、入、切 → 2 つの場所を並べる、読まないので誤りにしない", () => {
+      const empty = {
+        ...batchDraft,
+        crashesPerYear: "",
+        storeFailuresPerYear: " ",
+      };
+      expect(scenesOf({ ...empty, estimate: true })).toEqual({
+        kind: "err",
+        error: [
+          "faults_per_year.processor_crashes",
+          "faults_per_year.store_failures",
+        ],
+      });
+      expect(scenesOf({ ...empty, estimate: false }).kind).toBe("ok");
     });
   });
 });
@@ -139,6 +204,9 @@ describe("scenesOf", () => {
           ],
           crashes: " ",
           storeFailures: "",
+          estimate: false,
+          crashesPerYear: "12",
+          storeFailuresPerYear: "1",
         }),
       ).toEqual({
         kind: "err",
@@ -163,6 +231,8 @@ describe("scenePath", () => {
         scenePath.points(2, 1),
         scenePath.crashes,
         scenePath.storeFailures,
+        scenePath.crashesPerYear,
+        scenePath.storeFailuresPerYear,
       ]).toEqual([
         "scenarios[2].load",
         "scenarios[2].faults",
@@ -170,6 +240,8 @@ describe("scenePath", () => {
         "scenarios[2].faults[1].at.points",
         "faults.processor_crashes",
         "faults.store_failures",
+        "faults_per_year.processor_crashes",
+        "faults_per_year.store_failures",
       ]);
     });
   });
@@ -186,8 +258,10 @@ describe("isScenePath", () => {
           "scenarios[0].faults[3].at.points",
           "faults.processor_crashes",
           "faults.store_failures",
+          "faults_per_year.processor_crashes",
+          "faults_per_year.store_failures",
         ].map(isScenePath),
-      ).toEqual([true, true, true, true, true, true]);
+      ).toEqual(Array.from({ length: 8 }, () => true));
     });
     it("デシジョンテーブル: 場面の並び全体、ほかの項目、前後に余分のある場所 → false", () => {
       expect(
@@ -202,8 +276,10 @@ describe("isScenePath", () => {
           "scenarios[0].loads",
           "scenarios[a].load",
           "faults.processor_crashes.x",
+          "faults_per_year",
+          "faults_per_year.processor_crashes.x",
         ].map(isScenePath),
-      ).toEqual(Array.from({ length: 10 }, () => false));
+      ).toEqual(Array.from({ length: 12 }, () => false));
     });
   });
 });
@@ -250,6 +326,19 @@ describe("sameScenes", () => {
         false,
         false,
       ]);
+    });
+    it("デシジョンテーブル: 見積もるが切で頻度の欄だけが違う、入で頻度が違う、入と切 → true、false、false", () => {
+      const other = { ...batchDraft, crashesPerYear: "99" };
+      expect(sameScenes(batchDraft, other)).toBe(true);
+      expect(
+        sameScenes(
+          { ...batchDraft, estimate: true },
+          { ...other, estimate: true },
+        ),
+      ).toBe(false);
+      expect(sameScenes(batchDraft, { ...batchDraft, estimate: true })).toBe(
+        false,
+      );
     });
     it("デシジョンテーブル: 読めない欄があり、書かれた文字が同じ、違う → true、false", () => {
       const unreadable = { ...batchDraft, crashes: "" };

@@ -166,7 +166,7 @@ export function specOf(
     kind: "ok",
     value: {
       // 項目の並びは `base` のままにする。同じ構成は、どこから開いても同じ URL になる。
-      ...base,
+      ...withoutRates(base),
       ...scenes.value,
       stage: {
         delivery: {
@@ -214,6 +214,12 @@ export function specOf(
       ],
     },
   };
+}
+
+/** `base` から障害の頻度を除いたもの。頻度は、入力欄のものだけを使う。 */
+function withoutRates(base: Spec): Spec {
+  const { stage, workload, slos, faults, scenarios } = base;
+  return { stage, workload, slos, faults, scenarios };
 }
 
 /** 有限の数として読めなければ `undefined`。空の欄も読めない。 */

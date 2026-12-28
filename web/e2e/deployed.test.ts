@@ -101,6 +101,26 @@ test.describe("main", () => {
       });
     });
 
+    test("同値分割: 場面の編集欄で、頻度から見積もるを入れる → Availability の根拠に見積もりが加わり、予算に入ると出る", async ({
+      page,
+    }) => {
+      await page.goto("./");
+      const availability = page.getByRole("article", {
+        name: "Availability 99.95% (30 日)",
+        exact: true,
+      });
+      await expect(availability).toContainText("6 場面のうち", {
+        timeout: 30_000,
+      });
+      await page.getByRole("button", { name: /場面と障害/ }).click();
+      await page.getByText("頻度から Availability を見積もる").click();
+      await expect(availability).toContainText(
+        "6 場面のうち 0 場面が満たさない、見積もりは予算に入る",
+        { timeout: 30_000 },
+      );
+      await expect(page).toHaveURL(/faults_per_year/);
+    });
+
     test("同値分割: ライセンスの一覧を開く → 画面のコードと Wasm に入るソフトウェアの名前がある", async ({
       request,
     }) => {
