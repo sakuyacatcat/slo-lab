@@ -59,6 +59,72 @@ mod setup {
         spec
     }
 
+    /// 構想メモの Web の構成。既定の Web の App を 3 台にする。処理能力は毎秒 450 件で、通常は 200 件、ピークは 450 件。
+    /// `docs/design.md` の表の数字は、この構成のものである (ADR-0050)。
+    pub fn memo_web() -> Spec {
+        let mut spec = spec("default-web");
+        spec.stage.pool.replicas = Number::Integer(3);
+        spec.workload = Workload::Open {
+            normal: 200.0,
+            peak: 450.0,
+        };
+        spec
+    }
+
+    /// `memo_web` の、毎秒 200 件で 60 秒に DB の障害が起きる場面だけ。`max_attempts` 回まで届ける。
+    pub fn memo_failover(max_attempts: u32) -> Spec {
+        let mut spec = only_scenario(memo_web(), 2);
+        spec.stage.delivery.max_attempts = Number::Integer(max_attempts);
+        spec
+    }
+
+    /// 敵対レビューの系統 6 の構成。毎秒 500 件が届き、App は始めから 1 台止まっていて、client は 100 ms で timeout する。
+    /// 処理能力は毎秒 300 件で、足りない。
+    pub fn overloaded_short_timeout() -> Spec {
+        let mut spec = only_scenario(memo_web(), 1);
+        spec.workload = Workload::Open {
+            normal: 500.0,
+            peak: 500.0,
+        };
+        spec.stage.delivery.redelivery = Redelivery::ClientRetry { timeout: 0.1 };
+        if let Some(fault) = spec
+            .scenarios
+            .iter_mut()
+            .flat_map(|scenario| &mut scenario.faults)
+            .next()
+        {
+            fault.at = slo_wasm::dto::FaultTime::At { time: 0.0 };
+        }
+        spec
+    }
+
+    /// 既定の batch から、checkpoint を外した構成。Worker 1 台の担当分が、1 つの Item になる。
+    /// `fixtures/spec/batch-with-frequencies` から、見積もりの項目を除いたものである。
+    pub fn batch_without_checkpoint() -> Spec {
+        let mut spec = spec("batch-with-frequencies");
+        spec.faults_per_year = None;
+        for slo in &mut spec.slos {
+            if let slo_wasm::dto::Slo::Completion { on_time, .. } = slo {
+                *on_time = None;
+            }
+        }
+        spec
+    }
+
+    /// 既定の batch で、Storage への書き込みを冪等にしない構成。
+    pub fn batch_not_idempotent() -> Spec {
+        let mut spec = spec("default-batch");
+        spec.stage.store.idempotent_effect = false;
+        spec
+    }
+
+    /// checkpoint のない batch で、書き込みの前に ack を返す構成。
+    pub fn batch_ack_first() -> Spec {
+        let mut spec = batch_without_checkpoint();
+        spec.stage.delivery.ack = slo_wasm::dto::AckOrder::BeforeEffect;
+        spec
+    }
+
     pub fn only_scenario(mut spec: Spec, index: usize) -> Spec {
         spec.scenarios = vec![spec.scenarios.swap_remove(index)];
         spec
@@ -85,7 +151,11 @@ mod simulate {
         use slo_wasm::dto::Spec;
 
         use crate::fixtures::{assert_fixture, spec};
-        use crate::setup::{crowded_web, exponential_batch, one_item_batch, request, single_store};
+        use crate::setup::{
+            batch_ack_first, batch_not_idempotent, batch_without_checkpoint, crowded_web,
+            exponential_batch, memo_failover, one_item_batch, overloaded_short_timeout, request,
+            single_store,
+        };
 
         fn assert_pinned(name: &str, spec: Spec, seed: u32) {
             let input = request(spec, seed);
@@ -119,6 +189,39 @@ mod simulate {
         #[test]
         fn 同値分割_1台の_store_の障害_なら_同じバイト列() {
             assert_pinned("single-store-failure", single_store(), 5);
+        }
+
+        /// `docs/design.md` の「Availability SLO の答え方」の表の、DB failover の行。損失と回復の秒数は seed で変わるので、5 つの seed を固定する。
+        #[test]
+        fn デシジョンテーブル_構想メモの_web_の_db_failover_を_seed_1から5_なら_同じバイト列() {
+            for seed in 1..=5 {
+                assert_pinned(
+                    &format!("memo-web-failover-seed-{seed}"),
+                    memo_failover(2),
+                    seed,
+                );
+            }
+        }
+
+        /// 同じ表の、retry なしの行と、retry 3 回の行。
+        #[test]
+        fn デシジョンテーブル_構想メモの_web_の_db_failover_で_retry_なしと3回_なら_同じバイト列() {
+            assert_pinned("memo-web-failover-no-retry", memo_failover(1), 1);
+            assert_pinned("memo-web-failover-retry-3", memo_failover(3), 1);
+        }
+
+        /// 敵対レビューの系統 6。成功した件数と、300 ms 以内に成功した件数が等しい。
+        #[test]
+        fn 同値分割_timeout_100ミリ秒の過負荷_なら_同じバイト列() {
+            assert_pinned("overloaded-short-timeout", overloaded_short_timeout(), 1);
+        }
+
+        /// `docs/design.md` の batch の表の、2 行目から 4 行目。1 行目は `default-batch` にある。
+        #[test]
+        fn デシジョンテーブル_checkpoint_なしと冪等なしと_ack_が先の_batch_なら_同じバイト列() {
+            assert_pinned("batch-without-checkpoint", batch_without_checkpoint(), 2);
+            assert_pinned("batch-not-idempotent", batch_not_idempotent(), 2);
+            assert_pinned("batch-ack-first", batch_ack_first(), 2);
         }
 
         /// 対数の値が最後の桁だけ違っても、ほかの fixture の応答は変わらない。時計に足すときに丸められる。

@@ -53,3 +53,4 @@
 | [0047](0047-reject-unknown-fields.md) | 知らない項目は、黙って捨てずに、場所つきで断る | 採用 |
 | [0048](0048-estimate-on-time-runs-for-batch.md) | batch は、目標の割合と障害の頻度を入れたら、期限に間に合う確率を見積もって判定する | 採用 |
 | [0049](0049-mix-normal-and-peak-in-the-estimate.md) | ピークが占める時間の割合を入れたら、通常とピークを混ぜて、1 つの見積もりにする | 採用 |
+| [0050](0050-design-numbers-from-the-engine.md) | 設計の表の数字を、エンジンの数字に書き換え、fixture に固定する | 採用 |

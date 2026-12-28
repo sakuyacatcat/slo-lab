@@ -71,6 +71,87 @@ mod assess {
         }
     }
 
+    /// `docs/design.md` の表の数字を、fixture に固定する (ADR-0050)。表は、構想メモの Web の構成 (App 3 台) のものである。
+    mod 設計の表の構成の入力と応答が_fixtures_と一致する {
+        use slo_wasm::dto::{Number, Spec, Workload};
+
+        use crate::fixtures::{assert_fixture, spec};
+        use crate::setup::request;
+
+        fn assert_pinned(name: &str, spec: Spec) {
+            let input = request(spec, 1);
+            assert_fixture(&format!("assess/{name}/input.json"), &input);
+            assert_fixture(
+                &format!("assess/{name}/output.json"),
+                &slo_wasm::assess(&input),
+            );
+        }
+
+        /// 構想メモの Web の構成。既定の Web の App を 3 台にする。処理能力は毎秒 450 件で、通常は 200 件、ピークは `peak` 件。
+        fn memo_web(peak: f64, max_attempts: u32) -> Spec {
+            let mut spec = spec("default-web");
+            spec.stage.pool.replicas = Number::Integer(3);
+            spec.stage.delivery.max_attempts = Number::Integer(max_attempts);
+            spec.workload = Workload::Open {
+                normal: 200.0,
+                peak,
+            };
+            spec
+        }
+
+        /// 場面を `indices` の順に残す。既定の Web の場面は、通常とピークのそれぞれで、障害なし、App の停止、DB の障害。
+        fn scenes(mut spec: Spec, indices: &[usize]) -> Spec {
+            spec.scenarios = indices
+                .iter()
+                .map(|&index| spec.scenarios[index].clone())
+                .collect();
+            spec
+        }
+
+        /// 「Availability SLO の答え方」の表の、DB failover 30 秒と、App 1 台停止の行。処理能力の 300 req/s も、ここにある。
+        #[test]
+        fn 同値分割_構想メモの_web_の通常の3場面_なら_同じバイト列() {
+            assert_pinned("memo-web", scenes(memo_web(450.0, 2), &[0, 1, 2]));
+        }
+
+        /// 同じ表の、retry なしの行と、retry 3 回の行。
+        #[test]
+        fn デシジョンテーブル_構想メモの_web_の_db_failover_で_retry_なしと3回_なら_同じバイト列() {
+            assert_pinned("memo-web-no-retry", scenes(memo_web(450.0, 1), &[2]));
+            assert_pinned("memo-web-retry-3", scenes(memo_web(450.0, 3), &[2]));
+        }
+
+        /// 「敵対レビューで直したこと」の系統 2。再配信までの時間 (120 秒) が、処理時間より短い batch。
+        /// 検査器は「完了できる」と言い、シミュレーターは仮定が破れたことを数え、Completion は満たさない。
+        #[test]
+        fn 同値分割_処理時間より短い_visibility_timeout_の_batch_なら_同じバイト列() {
+            use slo_wasm::dto::{Redelivery, Slo};
+
+            let mut spec = scenes(spec("batch-with-frequencies"), &[0]);
+            spec.faults_per_year = None;
+            for slo in &mut spec.slos {
+                if let Slo::Completion { on_time, .. } = slo {
+                    *on_time = None;
+                }
+            }
+            spec.workload = Workload::Backlog {
+                items: Number::Integer(2),
+                start: 1_800.0,
+            };
+            spec.stage.pool.replicas = Number::Integer(2);
+            spec.stage.pool.concurrency = Number::Integer(2);
+            spec.stage.delivery.max_attempts = Number::Integer(2);
+            spec.stage.delivery.redelivery = Redelivery::Visibility { timeout: 120.0 };
+            assert_pinned("short-visibility-timeout", spec);
+        }
+
+        /// 同じ表の、ピーク 500 req/s の行。処理能力の 450 req/s を超えている。
+        #[test]
+        fn 同値分割_構想メモの_web_でピークが毎秒500件_なら_同じバイト列() {
+            assert_pinned("memo-web-peak-500", scenes(memo_web(500.0, 2), &[3, 5]));
+        }
+    }
+
     /// 仕事量は、構成から決まる上限で縛る (ADR-0038)。
     mod 重い構成は打ち切って答えるか入口で断る {
         use serde_json::{Value, json};
