@@ -176,7 +176,7 @@ test.describe("main", () => {
     }) => {
       await openWeb(page);
       const structure = requirement(page, STRUCTURE);
-      await expect(structure).toContainText("検査: 459 状態");
+      await expect(structure).toContainText("検査: 54 状態");
       await page.getByRole("button", { name: "障害を足す (場面 2)" }).click();
       await expect(scene(page, 2)).toContainText(OVER, { timeout: 20_000 });
       await expect(page.getByText(STALE)).toBeVisible();
@@ -184,7 +184,7 @@ test.describe("main", () => {
       await expect(page.getByText("この構成は検証を通らない")).toHaveCount(0);
       await bound(page, "App の停止 (回)").fill("2");
       await expect(page.getByText(OVER)).toHaveCount(0, { timeout: 20_000 });
-      await expect(structure).not.toContainText("検査: 459 状態", {
+      await expect(structure).not.toContainText("検査: 54 状態", {
         timeout: 20_000,
       });
       await expect(page.getByText(STALE)).toHaveCount(0);

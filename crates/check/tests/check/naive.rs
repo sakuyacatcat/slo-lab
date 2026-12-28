@@ -1,4 +1,7 @@
 //! 素朴な全探索。手順も番号も持たず、状態の集合だけで判定する。
+//!
+//! 処理役の番号の付け替えで移り合う状態も、別の状態として全部訪れる。手も、処理役ごとに全部試す。
+//! checker は移り合う状態を 1 つにまとめて調べる (ADR-0045)。まとめても答えが変わらないことを、ここと突き合わせて確かめる。
 
 use std::collections::BTreeSet;
 
@@ -12,7 +15,7 @@ use crate::setup::Setup;
 use crate::verdict::Verdict;
 
 /// 状態の数の上限。どの構成の状態の数より大きい。kernel が壊れて状態が増え続けるときに、テストを終わらせる。
-const LIMIT: usize = 10_000;
+const LIMIT: usize = 200_000;
 
 /// `start` から 0 手、1 手、2 手と、初めて着く手数ごとに状態を分ける。`walks` が選んだ手だけを通る。
 pub fn layers(
@@ -64,8 +67,14 @@ pub fn verdicts(setup: Setup, items: &[ItemId]) -> [Verdict; 3] {
     ]
 }
 
+/// 処理役の番号の付け替えで移り合う状態を 1 つと数えた、状態の数。
+pub fn count(layers: &[BTreeSet<State>]) -> usize {
+    let canonical: BTreeSet<_> = layers.iter().flatten().map(State::canonical).collect();
+    canonical.len()
+}
+
 fn first_broken(layers: &[BTreeSet<State>], holds: impl Fn(&State) -> bool) -> Verdict {
-    let states = layers.iter().flatten().count();
+    let states = count(layers);
     layers
         .iter()
         .position(|layer| !layer.iter().all(&holds))

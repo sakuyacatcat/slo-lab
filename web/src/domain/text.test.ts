@@ -246,19 +246,19 @@ describe("checkedText", () => {
           { kind: "limitReached" as const, bounds, states: 100_000 },
         ].map((outcome) => checkedText(outcome, wordsOf(webSpec))),
       ).toEqual([
-        "停止 1 回、DB の障害 1 回までの範囲で 1,828 状態をすべて調べた。違反はない。",
+        "停止 1 回、DB の障害 1 回までの範囲で 1,828 状態をすべて調べた。違反はない。App の番号だけが違う状態は、1 つと数える。",
         "停止 1 回、DB の障害 1 回までの範囲で、2 手の反例がある。",
-        "停止 1 回、DB の障害 1 回までの範囲で 100,000 状態まで調べて打ち切った。違反は見つかっていない。",
+        "停止 1 回、DB の障害 1 回までの範囲で 100,000 状態まで調べて打ち切った。違反は見つかっていない。App の番号だけが違う状態は、1 つと数える。",
       ]);
     });
-    it("同値分割: 全量が始めにある構成で成り立つ検査 → Storage の障害と書く", () => {
+    it("同値分割: 全量が始めにある構成で成り立つ検査 → Storage の障害と、Worker の番号と書く", () => {
       expect(
         checkedText(
           { kind: "holds", bounds: batchSpec.faults, states: 5166 },
           wordsOf(batchSpec),
         ),
       ).toBe(
-        "停止 1 回、Storage の障害 0 回までの範囲で 5,166 状態をすべて調べた。違反はない。",
+        "停止 1 回、Storage の障害 0 回までの範囲で 5,166 状態をすべて調べた。違反はない。Worker の番号だけが違う状態は、1 つと数える。",
       );
     });
   });

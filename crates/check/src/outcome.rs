@@ -1,5 +1,5 @@
 use slo_kernel::Action;
-use slo_model::{Count, FaultBounds};
+use slo_model::FaultBounds;
 
 /// 1 つの性質を調べた結果。
 #[derive(Clone, Debug, PartialEq)]
@@ -27,18 +27,11 @@ pub struct CheckOutcomes {
 pub struct StateLimit(pub u32);
 
 impl StateLimit {
-    /// 処理役が `FEW_PROCESSORS` 台までの構成を、ブラウザの中で調べる上限。ここで打ち切ると、Wasm で約 70 MB を使う。
-    const BROWSER_STATES: u32 = 100_000;
-
-    /// この台数までは、状態の数だけで仕事量が決まるとみなす。
-    const FEW_PROCESSORS: u32 = 20;
-
-    /// 処理役が `replicas` 台の構成を、ブラウザの中で調べる上限 (ADR-0038)。
+    /// ブラウザの中で調べる上限。ここで打ち切ると、Wasm で約 70 MB を使う (ADR-0038)。
     ///
-    /// 検査器は、状態を 1 つ調べるたびに処理役を全部並べる。仕事量は、状態の数と処理役の数の積で増える。
-    /// 積を 200 万までにする。20 台までは 100,000 状態で、それより多いと、台数に反比例して減る。
-    pub fn browser(replicas: Count) -> StateLimit {
-        let work = Self::BROWSER_STATES * Self::FEW_PROCESSORS;
-        StateLimit(work / replicas.get().max(Self::FEW_PROCESSORS))
+    /// 台数によらない。検査器は、処理役の番号の付け替えで移り合う状態と手を、1 つにまとめる (ADR-0045)。
+    /// 状態 1 つを調べる仕事は、生きている attempt の数で決まり、処理役の台数では増えない。
+    pub fn browser() -> StateLimit {
+        StateLimit(100_000)
     }
 }

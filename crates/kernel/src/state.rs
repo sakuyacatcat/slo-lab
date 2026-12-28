@@ -1,5 +1,5 @@
 use std::cmp::Ordering;
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use slo_model::{FaultBounds, Stage};
 
@@ -89,6 +89,87 @@ impl State {
             item.outcome.get_or_insert(outcome);
         });
     }
+
+    /// 処理役の番号を `to` で付け替えた状態。
+    ///
+    /// どの規則も、処理役の番号を、等しいかどうかでしか読まない。
+    /// `to` が処理役の並べ替えなら、付け替えた状態からは、付け替えた手で、付け替えた状態へ進む。
+    #[must_use]
+    pub fn renamed(&self, to: impl Fn(ProcId) -> ProcId) -> State {
+        State {
+            crashed: self.crashed.iter().map(|&proc| to(proc)).collect(),
+            live: self.live.renamed(&to),
+            ..self.clone()
+        }
+    }
+
+    /// 処理役の番号の付け替えで移り合う状態の、代表。移り合う 2 つの状態は、同じ代表を持つ。
+    ///
+    /// attempt を持つ処理役を、持っている attempt の並びの順に 0 から並べ、止まった処理役をその次に並べる。
+    /// attempt を持たず、止まってもいない処理役は、状態に現れない。
+    #[must_use]
+    pub fn canonical(&self) -> State {
+        let mut held: BTreeMap<ProcId, Vec<(ItemId, Step)>> = BTreeMap::new();
+        for (_, attempt) in self.live.iter() {
+            if let Some((step, proc)) = attempt.phase.held() {
+                held.entry(proc).or_default().push((attempt.item, step));
+            }
+        }
+        let mut busy: Vec<_> = held
+            .into_iter()
+            .map(|(proc, mut attempts)| {
+                attempts.sort_unstable();
+                (attempts, proc)
+            })
+            .collect();
+        // 同じ並びを持つ 2 台は、入れ替えても同じ状態になる。どちらを先にしてもよい。
+        busy.sort_unstable();
+        let names: BTreeMap<ProcId, ProcId> = busy
+            .into_iter()
+            .map(|(_, proc)| proc)
+            .chain(self.crashed.iter().copied())
+            .zip((0..).map(ProcId))
+            .collect();
+        self.renamed(|proc| names.get(&proc).copied().unwrap_or(proc))
+    }
+
+    /// attempt を持つ処理役。番号の小さい順。
+    pub(crate) fn busy(&self) -> BTreeSet<ProcId> {
+        self.live
+            .iter()
+            .filter_map(|(_, attempt)| attempt.phase.held())
+            .map(|(_, proc)| proc)
+            .collect()
+    }
+}
+
+/// 処理役が attempt をどこまで進めたか。`Phase` から処理役の番号を除いたもの。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Step {
+    Started,
+    Effected,
+    Acked,
+}
+
+impl Phase {
+    /// attempt を持つ処理役と、どこまで進めたか。処理役を待っている attempt は `None`。
+    fn held(self) -> Option<(Step, ProcId)> {
+        match self {
+            Phase::Waiting => None,
+            Phase::Started(proc) => Some((Step::Started, proc)),
+            Phase::Effected(proc) => Some((Step::Effected, proc)),
+            Phase::Acked(proc) => Some((Step::Acked, proc)),
+        }
+    }
+
+    fn renamed(self, to: impl Fn(ProcId) -> ProcId) -> Phase {
+        match self {
+            Phase::Waiting => Phase::Waiting,
+            Phase::Started(proc) => Phase::Started(to(proc)),
+            Phase::Effected(proc) => Phase::Effected(to(proc)),
+            Phase::Acked(proc) => Phase::Acked(to(proc)),
+        }
+    }
 }
 
 /// 生きている attempt の集まり。
@@ -144,17 +225,31 @@ impl Live {
 
     pub(crate) fn crash(&mut self, crashed: ProcId) {
         for slot in &mut self.attempts {
-            let on_crashed = slot.is_some_and(|attempt| match attempt.phase {
-                Phase::Waiting => false,
-                Phase::Started(proc) | Phase::Effected(proc) | Phase::Acked(proc) => {
-                    proc == crashed
-                }
-            });
+            let on_crashed = slot
+                .and_then(|attempt| attempt.phase.held())
+                .is_some_and(|(_, proc)| proc == crashed);
             if on_crashed {
                 *slot = None;
             }
         }
         self.drop_dead_front();
+    }
+
+    /// 処理役の番号だけを付け替える。attempt の番号は変えない。
+    fn renamed(&self, to: &impl Fn(ProcId) -> ProcId) -> Live {
+        Live {
+            attempts: self
+                .attempts
+                .iter()
+                .map(|slot| {
+                    slot.map(|attempt| Attempt {
+                        phase: attempt.phase.renamed(to),
+                        ..attempt
+                    })
+                })
+                .collect(),
+            first: self.first,
+        }
     }
 
     /// 並びの中の位置。まだ振っていない番号と、先頭より古い番号には `None` を返す。

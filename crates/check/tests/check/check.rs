@@ -5,8 +5,12 @@ mod 判定表の構成に期待どおりの判定と最短の反例を返す {
     use crate::verdict::Verdict::{Holds, Violated};
     use crate::verdict::{AMPLE, ONE, Verdict, outcomes, verdicts};
 
-    /// 期待値は、使い捨てプロトタイプの `model_shape.py quick` の出力。
+    /// 判定と反例の手数の期待値は、使い捨てプロトタイプの `model_shape.py quick` の出力。
     /// プロトタイプは計画の P14 で消した。git の履歴 (commit `14a7900` まで) にある。
+    ///
+    /// 状態の数は、処理役の番号の付け替えで移り合う状態を 1 つと数えた数である (ADR-0045)。
+    /// プロトタイプは、移り合う状態を別々に数えていた。処理役 2 台の「retry あり、冪等あり」は 123 と 33 だった。
+    /// まとめた数は、素朴な全探索が訪れた状態を、代表ごとに数えた数と一致する (下の突き合わせ)。
     fn check(table: &[(&str, Setup, [Verdict; 3])]) {
         let actual: Vec<_> = table
             .iter()
@@ -17,7 +21,8 @@ mod 判定表の構成に期待どおりの判定と最短の反例を返す {
     }
 
     #[test]
-    fn デシジョンテーブル_判定表の9構成_なら_判定と反例の手数と状態の数がプロトタイプと一致する() {
+    fn デシジョンテーブル_判定表の9構成_なら_判定と反例の手数はプロトタイプと一致し状態の数は番号の付け替えをまとめた数()
+     {
         check(&[
             (
                 "retry なし",
@@ -26,7 +31,7 @@ mod 判定表の構成に期待どおりの判定と最短の反例を返す {
                     idempotent: false,
                     ..BASE
                 },
-                [Holds(37), Holds(37), Violated(3)],
+                [Holds(21), Holds(21), Violated(3)],
             ),
             (
                 "retry あり、冪等なし",
@@ -34,12 +39,12 @@ mod 判定表の構成に期待どおりの判定と最短の反例を返す {
                     idempotent: false,
                     ..BASE
                 },
-                [Violated(6), Holds(133), Holds(37)],
+                [Violated(6), Holds(73), Holds(20)],
             ),
             (
                 "retry あり、冪等あり",
                 BASE,
-                [Holds(123), Holds(123), Holds(33)],
+                [Holds(68), Holds(68), Holds(18)],
             ),
             (
                 "replica 1 台",
@@ -56,7 +61,7 @@ mod 判定表の構成に期待どおりの判定と最短の反例を返す {
                     store_failures: 1,
                     ..BASE
                 },
-                [Holds(232), Violated(5), Violated(1)],
+                [Holds(129), Violated(5), Violated(1)],
             ),
             (
                 "Store 非同期複製、Store 障害 1 回",
@@ -65,7 +70,7 @@ mod 判定表の構成に期待どおりの判定と最短の反例を返す {
                     store_failures: 1,
                     ..BASE
                 },
-                [Holds(566), Violated(5), Violated(4)],
+                [Holds(313), Violated(5), Violated(4)],
             ),
             (
                 "Store 同期複製、Store 障害 1 回",
@@ -73,7 +78,7 @@ mod 判定表の構成に期待どおりの判定と最短の反例を返す {
                     store_failures: 1,
                     ..BASE
                 },
-                [Holds(369), Holds(369), Holds(99)],
+                [Holds(204), Holds(204), Holds(54)],
             ),
             (
                 "Store 同期複製、Store 障害 2 回",
@@ -81,7 +86,7 @@ mod 判定表の構成に期待どおりの判定と最短の反例を返す {
                     store_failures: 2,
                     ..BASE
                 },
-                [Holds(478), Violated(7), Violated(3)],
+                [Holds(265), Violated(7), Violated(3)],
             ),
             (
                 "effect の前に ack",
@@ -89,7 +94,7 @@ mod 判定表の構成に期待どおりの判定と最短の反例を返す {
                     ack: Ack::BeforeEffect,
                     ..BASE
                 },
-                [Holds(125), Violated(4), Violated(4)],
+                [Holds(69), Violated(4), Violated(4)],
             ),
         ]);
     }
@@ -270,35 +275,131 @@ mod 素朴な全探索と判定と反例の手数と状態の数が一致する 
             }
         }
     }
+
+    /// 処理役が多いほど、番号の付け替えで移り合う状態が増える。まとめても答えが変わらないことを、3 台と 4 台で確かめる。
+    /// 素朴な全探索は、4 台で停止 2 回、3 回まで届ける構成で、いちばん多くの状態を訪れる。
+    #[test]
+    fn デシジョンテーブル_処理役が3台と4台で届ける回数が3回までの構成_なら_すべて一致する() {
+        for replicas in [3, 4] {
+            for max_attempts in 1..=3 {
+                for crashes in 0..=2 {
+                    for (nodes, ack, store_failures, idempotent) in [
+                        (Nodes::Sync, Ack::AfterEffect, 0, true),
+                        (Nodes::Sync, Ack::AfterEffect, 0, false),
+                        (Nodes::Async, Ack::AfterEffect, 1, true),
+                        (Nodes::Single, Ack::BeforeEffect, 1, false),
+                    ] {
+                        compare(
+                            Setup {
+                                max_attempts,
+                                replicas,
+                                crashes,
+                                store_failures,
+                                nodes,
+                                idempotent,
+                                ack,
+                            },
+                            ONE,
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// Item が 2 個あると、2 台がそれぞれ別の Item を持つ状態が現れる。
+    #[test]
+    fn デシジョンテーブル_処理役が3台でitem2個の構成_なら_すべて一致する() {
+        for crashes in 0..=2 {
+            for (ack, idempotent) in [(Ack::AfterEffect, true), (Ack::BeforeEffect, false)] {
+                compare(
+                    Setup {
+                        max_attempts: 1,
+                        replicas: 3,
+                        crashes,
+                        store_failures: 1,
+                        nodes: Nodes::Async,
+                        idempotent,
+                        ack,
+                    },
+                    TWO,
+                );
+            }
+        }
+    }
+}
+
+mod 処理役の台数を増やしても調べる状態の数は増えない {
+    use slo_check::CheckOutcome;
+
+    use crate::setup::{Ack, Nodes, Setup, WEB};
+    use crate::verdict::{AMPLE, ONE, outcomes};
+
+    /// 届ける回数の上限と停止の回数の上限を足した数より多い台数は、どれも同じ答えになる。
+    /// 何も持たない処理役が、いつも 1 台は残るからである。反例の手順も、状態の数も変わらない。
+    #[test]
+    fn デシジョンテーブル_4台と5台と1000台と100万台_なら_判定も反例の手順も状態の数も同じ() {
+        for setup in [
+            WEB,
+            Setup {
+                idempotent: false,
+                ..WEB
+            },
+            Setup {
+                ack: Ack::BeforeEffect,
+                ..WEB
+            },
+            Setup {
+                nodes: Nodes::Async,
+                store_failures: 1,
+                ..WEB
+            },
+        ] {
+            let at = |replicas| outcomes(Setup { replicas, ..setup }, ONE, AMPLE);
+            let four = at(4);
+            for replicas in [5, 1_000, 1_000_000] {
+                assert_eq!(at(replicas), four, "{replicas} {setup:?}");
+            }
+        }
+    }
+
+    /// 既定の Web の構成は、2 回まで届け、停止は 1 回まで。3 台あれば、何も持たない処理役が 1 台残る。
+    #[test]
+    fn 境界値_既定の構成で処理役が2台と3台と4台_なら_状態の数は68と74と74() {
+        let states =
+            |replicas| match outcomes(Setup { replicas, ..WEB }, ONE, AMPLE).no_duplicate_effect {
+                CheckOutcome::Holds { states, .. } => Some(states),
+                _ => None,
+            };
+        assert_eq!([2, 3, 4].map(states), [Some(68), Some(74), Some(74)]);
+    }
 }
 
 mod 状態の数の上限で止まったら成り立つと言わない {
-    use std::collections::BTreeSet;
-
     use proptest::prelude::*;
     use slo_check::StateLimit;
     use slo_kernel::Timing;
 
-    use crate::naive::layers;
+    use crate::naive::{count, layers};
     use crate::setup::{BASE, Setup, WEB, config, setups};
     use crate::verdict::Verdict::{Holds, LimitReached, Violated};
     use crate::verdict::{AMPLE, ONE, verdicts};
 
-    /// 既定の構成の状態の数は、`Spurious` が 276、`Timely` が 63 (ADR-0024)。
+    /// 既定の構成の状態の数は、`Spurious` が 74、`Timely` が 18。番号の付け替えをまとめる前は、276 と 63 だった (ADR-0024)。
     #[test]
     fn 境界値_既定の構成の状態の数とその1つ下の上限_なら_足りないときだけ_limit_reached() {
         for (limit, expected) in [
-            (276, [Holds(276), Holds(276), Holds(63)]),
-            (275, [LimitReached(275), LimitReached(275), Holds(63)]),
-            (63, [LimitReached(63), LimitReached(63), Holds(63)]),
-            (62, [LimitReached(62); 3]),
+            (74, [Holds(74), Holds(74), Holds(18)]),
+            (73, [LimitReached(73), LimitReached(73), Holds(18)]),
+            (18, [LimitReached(18), LimitReached(18), Holds(18)]),
+            (17, [LimitReached(17); 3]),
             (0, [LimitReached(0); 3]),
         ] {
             assert_eq!(verdicts(WEB, ONE, StateLimit(limit)), expected, "{limit}");
         }
     }
 
-    /// 全状態の数は、冪等なしが 133 と 37、処理役 1 台が 42 と 12 (プロトタイプの出力)。
+    /// 全状態の数は、冪等なしが 73 と 20、処理役 1 台が 42 と 12。1 台の構成は、まとめても数が変わらない。
     #[test]
     fn 境界値_全状態の数より1つ小さい上限_なら_違反を返しほかの性質は_limit_reached() {
         let duplicating = Setup {
@@ -306,8 +407,8 @@ mod 状態の数の上限で止まったら成り立つと言わない {
             ..BASE
         };
         assert_eq!(
-            verdicts(duplicating, ONE, StateLimit(132)),
-            [Violated(6), LimitReached(132), Holds(37)]
+            verdicts(duplicating, ONE, StateLimit(72)),
+            [Violated(6), LimitReached(72), Holds(20)]
         );
         let lone = Setup {
             replicas: 1,
@@ -343,7 +444,7 @@ mod 状態の数の上限で止まったら成り立つと言わない {
             let full = verdicts(setup, ONE, AMPLE);
             for property in [0, 1] {
                 if let Violated(length) = full[property] {
-                    let near: usize = layers[..=length].iter().map(BTreeSet::len).sum();
+                    let near = count(&layers[..=length]);
                     let limit = StateLimit(near.try_into().expect("u32 に収まる"));
                     prop_assert_eq!(verdicts(setup, ONE, limit)[property], Violated(length));
                 }
@@ -398,37 +499,13 @@ mod item_が1個でも2個でも判定が変わらない {
 }
 
 mod state_limit_browser {
-    mod 状態の数と処理役の数の積が200万を超えない上限を返す {
+    mod ブラウザの中で調べる状態の数の上限を返す {
         use slo_check::StateLimit;
-        use slo_model::Count;
 
-        fn browser(replicas: u32) -> StateLimit {
-            StateLimit::browser(Count::try_new(replicas).expect("受理範囲の中"))
-        }
-
-        /// 20 台までは、状態の数だけで決める (ADR-0038)。
+        /// 上限は、台数によらない。処理役の番号の付け替えをまとめるので、状態 1 つを調べる仕事は、台数で増えない (ADR-0045)。
         #[test]
-        fn 境界値_処理役が0台と1台と20台と21台_なら_10万と10万と10万と95238() {
-            for (replicas, states) in [(0, 100_000), (1, 100_000), (20, 100_000), (21, 95_238)] {
-                assert_eq!(browser(replicas), StateLimit(states), "{replicas}");
-            }
-        }
-
-        #[test]
-        fn 境界値_処理役が1000台と受理範囲の上限の100万台_なら_2000と2() {
-            assert_eq!(browser(1_000), StateLimit(2_000));
-            assert_eq!(browser(1_000_000), StateLimit(2));
-        }
-
-        #[test]
-        fn 同値分割_21台以上のどの台数_なら_積は200万以下() {
-            for replicas in [21, 99, 1_000, 33_333, 1_000_000] {
-                let StateLimit(states) = browser(replicas);
-                assert!(
-                    u64::from(states) * u64::from(replicas) <= 2_000_000,
-                    "{replicas}"
-                );
-            }
+        fn 同値分割_引数なし_なら_10万() {
+            assert_eq!(StateLimit::browser(), StateLimit(100_000));
         }
     }
 }
