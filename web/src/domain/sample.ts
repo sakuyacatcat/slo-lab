@@ -45,6 +45,7 @@ export const batchInput: BatchInput = {
   visibility_timeout: null,
   max_attempts: 5,
   idempotent_write: true,
+  ack_before_write: false,
 };
 
 /** テストで使う見本。`batchInput` から batch テンプレートが作る構成と同じ形。 */

@@ -58,8 +58,9 @@ export function BatchInputs({
       : usedBefore.includes(field)
         ? baseline[field]
         : undefined;
-  const toggled = (field: "checkpoint" | "idempotent" | "ownTimeout") =>
-    baseline !== undefined && toggleHint(baseline[field], draft[field]);
+  const toggled = (
+    field: "checkpoint" | "idempotent" | "ownTimeout" | "ackAfterWrite",
+  ) => baseline !== undefined && toggleHint(baseline[field], draft[field]);
   const text = (field: BatchTextField) =>
     used.includes(field) && (
       <FormField
@@ -132,6 +133,16 @@ export function BatchInputs({
           }}
         >
           冪等にする
+        </Toggle>
+      </FormField>
+      <FormField label="ack の順番" constraintText={toggled("ackAfterWrite")}>
+        <Toggle
+          checked={draft.ackAfterWrite}
+          onChange={({ detail }) => {
+            onChange({ ...draft, ackAfterWrite: detail.checked });
+          }}
+        >
+          書き込んでから ack を返す
         </Toggle>
       </FormField>
       <FormField

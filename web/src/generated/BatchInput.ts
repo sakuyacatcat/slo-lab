@@ -25,4 +25,10 @@ export type BatchInput = {
   visibility_timeout: number | null;
   max_attempts: number;
   idempotent_write: boolean;
+  /**
+   * Storage に書き込む前に、Queue に ack を返す。
+   *
+   * この項目のない入力は `false` として読む。項目を足す前に渡された URL を、そのまま開けるようにする。
+   */
+  ack_before_write: boolean;
 };

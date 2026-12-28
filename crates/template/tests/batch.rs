@@ -37,6 +37,7 @@ mod batch {
             visibility_timeout: None,
             max_attempts: Attempts::try_new(5).unwrap(),
             idempotent_write: true,
+            ack_before_write: false,
         }
     }
 
@@ -130,6 +131,24 @@ mod batch {
             })
             .expect("規則を満たす");
             assert_eq!(Ok(spec), validate(&expected(3.0, 10_000.0, 11_000.0)));
+        }
+
+        #[test]
+        fn デシジョンテーブル_ack_を書き込みのあとにする_前にする_なら_処理の始めに書き込む_after_effect_と_before_effect()
+         {
+            let ack = |ack_before_write| {
+                let spec = batch(BatchInput {
+                    ack_before_write,
+                    ..input()
+                })
+                .expect("規則を満たす");
+                spec.stage().delivery().ack()
+            };
+            assert!(matches!(
+                ack(false),
+                slo_model::AckOrder::AfterEffect { effect_at } if effect_at.get() == 0.0
+            ));
+            assert_eq!(ack(true), slo_model::AckOrder::BeforeEffect);
         }
 
         #[test]
@@ -310,6 +329,7 @@ mod default_batch {
                 visibility_timeout: None,
                 max_attempts: Attempts::try_new(5).unwrap(),
                 idempotent_write: true,
+                ack_before_write: false,
             });
             assert_eq!(batch_from_words(&default_batch()).ok(), typed.ok());
             assert!(batch_from_words(&default_batch()).is_ok());
@@ -350,6 +370,7 @@ mod batch_from_words {
                 visibility_timeout: Some(-1.0),
                 max_attempts: 11.0,
                 idempotent_write: false,
+                ack_before_write: false,
             };
             assert_eq!(
                 batch_from_words(&all_wrong),

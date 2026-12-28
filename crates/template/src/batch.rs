@@ -41,6 +41,8 @@ pub struct BatchInput {
     /// 初回を含む受信回数の上限。
     pub max_attempts: Attempts,
     pub idempotent_write: bool,
+    /// Storage に書き込む前に、Queue に ack を返す。返したあとで Worker が止まると、書き込みが失われる。
+    pub ack_before_write: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -81,8 +83,12 @@ pub fn batch(input: BatchInput) -> Result<Spec, BatchError> {
                 redelivery: raw::Redelivery::Visibility {
                     timeout: visibility_timeout,
                 },
-                // Worker は処理しながら Storage に書き出す。
-                ack: raw::AckOrder::AfterEffect { effect_at: 0.0 },
+                ack: if input.ack_before_write {
+                    raw::AckOrder::BeforeEffect
+                } else {
+                    // Worker は処理しながら Storage に書き出す。
+                    raw::AckOrder::AfterEffect { effect_at: 0.0 }
+                },
             },
             pool: raw::Pool {
                 replicas: input.workers.get().into(),
@@ -139,6 +145,7 @@ pub struct BatchWords {
     pub visibility_timeout: Option<f64>,
     pub max_attempts: f64,
     pub idempotent_write: bool,
+    pub ack_before_write: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,6 +193,7 @@ pub fn default_batch() -> BatchWords {
         visibility_timeout: None,
         max_attempts: 5.0,
         idempotent_write: true,
+        ack_before_write: false,
     }
 }
 
@@ -252,6 +260,7 @@ pub fn batch_from_words(words: &BatchWords) -> Result<Spec, BatchWordsError> {
         visibility_timeout,
         max_attempts,
         idempotent_write: words.idempotent_write,
+        ack_before_write: words.ack_before_write,
     };
     batch(input).map_err(|error| match error {
         BatchError::NoWorkers => {

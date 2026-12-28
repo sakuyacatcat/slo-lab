@@ -165,6 +165,42 @@ mod assess {
         }
     }
 
+    /// `docs/design.md` の batch の表の「effect の前に ack」。返事のあとで Worker が止まると、書き込みが失われる。
+    mod batch_で_ack_を書き込みの前にするとデータ消失なしが破れる {
+        use serde_json::Value;
+
+        use crate::fixtures::read;
+        use crate::setup::findings;
+
+        #[test]
+        fn 同値分割_既定の_batch_で_ack_を先に返す_なら_4手の反例と停止の場面の欠損1件以上で_not_met()
+         {
+            let built: Value = serde_json::from_str(&slo_wasm::batch_spec(&read(
+                "batch/ack-before-write/input.json",
+            )))
+            .expect("JSON");
+            let spec = serde_json::from_value(built["value"]["spec"].clone()).expect("Spec");
+            let findings = findings(spec, 1);
+            let lost = &findings[1];
+            assert_eq!(lost["requirement"]["kind"], "noLostAckedWork");
+            assert_eq!(lost["verdict"], "notMet");
+            let trace: Vec<_> = lost["evidence"][0]["outcome"]["trace"]
+                .as_array()
+                .expect("反例")
+                .iter()
+                .map(|action| action["kind"].as_str().expect("kind"))
+                .collect();
+            assert_eq!(trace, ["dispatch", "start", "ack", "crash"]);
+            assert_eq!(lost["evidence"][1]["observed"]["count"], 0);
+            let swept = lost["evidence"][2]["observed"]["count"]
+                .as_u64()
+                .expect("件数");
+            assert!(swept >= 1, "{swept}");
+            // 二重書き込みは起きない。
+            assert_eq!(findings[0]["verdict"], "met");
+        }
+    }
+
     mod spec_を渡すと要求ごとの所見を返す {
         use serde_json::{Value, json};
 

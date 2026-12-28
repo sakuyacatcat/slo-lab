@@ -135,6 +135,22 @@ export function Inputs({
         </Toggle>
       </FormField>
       <FormField
+        label="response の順番"
+        constraintText={
+          baseline !== undefined &&
+          toggleHint(baseline.ackAfterWrite, draft.ackAfterWrite)
+        }
+      >
+        <Toggle
+          checked={draft.ackAfterWrite}
+          onChange={({ detail }) => {
+            onChange({ ...draft, ackAfterWrite: detail.checked });
+          }}
+        >
+          書き込んでから返す
+        </Toggle>
+      </FormField>
+      <FormField
         label="DB の組み方"
         constraintText={
           baseline !== undefined &&

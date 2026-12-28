@@ -195,7 +195,12 @@ function WebDiagram({ spec }: { readonly spec: Spec }) {
         ]}
       />
       <Flow from={260} to={308}>
-        {[store.idempotent_effect ? "書き込みは冪等" : "書き込みは冪等でない"]}
+        {[
+          store.idempotent_effect ? "書き込みは冪等" : "書き込みは冪等でない",
+          ...(delivery.ack.kind === "beforeEffect"
+            ? ["response は書き込みの前"]
+            : []),
+        ]}
       </Flow>
       <Node
         y={308}
@@ -265,7 +270,12 @@ function BatchDiagram({ spec }: { readonly spec: Spec }) {
         ]}
       />
       <Flow from={212} to={300}>
-        {[store.idempotent_effect ? "書き込みは冪等" : "書き込みは冪等でない"]}
+        {[
+          store.idempotent_effect ? "書き込みは冪等" : "書き込みは冪等でない",
+          ...(delivery.ack.kind === "beforeEffect"
+            ? ["ack は書き込みの前"]
+            : []),
+        ]}
       </Flow>
       <Node y={300} height={44} lines={["Storage"]} />
     </Figure>

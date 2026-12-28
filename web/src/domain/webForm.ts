@@ -1,3 +1,4 @@
+import type { AckOrder } from "../generated/AckOrder";
 import type { Spec } from "../generated/Spec";
 import type { StoreNodes } from "../generated/StoreNodes";
 import type { Violation } from "../generated/Violation";
@@ -31,9 +32,14 @@ export type WebDraft = Readonly<Record<NumberField, string>> & {
   readonly maxAttempts: number;
   readonly db: Db;
   readonly idempotent: boolean;
+  /** DB に書き込んでから、response を返す。外すと、response を先に返す。 */
+  readonly ackAfterWrite: boolean;
 };
 
 const DAY = 86_400;
+
+/** App が DB に書き込むのは、処理時間のうちこの割合が過ぎたとき。Web テンプレートの値である。 */
+const DB_WRITE_AT = 0.8;
 
 /** 入力欄に出す数。単位を変えたときの端数を落とす。 */
 function text(value: number): string {
@@ -80,6 +86,7 @@ export function draftOf(spec: Spec): Result<WebDraft, "notWebTemplate"> {
       maxAttempts: delivery.max_attempts,
       db: dbOf(nodes),
       idempotent: store.idempotent_effect,
+      ackAfterWrite: delivery.ack.kind === "afterEffect",
     },
   };
 }
@@ -139,6 +146,7 @@ export function specOf(
             kind: "clientRetry",
             timeout: number("timeoutSeconds"),
           },
+          ack: ackOf(draft.ackAfterWrite, base),
         },
         pool: {
           replicas: number("replicas"),
@@ -179,6 +187,20 @@ export function specOf(
 function parse(written: string): number | undefined {
   const value = Number(written);
   return written.trim() === "" || !Number.isFinite(value) ? undefined : value;
+}
+
+/**
+ * response を返す順番。書き込みのあとに返すなら、書き込む時点は `base` のものを使う。
+ * `base` が先に返す構成なら、テンプレートの値にする。
+ */
+function ackOf(afterWrite: boolean, base: Spec): AckOrder {
+  if (!afterWrite) {
+    return { kind: "beforeEffect" };
+  }
+  const { ack } = base.stage.delivery;
+  return ack.kind === "afterEffect"
+    ? ack
+    : { kind: "afterEffect", effect_at: DB_WRITE_AT };
 }
 
 function nodesOf(db: Db, failover: number, lag: number): StoreNodes {

@@ -28,6 +28,7 @@ const draft: WebDraft = {
   maxAttempts: 2,
   db: "sync",
   idempotent: true,
+  ackAfterWrite: true,
 };
 
 const specFrom = (changed: Partial<WebDraft>): Spec | undefined => {
@@ -39,6 +40,19 @@ describe("draftOf", () => {
   describe("Web テンプレートの Spec を、利用者の単位の入力欄にする", () => {
     it("同値分割: 見本の Spec → ミリ秒、パーセント、日に直した欄", () => {
       expect(draftOf(webSpec)).toEqual({ kind: "ok", value: draft });
+    });
+    it("同値分割: response を先に返す Spec → 「書き込んでから返す」が切", () => {
+      const result = draftOf({
+        ...webSpec,
+        stage: {
+          ...webSpec.stage,
+          delivery: {
+            ...webSpec.stage.delivery,
+            ack: { kind: "beforeEffect" },
+          },
+        },
+      });
+      expect(result.kind === "ok" && result.value.ackAfterWrite).toBe(false);
     });
     it("デシジョンテーブル: DB が 1 台と、遅れ 2.5 秒の非同期複製 → 組み方と、使わない欄の既定の値", () => {
       const store = webSpec.stage.store;
@@ -118,7 +132,13 @@ describe("fieldsInUse", () => {
       const without = (...unused: string[]) =>
         Object.keys(draft).filter(
           (field) =>
-            !["maxAttempts", "db", "idempotent", ...unused].includes(field),
+            ![
+              "maxAttempts",
+              "db",
+              "idempotent",
+              "ackAfterWrite",
+              ...unused,
+            ].includes(field),
         );
       expect([
         fieldsInUse("single"),
@@ -174,12 +194,44 @@ describe("specOf", () => {
         },
       ]);
     });
-    it("同値分割: 場面と障害の回数の上限と ack の順 → 元の Spec のまま", () => {
+    it("同値分割: 場面と障害の回数の上限と、書き込む時点 → 元の Spec のまま", () => {
       const spec = specFrom({ normal: "10", peak: "20" });
       expect(spec?.scenarios).toBe(webSpec.scenarios);
       expect(spec?.faults).toBe(webSpec.faults);
       expect(spec?.stage.delivery.ack).toBe(webSpec.stage.delivery.ack);
       expect(spec?.workload).toEqual({ kind: "open", normal: 10, peak: 20 });
+    });
+    it("デシジョンテーブル: response を先に返す、あとに返す → beforeEffect、元の Spec の書き込む時点の afterEffect", () => {
+      expect(specFrom({ ackAfterWrite: false })?.stage.delivery.ack).toEqual({
+        kind: "beforeEffect",
+      });
+      expect(specFrom({ ackAfterWrite: true })?.stage.delivery.ack).toEqual({
+        kind: "afterEffect",
+        effect_at: 0.8,
+      });
+    });
+    it("デシジョンテーブル: 元の Spec が先に返す構成で、あとに返すに切り替える → テンプレートの時点 0.8 で書き込む。元の時点が 0.5 なら 0.5 のまま", () => {
+      const withAck = (ack: Spec["stage"]["delivery"]["ack"]): Spec => ({
+        ...webSpec,
+        stage: {
+          ...webSpec.stage,
+          delivery: { ...webSpec.stage.delivery, ack },
+        },
+      });
+      const from = (base: Spec) => {
+        const result = specOf({ ...draft, ackAfterWrite: true }, base);
+        return result.kind === "ok"
+          ? result.value.stage.delivery.ack
+          : undefined;
+      };
+      expect(from(withAck({ kind: "beforeEffect" }))).toEqual({
+        kind: "afterEffect",
+        effect_at: 0.8,
+      });
+      expect(from(withAck({ kind: "afterEffect", effect_at: 0.5 }))).toEqual({
+        kind: "afterEffect",
+        effect_at: 0.5,
+      });
     });
     test.prop([
       fc.integer({ min: 0, max: 99_999_999 }),
