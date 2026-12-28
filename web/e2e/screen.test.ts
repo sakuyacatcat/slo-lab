@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { type Page, expect, test } from "@playwright/test";
 import defaultWeb from "../../fixtures/spec/default-web/input.json" with { type: "json" };
 import threeErrors from "../../fixtures/spec/three-errors/input.json" with { type: "json" };
+import unknownField from "../../fixtures/spec/unknown-field/input.json" with { type: "json" };
 
 const DUPLICATE = "二重書き込み禁止";
 const CAPACITY = "処理能力";
@@ -229,6 +230,47 @@ test.describe("main", () => {
       ]) {
         await expect(page.getByText(path, { exact: true })).toBeVisible();
       }
+      await expect(page.getByText("まだ結果がない。")).toBeVisible();
+    });
+
+    test("同値分割: fixtures/spec/unknown-field の Spec を URL に置く → 知らない項目の場所が 2 つ出て、書き間違いを確かめるように言い、所見は出ない", async ({
+      page,
+    }) => {
+      const spec = encodeURIComponent(JSON.stringify(unknownField));
+      await page.goto(`/#spec=${spec}`);
+      await expect(page.getByText("URL の構成は検証を通らない")).toBeVisible();
+      for (const path of [
+        "stage.pool.replica",
+        "scenarios[2].faults[0].at.colour",
+      ]) {
+        await expect(page.getByText(path, { exact: true })).toBeVisible();
+      }
+      await expect(
+        page.getByText(
+          "知らない項目である。名前の書き間違いでないか確かめる。",
+        ),
+      ).toHaveCount(2);
+      await expect(page.getByText("まだ結果がない。")).toBeVisible();
+    });
+
+    test("同値分割: 知らない項目のある batch の入力を URL に置く → 知らない項目の場所が出て、所見は出ない", async ({
+      page,
+    }) => {
+      const input = {
+        records: 1_000_000,
+        workers: 3,
+        records_per_second: 30,
+        checkpoint_interval: 1000,
+        start: 1800,
+        deadline: 21_600,
+        visibility_timeout: null,
+        max_attempts: 5,
+        idempotent_write: true,
+        worker: 4,
+      };
+      await page.goto(`/#batch=${encodeURIComponent(JSON.stringify(input))}`);
+      await expect(page.getByText("URL の構成は検証を通らない")).toBeVisible();
+      await expect(page.getByText("worker", { exact: true })).toBeVisible();
       await expect(page.getByText("まだ結果がない。")).toBeVisible();
     });
 

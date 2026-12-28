@@ -12,4 +12,5 @@ export type Violation =
   | { kind: "exceedsShare" }
   | { kind: "tooManyScenarios" }
   | { kind: "tooManySweepRuns" }
-  | { kind: "tooMuchWork" };
+  | { kind: "tooMuchWork" }
+  | { kind: "unknownField" };

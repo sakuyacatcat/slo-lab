@@ -408,6 +408,16 @@ mod parse_spec {
                     }
                 }
             }
+
+            /// 型から書き出した JSON は、知らない項目を持たない。画面が書く URL が、断られることはない。
+            #[test]
+            fn 性質_任意の_spec_を書き出した_json_なら_知らない項目の誤りがない(spec in spec()) {
+                let response = response(&spec);
+                let errors = response["error"]["errors"].as_array().cloned().unwrap_or_default();
+                for error in errors {
+                    prop_assert_ne!(&error["violation"]["kind"], "unknownField", "{}", error);
+                }
+            }
         }
     }
 }
@@ -442,6 +452,126 @@ mod dto_spec {
             let fixture = fs::read_to_string(root.join("default-web/output.json"));
             let actual = format!("{}\n", slo_wasm::default_web_spec());
             assert_eq!(actual, fixture.expect("fixture is readable"));
+        }
+    }
+
+    /// 書き間違えた項目を黙って捨てると、書いたつもりの値が使われない。場所つきで断る (ADR-0047)。
+    mod 知らない項目を_場所つきですべて返す {
+        use serde_json::{Value, json};
+
+        use crate::defaults::{batch, web};
+
+        fn errors(json: &Value) -> Value {
+            let response: Value =
+                serde_json::from_str(&slo_wasm::parse_spec(&json.to_string())).expect("JSON");
+            assert_eq!(response["error"]["kind"], "invalid", "{response}");
+            response["error"]["errors"].clone()
+        }
+
+        fn unknown(path: &str) -> Value {
+            json!({ "path": path, "violation": { "kind": "unknownField" } })
+        }
+
+        fn web_json() -> Value {
+            serde_json::to_value(web()).expect("spec is JSON")
+        }
+
+        /// いちばん外、入れ子の中、種類で形が決まる項目の中、並びの要素の中。
+        #[test]
+        fn デシジョンテーブル_4か所に知らない項目を1つずつ書く_なら_それぞれの場所を返す() {
+            for (pointer, path) in [
+                ("", "colour"),
+                ("/stage/pool", "stage.pool.colour"),
+                (
+                    "/stage/delivery/redelivery",
+                    "stage.delivery.redelivery.colour",
+                ),
+                (
+                    "/scenarios/2/faults/0/at",
+                    "scenarios[2].faults[0].at.colour",
+                ),
+                ("/scenarios/1", "scenarios[1].colour"),
+                ("/slos/0", "slos[0].colour"),
+                ("/faults", "faults.colour"),
+            ] {
+                let mut spec = web_json();
+                spec.pointer_mut(pointer).expect("場所がある")["colour"] = json!("red");
+                assert_eq!(errors(&spec), json!([unknown(path)]), "{pointer}");
+            }
+        }
+
+        /// 値が `null` でも、入れ子でも、知らない項目は知らない項目である。中身は見ない。
+        #[test]
+        fn デシジョンテーブル_知らない項目の値が_null_と入れ子の_object_なら_どちらもその項目の場所だけを返す()
+         {
+            for value in [
+                json!(null),
+                json!({ "deep": { "deeper": 1 } }),
+                json!([1, 2]),
+            ] {
+                let mut spec = web_json();
+                spec["stage"]["colour"] = value.clone();
+                assert_eq!(errors(&spec), json!([unknown("stage.colour")]), "{value}");
+            }
+        }
+
+        /// 種類が決まると、持てる項目も決まる。ack を先に返す構成に、書き込む時点は書けない。
+        #[test]
+        fn 同値分割_ack_を先に返す構成に_effect_at_を書く_なら_その場所を返す() {
+            let mut spec = web_json();
+            spec["stage"]["delivery"]["ack"] = json!({ "kind": "beforeEffect", "effect_at": 0.8 });
+            assert_eq!(
+                errors(&spec),
+                json!([unknown("stage.delivery.ack.effect_at")])
+            );
+        }
+
+        /// 項目の名前の順に並べ、検証の誤りの前に置く。検証の誤りも、隠さずに返す。
+        #[test]
+        fn 同値分割_知らない項目が3つと範囲の外の値が1つ_なら_知らない項目を名前の順に並べてから検証の誤りを返す()
+         {
+            let mut spec = web_json();
+            spec["zebra"] = json!(1);
+            spec["apple"] = json!(1);
+            spec["stage"]["pool"]["replica"] = json!(7);
+            spec["stage"]["pool"]["replicas"] = json!(-1);
+            assert_eq!(
+                errors(&spec),
+                json!([
+                    unknown("apple"),
+                    unknown("stage.pool.replica"),
+                    unknown("zebra"),
+                    {
+                        "path": "stage.pool.replicas",
+                        "violation": { "kind": "outOfRange", "expected": "count" },
+                    },
+                ])
+            );
+        }
+
+        /// 障害の頻度は、書かなくてもよい項目である。`null` と書いても、知らない項目にはしない。中の知らない項目は断る。
+        #[test]
+        fn デシジョンテーブル_頻度に_null_と書く_頻度の中に知らない項目を書く_なら_受け入れと場所つきの誤り()
+         {
+            let mut null = web_json();
+            null["faults_per_year"] = json!(null);
+            let response: Value =
+                serde_json::from_str(&slo_wasm::parse_spec(&null.to_string())).expect("JSON");
+            assert_eq!(response["kind"], "ok");
+            let mut inside = web_json();
+            inside["faults_per_year"] =
+                json!({ "processor_crashes": 1.0, "store_failures": 1.0, "per": "year" });
+            assert_eq!(errors(&inside), json!([unknown("faults_per_year.per")]));
+        }
+
+        #[test]
+        fn 同値分割_既定の_web_と_batch_なら_知らない項目はない() {
+            for spec in [web(), batch()] {
+                let json = serde_json::to_string(&spec).expect("spec is JSON");
+                let response: Value =
+                    serde_json::from_str(&slo_wasm::parse_spec(&json)).expect("JSON");
+                assert_eq!(response["kind"], "ok");
+            }
         }
     }
 

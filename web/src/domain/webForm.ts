@@ -296,6 +296,8 @@ export function violationText(violation: Violation): string {
       return "場面が多すぎる。";
     case "tooManySweepRuns":
       return "1 つの場面で、時刻を変えて試す組が多すぎる。";
+    case "unknownField":
+      return "知らない項目である。名前の書き間違いでないか確かめる。";
     case "tooMuchWork":
       return "Item の数と届ける回数が多すぎて、ブラウザでは走らせられない。Item を減らすか、届ける回数を減らす。";
   }

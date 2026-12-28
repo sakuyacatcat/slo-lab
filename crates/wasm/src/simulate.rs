@@ -1,11 +1,11 @@
 use slo_sim::RunLimit;
 
 use crate::dto::{ParseError, SimulateRequest, SimulateResponse, Simulated};
-use crate::parse_spec::{read, validated};
+use crate::parse_spec::{read, validated, with_unknown};
 
 fn run(json: &str) -> Result<Vec<Simulated>, ParseError> {
-    let SimulateRequest { spec, seed } = read(json)?;
-    let spec = validated(spec)?;
+    let (SimulateRequest { spec, seed }, unknown) = read(json)?;
+    let spec = with_unknown(unknown, validated(spec))?;
     let limit = RunLimit::browser(spec.stage().delivery().max_attempts());
     let simulated = slo_sim::simulate(&spec, seed, limit);
     Ok(simulated.into_iter().map(Into::into).collect())

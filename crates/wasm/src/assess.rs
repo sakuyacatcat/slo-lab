@@ -1,11 +1,11 @@
 use slo_assess::Limits;
 
 use crate::dto::{AssessRequest, AssessResponse, Finding, ParseError};
-use crate::parse_spec::{read, validated};
+use crate::parse_spec::{read, validated, with_unknown};
 
 fn run(json: &str) -> Result<Vec<Finding>, ParseError> {
-    let AssessRequest { spec, seed } = read(json)?;
-    let spec = validated(spec)?;
+    let (AssessRequest { spec, seed }, unknown) = read(json)?;
+    let spec = with_unknown(unknown, validated(spec))?;
     let findings = slo_assess::assess(&spec, seed, Limits::browser(&spec));
     Ok(findings.iter().map(Into::into).collect())
 }

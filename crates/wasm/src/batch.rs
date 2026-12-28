@@ -1,14 +1,17 @@
 use slo_template::{BatchWordsError, batch_from_words, default_batch};
 
 use crate::dto::{self, Batch, BatchResponse, Number, ParseError};
-use crate::parse_spec::read;
+use crate::parse_spec::{read, with_unknown};
 
 /// batch テンプレートの入力から `Spec` を作り、読んだ入力と一緒に返す。
 ///
 /// 入力の項目を断ったときの誤りの場所は、`BatchInput` の field の名前になる。
 /// 項目がどれも読めて、作った `Spec` が検証を通らないときは、`Spec` の中の場所になる。
 pub fn batch_spec(json: &str) -> String {
-    respond(read::<dto::BatchInput>(json).and_then(built))
+    respond(
+        read::<dto::BatchInput>(json)
+            .and_then(|(input, unknown)| with_unknown(unknown, built(input))),
+    )
 }
 
 /// 画面を開いた直後に出す batch の入力と、その構成。
