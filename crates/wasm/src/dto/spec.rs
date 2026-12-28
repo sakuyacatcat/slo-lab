@@ -18,6 +18,11 @@ pub struct Spec {
     pub slos: Vec<Slo>,
     pub faults: FaultBounds,
     pub scenarios: Vec<Scenario>,
+    /// 障害が 1 年に起きる見込みの回数。この項目のない入力は、見積もらない構成として読む。
+    /// 見積もらない構成では、この項目を書き出さない。項目を足す前に渡された URL と、同じ JSON になる。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub faults_per_year: Option<FaultsPerYear>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
@@ -116,6 +121,13 @@ pub struct FaultBounds {
     pub processor_crashes: Number,
     #[ts(type = "number")]
     pub store_failures: Number,
+}
+
+/// 障害が 1 年に起きる見込みの回数。小数でもよい。
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+pub struct FaultsPerYear {
+    pub processor_crashes: f64,
+    pub store_failures: f64,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]

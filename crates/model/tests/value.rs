@@ -76,6 +76,103 @@ mod seconds_new {
 }
 
 #[cfg(test)]
+mod per_year_new {
+    mod 有限で0以上1000000以下の数だけを受け入れる {
+        use proptest::prelude::*;
+        use slo_model::{OutOfRange, PerYear};
+
+        use crate::property::config;
+
+        fn new(value: f64) -> Result<f64, OutOfRange> {
+            PerYear::try_new(value).map(PerYear::get)
+        }
+
+        /// 0 は、起きない障害である。
+        #[test]
+        fn 境界値_0_なら_ok() {
+            assert_eq!(new(0.0), Ok(0.0));
+        }
+
+        #[test]
+        fn 境界値_0より僅かに小さい値_なら_out_of_range() {
+            assert_eq!(new(-f64::MIN_POSITIVE), Err(OutOfRange::PerYear));
+        }
+
+        #[test]
+        fn 境界値_1000000_なら_ok() {
+            assert_eq!(new(1_000_000.0), Ok(1_000_000.0));
+        }
+
+        #[test]
+        fn 境界値_1000000より僅かに大きい値_なら_out_of_range() {
+            assert_eq!(new(1_000_000.0_f64.next_up()), Err(OutOfRange::PerYear));
+        }
+
+        /// 0.5 は、2 年に 1 回である。
+        #[test]
+        fn 同値分割_年に0_5回_なら_ok() {
+            assert_eq!(new(0.5), Ok(0.5));
+        }
+
+        #[test]
+        fn 同値分割_nan_なら_out_of_range() {
+            assert_eq!(new(f64::NAN), Err(OutOfRange::PerYear));
+        }
+
+        #[test]
+        fn 同値分割_無限大_なら_out_of_range() {
+            assert_eq!(new(f64::INFINITY), Err(OutOfRange::PerYear));
+        }
+
+        proptest! {
+            #![proptest_config(config())]
+
+            #[test]
+            fn 性質_0以上1000000以下の任意の値_なら_ok_で元の値を返す(value in 0.0..=1_000_000.0) {
+                prop_assert_eq!(new(value), Ok(value));
+            }
+
+            #[test]
+            fn 性質_0未満か1000000を超える任意の値_なら_out_of_range(value in prop_oneof![f64::MIN..0.0, 1_000_000.0_f64.next_up()..=f64::MAX]) {
+                prop_assert_eq!(new(value), Err(OutOfRange::PerYear));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod per_year_within {
+    mod 期間のあいだに起きる見込みの回数を返す {
+        use slo_model::{PerYear, Seconds};
+
+        fn within(per_year: f64, seconds: f64) -> f64 {
+            let per_year = PerYear::try_new(per_year).expect("受理範囲の中");
+            per_year.within(Seconds::try_new(seconds).expect("受理範囲の中"))
+        }
+
+        /// 1 年は 365 日。30 日は、その 30/365 である。
+        #[test]
+        fn デシジョンテーブル_年に12回で期間が365日と30日と0秒_なら_12回と12かける30割る365回と0回()
+        {
+            let day = 86_400.0;
+            assert_eq!(within(12.0, 365.0 * day), 12.0);
+            assert_eq!(within(12.0, 30.0 * day), 12.0 * 30.0 / 365.0);
+            assert_eq!(within(12.0, 0.0), 0.0);
+        }
+
+        #[test]
+        fn 境界値_年に0回_なら_どの期間でも0回() {
+            assert_eq!(within(0.0, 2_592_000.0), 0.0);
+        }
+
+        #[test]
+        fn 同値分割_1年の秒数_なら_365日() {
+            assert_eq!(PerYear::YEAR.get(), 365.0 * 86_400.0);
+        }
+    }
+}
+
+#[cfg(test)]
 mod rate_new {
     mod 有限で0より大きく10000以下の数だけを受け入れる {
         use proptest::prelude::*;

@@ -23,6 +23,7 @@ mod specs {
     /// 規則をすべて満たす Web の構成。
     pub fn open() -> raw::Spec {
         raw::Spec {
+            faults_per_year: None,
             stage: raw::Stage {
                 delivery: raw::Delivery {
                     max_attempts: 2.0,
@@ -74,6 +75,7 @@ mod specs {
     /// 規則をすべて満たす batch の構成。enum は、`open` と違う variant を選ぶ。
     pub fn backlog() -> raw::Spec {
         raw::Spec {
+            faults_per_year: None,
             stage: raw::Stage {
                 delivery: raw::Delivery {
                     max_attempts: 5.0,
@@ -131,6 +133,10 @@ mod specs {
         let pool = spec.stage().pool();
         let store = spec.stage().store();
         raw::Spec {
+            faults_per_year: spec.faults_per_year().map(|rates| raw::FaultsPerYear {
+                processor_crashes: rates.of(Fault::ProcessorCrash).get(),
+                store_failures: rates.of(Fault::StoreFailure).get(),
+            }),
             stage: raw::Stage {
                 delivery: raw::Delivery {
                     max_attempts: delivery.max_attempts().get().into(),
@@ -1001,6 +1007,100 @@ mod validate {
             let mut spec = backlog();
             spec.scenarios = vec![scenario(Load::Backlog, &[(Fault::ProcessorCrash, 5_000.0)])];
             assert_eq!(errors(&spec), []);
+        }
+    }
+
+    mod 障害の頻度は_1_年あたり_0_以上_1000000_以下で_到着が続く_workload_にだけ書ける {
+        use slo_model::unvalidated as raw;
+        use slo_model::{Fault, OutOfRange, Violation, validate};
+
+        use super::{error, errors};
+        use crate::specs::{backlog, open, read_back};
+
+        fn rates(processor_crashes: f64, store_failures: f64) -> Option<raw::FaultsPerYear> {
+            Some(raw::FaultsPerYear {
+                processor_crashes,
+                store_failures,
+            })
+        }
+
+        #[test]
+        fn 同値分割_停止が年に12回で_store_の障害が年に0_5回_なら_getter_で同じ値が読める() {
+            let spec = raw::Spec {
+                faults_per_year: rates(12.0, 0.5),
+                ..open()
+            };
+            let valid = validate(&spec).expect("規則を満たす");
+            let read = valid.faults_per_year().expect("頻度を書いた");
+            assert_eq!(read.of(Fault::ProcessorCrash).get(), 12.0);
+            assert_eq!(read.of(Fault::StoreFailure).get(), 0.5);
+            assert_eq!(read_back(&valid), spec);
+        }
+
+        #[test]
+        fn 同値分割_頻度を書かない_なら_getter_は_none() {
+            let valid = validate(&open()).expect("規則を満たす");
+            assert_eq!(valid.faults_per_year(), None);
+        }
+
+        #[test]
+        fn 境界値_どちらも0と1000000_なら_受け入れる() {
+            for value in [0.0, 1_000_000.0] {
+                let spec = raw::Spec {
+                    faults_per_year: rates(value, value),
+                    ..open()
+                };
+                assert_eq!(errors(&spec), [], "{value}");
+            }
+        }
+
+        #[test]
+        fn デシジョンテーブル_停止が負で_store_の障害が1000000を超える_なら_それぞれの場所で_per_year_の範囲の外()
+         {
+            let spec = raw::Spec {
+                faults_per_year: rates(-0.1, 1_000_000.1),
+                ..open()
+            };
+            let out_of_range = Violation::Value(OutOfRange::PerYear);
+            assert_eq!(
+                errors(&spec),
+                [
+                    error("faults_per_year.processor_crashes", out_of_range),
+                    error("faults_per_year.store_failures", out_of_range),
+                ]
+            );
+        }
+
+        /// Availability は、到着が続く workload にしか書けない。頻度は、その見積もりにだけ使う。
+        #[test]
+        fn デシジョンテーブル_backlog_に頻度を書く_書かない_なら_workload_mismatch_と受け入れ() {
+            let with = raw::Spec {
+                faults_per_year: rates(1.0, 1.0),
+                ..backlog()
+            };
+            assert_eq!(
+                errors(&with),
+                [error("faults_per_year", Violation::WorkloadMismatch)]
+            );
+            assert_eq!(errors(&backlog()), []);
+        }
+
+        #[test]
+        fn 同値分割_backlog_に範囲の外の頻度を書く_なら_workload_の誤りと値の誤りを両方返す() {
+            let spec = raw::Spec {
+                faults_per_year: rates(-1.0, 1.0),
+                ..backlog()
+            };
+            assert_eq!(
+                errors(&spec),
+                [
+                    error("faults_per_year", Violation::WorkloadMismatch),
+                    error(
+                        "faults_per_year.processor_crashes",
+                        Violation::Value(OutOfRange::PerYear)
+                    ),
+                ]
+            );
         }
     }
 

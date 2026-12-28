@@ -72,6 +72,7 @@ mod batch {
 
         fn expected(items: f64, service: f64, visibility_timeout: f64) -> raw::Spec {
             raw::Spec {
+                faults_per_year: None,
                 stage: raw::Stage {
                     delivery: raw::Delivery {
                         max_attempts: 5.0,

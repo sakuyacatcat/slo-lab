@@ -1,10 +1,10 @@
 use super::{
-    AckOrder, Delivery, Fault, FaultBounds, FaultTime, Load, Pool, Redelivery, Replication,
-    Scenario, ServiceTime, Slo, Spec, Stage, Store, StoreNodes, TimedFault, Workload,
+    AckOrder, Delivery, Fault, FaultBounds, FaultTime, FaultsPerYear, Load, Pool, Redelivery,
+    Replication, Scenario, ServiceTime, Slo, Spec, Stage, Store, StoreNodes, TimedFault, Workload,
 };
 use crate::error::{Segment, SpecError, Violation};
 use crate::unvalidated as raw;
-use crate::value::{Attempts, Count, OutOfRange, Rate, Ratio, Seconds, whole};
+use crate::value::{Attempts, Count, OutOfRange, PerYear, Rate, Ratio, Seconds, whole};
 
 type Result<T, E = Vec<SpecError>> = std::result::Result<T, E>;
 
@@ -29,15 +29,56 @@ pub fn validate(spec: &raw::Spec) -> Result<Spec, Vec<SpecError>> {
     );
     let faults = field("faults", check_fault_bounds(spec.faults));
     let scenarios = field("scenarios", check_scenarios(spec));
-    both(stage, both(workload, both(slos, both(faults, scenarios)))).map(
-        |(stage, (workload, (slos, (faults, scenarios))))| Spec {
+    let faults_per_year = field(
+        "faults_per_year",
+        check_faults_per_year(spec.faults_per_year, spec.workload),
+    );
+    both(
+        stage,
+        both(
+            workload,
+            both(slos, both(faults, both(scenarios, faults_per_year))),
+        ),
+    )
+    .map(
+        |(stage, (workload, (slos, (faults, (scenarios, faults_per_year)))))| Spec {
             stage,
             workload,
             slos,
             faults,
             scenarios,
+            faults_per_year,
         },
     )
+}
+
+/// 障害の頻度は、Availability の見積もりに使う。到着が続かない workload に `Slo::Availability` は書けないので、頻度も書けない。
+fn check_faults_per_year(
+    rates: Option<raw::FaultsPerYear>,
+    workload: raw::Workload,
+) -> Result<Option<FaultsPerYear>> {
+    let Some(rates) = rates else {
+        return Ok(None);
+    };
+    both(
+        only_open(workload),
+        both(
+            field(
+                "processor_crashes",
+                value(PerYear::try_new(rates.processor_crashes)),
+            ),
+            field(
+                "store_failures",
+                value(PerYear::try_new(rates.store_failures)),
+            ),
+        ),
+    )
+    .map(|((), (processor_crashes, store_failures))| {
+        Some(FaultsPerYear {
+            processor_crashes,
+            store_failures,
+        })
+    })
 }
 
 fn check_stage(stage: raw::Stage) -> Result<Stage> {

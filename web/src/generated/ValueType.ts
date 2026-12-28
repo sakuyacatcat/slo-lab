@@ -4,4 +4,4 @@
  * 値を断った型。
  */
 export type ValueType =
-  "seconds" | "rate" | "ratio" | "count" | "attempts" | "records";
+  "seconds" | "rate" | "ratio" | "count" | "attempts" | "records" | "perYear";

@@ -10,10 +10,11 @@ use slo_template as template;
 
 use super::{
     AckOrder, Action, Assumption, AssumptionKind, BatchInput, CheckOutcome, CheckOutcomes,
-    Completion, Counts, Delivery, Evidence, Fault, FaultBounds, FaultTime, Finding, Incident,
-    IncidentAllowance, Load, Number, Observed, Pool, Quantity, Recovery, Redelivery, Replication,
-    Requirement, Scenario, SceneVerdict, ServiceTime, Simulated, Slo, Spec, SpecError, Stage,
-    Store, StoreNodes, Tested, TimedFault, ValueType, Verdict, Violation, Within, Workload,
+    Completion, Counts, Delivery, Estimate, Evidence, Fault, FaultBounds, FaultTime, FaultsPerYear,
+    Finding, Incident, IncidentAllowance, Load, Number, Observed, Pool, Quantity, Recovery,
+    Redelivery, Replication, Requirement, Scenario, SceneVerdict, ServiceTime, Simulated, Slo,
+    Spec, SpecError, Stage, Store, StoreNodes, Tested, TimedFault, ValueType, Verdict, Violation,
+    Within, Workload,
 };
 
 impl From<f64> for Number {
@@ -87,6 +88,10 @@ impl From<Number> for f64 {
 impl From<Spec> for raw::Spec {
     fn from(spec: Spec) -> raw::Spec {
         raw::Spec {
+            faults_per_year: spec.faults_per_year.map(|rates| raw::FaultsPerYear {
+                processor_crashes: rates.processor_crashes,
+                store_failures: rates.store_failures,
+            }),
             stage: spec.stage.into(),
             workload: spec.workload.into(),
             slos: spec.slos.into_iter().map(Into::into).collect(),
@@ -279,6 +284,10 @@ impl From<&model::Spec> for Spec {
             slos: spec.slos().iter().copied().map(Into::into).collect(),
             faults: spec.faults().into(),
             scenarios: spec.scenarios().iter().map(Into::into).collect(),
+            faults_per_year: spec.faults_per_year().map(|rates| FaultsPerYear {
+                processor_crashes: rates.of(model::Fault::ProcessorCrash).get(),
+                store_failures: rates.of(model::Fault::StoreFailure).get(),
+            }),
         }
     }
 }
@@ -511,6 +520,7 @@ impl From<model::OutOfRange> for ValueType {
             model::OutOfRange::Ratio => ValueType::Ratio,
             model::OutOfRange::Count => ValueType::Count,
             model::OutOfRange::Attempts => ValueType::Attempts,
+            model::OutOfRange::PerYear => ValueType::PerYear,
         }
     }
 }
@@ -714,6 +724,27 @@ impl From<&assess::Evidence> for Evidence {
             },
             assess::Evidence::Checked(outcome) => Evidence::Checked {
                 outcome: outcome.clone().into(),
+            },
+            &assess::Evidence::Estimated {
+                load,
+                estimate,
+                verdict,
+            } => Evidence::Estimated {
+                load: load.into(),
+                estimate: match estimate {
+                    assess::Estimate::Expected {
+                        failures,
+                        budget,
+                        availability,
+                    } => Estimate::Expected {
+                        failures,
+                        budget,
+                        availability,
+                    },
+                    assess::Estimate::Unbounded => Estimate::Unbounded,
+                    assess::Estimate::Unknown => Estimate::Unknown,
+                },
+                verdict: verdict.into(),
             },
         }
     }

@@ -41,6 +41,7 @@ pub fn latency(threshold: f64) -> raw::Slo {
 
 fn spec(stage: raw::Stage, workload: raw::Workload) -> raw::Spec {
     raw::Spec {
+        faults_per_year: None,
         stage,
         workload,
         slos: Vec::new(),

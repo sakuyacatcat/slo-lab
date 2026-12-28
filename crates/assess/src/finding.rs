@@ -51,6 +51,31 @@ pub enum Evidence {
         verdict: Option<Verdict>,
     },
     Checked(CheckOutcome),
+    /// 障害の頻度から見積もった、SLO の期間の失敗 (ADR-0046)。構成に頻度が書いてあるときだけ出る。
+    /// 負荷がずっと `load` だとして数える。場面の判定と同じく、所見の判定に入る。
+    Estimated {
+        load: Load,
+        estimate: Estimate,
+        verdict: Verdict,
+    },
+}
+
+/// 障害の頻度から見積もった、SLO の期間の失敗。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Estimate {
+    /// 期間に失敗する見込みの件数 `failures` を、エラーバジェット `budget` と比べられる。どの数も有限である。
+    ///
+    /// `failures` は、障害がなくても失敗する分と、障害の種類ごとの「期間に起きる見込みの回数 × 1 回の損失」の和。
+    /// `availability` は、期間に到着する件数のうち、失敗しない見込みの割合。
+    Expected {
+        failures: f64,
+        budget: f64,
+        availability: f64,
+    },
+    /// 頻度が 0 でない障害のあと、失敗が収まらない。見込みの失敗に上限がない。
+    Unbounded,
+    /// 頻度が 0 でない障害について、1 回の損失が分からない。その障害だけを起こす場面がないか、測りきれなかった。
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -125,7 +150,7 @@ pub struct Assumption {
 pub enum AssumptionKind {
     /// timeout は、その Item の attempt がすべて失われたときだけ起きる。`AlwaysCompletable` はこのもとで調べる。
     TimelyTimeouts,
-    /// 障害と障害のあいだに、構成が元に戻る。`IncidentAllowance::AtMost` の回数はこのもとで数える。
+    /// 障害と障害のあいだに、構成が元に戻る。`IncidentAllowance::AtMost` の回数と、`Estimate` の見込みの失敗は、このもとで数える。
     RestoredBetweenIncidents,
 }
 

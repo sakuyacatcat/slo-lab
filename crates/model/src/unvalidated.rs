@@ -9,6 +9,8 @@ pub struct Spec {
     pub slos: Vec<Slo>,
     pub faults: FaultBounds,
     pub scenarios: Vec<Scenario>,
+    /// 障害が 1 年に起きる見込みの回数。`None` は、見積もらない。
+    pub faults_per_year: Option<FaultsPerYear>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -86,6 +88,12 @@ pub enum Slo {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FaultBounds {
+    pub processor_crashes: f64,
+    pub store_failures: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FaultsPerYear {
     pub processor_crashes: f64,
     pub store_failures: f64,
 }

@@ -50,6 +50,12 @@ mod assess {
         fn 同値分割_既定の_batch_なら_同じバイト列() {
             assert_pinned("default-batch", 2);
         }
+
+        /// App の停止が年に 12 回、DB の障害が年に 2 回。Availability の根拠に、負荷ごとの見積もりが並ぶ。
+        #[test]
+        fn 同値分割_障害の頻度を書いた_web_なら_同じバイト列() {
+            assert_pinned("web-with-frequencies", 1);
+        }
     }
 
     /// 仕事量は、構成から決まる上限で縛る (ADR-0038)。
@@ -361,6 +367,7 @@ mod assess {
                 "invalid-json",
                 "wrong-shape",
                 "negative-count",
+                "frequencies-out-of-range",
                 "three-errors",
             ] {
                 let input = read(&format!("spec/{name}/input.json"));

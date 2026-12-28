@@ -2,7 +2,7 @@ mod validate;
 
 pub use validate::validate;
 
-use crate::value::{Attempts, Count, Rate, Ratio, Seconds};
+use crate::value::{Attempts, Count, PerYear, Rate, Ratio, Seconds};
 
 /// エンジンが読む仕様。`validate` だけが作る。
 ///
@@ -39,6 +39,7 @@ pub struct Spec {
     slos: Vec<Slo>,
     faults: FaultBounds,
     scenarios: Vec<Scenario>,
+    faults_per_year: Option<FaultsPerYear>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -138,6 +139,13 @@ pub struct FaultBounds {
     store_failures: Count,
 }
 
+/// 障害が 1 年に起きる見込みの回数。Availability を、障害の頻度から見積もるのに使う (ADR-0046)。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FaultsPerYear {
+    processor_crashes: PerYear,
+    store_failures: PerYear,
+}
+
 /// simulator が走らせる場面。
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scenario {
@@ -192,6 +200,11 @@ impl Spec {
 
     pub fn scenarios(&self) -> &[Scenario] {
         &self.scenarios
+    }
+
+    /// 障害の頻度。書かれていなければ `None`。
+    pub fn faults_per_year(&self) -> Option<FaultsPerYear> {
+        self.faults_per_year
     }
 }
 
@@ -254,6 +267,16 @@ impl FaultBounds {
 
     pub fn store_failures(self) -> Count {
         self.store_failures
+    }
+}
+
+impl FaultsPerYear {
+    /// この障害が 1 年に起きる見込みの回数。
+    pub fn of(self, fault: Fault) -> PerYear {
+        match fault {
+            Fault::ProcessorCrash => self.processor_crashes,
+            Fault::StoreFailure => self.store_failures,
+        }
     }
 }
 
