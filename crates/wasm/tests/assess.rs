@@ -454,6 +454,34 @@ mod assess {
         }
     }
 
+    /// 依頼は、構成を `spec` の下に持つ。構成の中の誤りの場所は、`parse_spec` と同じく、構成の中から数える。
+    mod 依頼の知らない項目を_場所つきで返す {
+        use serde_json::{Value, json};
+
+        use crate::fixtures::spec;
+
+        fn errors(request: &Value) -> Value {
+            let response: Value =
+                serde_json::from_str(&slo_wasm::assess(&request.to_string())).expect("JSON");
+            assert_eq!(response["error"]["kind"], "invalid", "{response}");
+            response["error"]["errors"].clone()
+        }
+
+        #[test]
+        fn デシジョンテーブル_依頼に知らない項目を書く_構成の中に書く_なら_その名前と_構成の中から数えた場所()
+         {
+            let unknown =
+                |path: &str| json!({ "path": path, "violation": { "kind": "unknownField" } });
+            let mut request = json!({ "spec": spec("default-web"), "seed": 1 });
+            request["seeds"] = json!([1, 2]);
+            assert_eq!(errors(&request), json!([unknown("seeds")]));
+            let mut inside = json!({ "spec": spec("default-web"), "seed": 1 });
+            inside["spec"]["stage"]["pool"]["colour"] = json!("red");
+            inside["spec"]["faults_per_year"] = json!(null);
+            assert_eq!(errors(&inside), json!([unknown("stage.pool.colour")]));
+        }
+    }
+
     mod seed_だけで乱数の列が決まる {
         use crate::fixtures::spec;
         use crate::setup::findings;
@@ -478,6 +506,7 @@ mod assess {
                 "wrong-shape",
                 "negative-count",
                 "frequencies-out-of-range",
+                "unknown-field",
                 "three-errors",
             ] {
                 let input = read(&format!("spec/{name}/input.json"));

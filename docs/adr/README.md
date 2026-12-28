@@ -50,3 +50,4 @@
 | [0044](0044-scenes-editor.md) | 場面と、検査する障害の回数の上限を、画面で編集できるようにする | 採用 |
 | [0045](0045-check-up-to-processor-renaming.md) | 検査器は、処理役の番号の付け替えで移り合う状態を、1 つにまとめて調べる | 採用 |
 | [0046](0046-estimate-availability-from-fault-frequencies.md) | 障害の頻度を入れたら、期間の失敗を見積もって、Availability の判定に入れる | 採用 |
+| [0047](0047-reject-unknown-fields.md) | 知らない項目は、黙って捨てずに、場所つきで断る | 採用 |

@@ -1,0 +1,1 @@
+{"kind":"err","error":{"kind":"invalid","errors":[{"path":"scenarios[2].faults[0].at.colour","violation":{"kind":"unknownField"}},{"path":"stage.pool.replica","violation":{"kind":"unknownField"}}]}}

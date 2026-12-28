@@ -164,6 +164,7 @@ mod check {
                 "wrong-shape",
                 "negative-count",
                 "frequencies-out-of-range",
+                "unknown-field",
                 "three-errors",
             ] {
                 let actual = format!("{}\n", check(&read(&format!("spec/{name}/input.json"))));

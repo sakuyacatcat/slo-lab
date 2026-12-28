@@ -194,6 +194,31 @@ mod batch_spec {
             );
         }
 
+        /// 知らない項目は、場所つきで断る (ADR-0047)。入力の誤りと一緒に返す。
+        #[test]
+        fn デシジョンテーブル_知らない項目を書く_場面の中に書く_範囲の外の値と一緒に書く_なら_場所つきの誤り()
+         {
+            let unknown =
+                |path: &str| json!({ "path": path, "violation": { "kind": "unknownField" } });
+            let top = response(&with("record", json!(10)));
+            assert_eq!(top["error"]["errors"], json!([unknown("record")]));
+            let mut inside = input();
+            inside["scenarios"][1]["faults"][0]["at"]["point"] = json!(8);
+            assert_eq!(
+                response(&inside)["error"]["errors"],
+                json!([unknown("scenarios[1].faults[0].at.point")])
+            );
+            let mut both = with("record", json!(10));
+            both["workers"] = json!(0);
+            assert_eq!(
+                response(&both)["error"]["errors"],
+                json!([
+                    unknown("record"),
+                    { "path": "workers", "violation": { "kind": "zero" } },
+                ])
+            );
+        }
+
         /// 項目を足す前に渡された URL には、この項目がない。そのまま開けるようにする。
         #[test]
         fn デシジョンテーブル_ack_の順番か処理時間のばらつきの項目がない入力_なら_既定の値として読み応答の入力には項目を書く()

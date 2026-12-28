@@ -88,6 +88,8 @@ pub enum Violation {
     TooManySweepRuns,
     /// 始めに全量がある構成で、届ける回数が多すぎる。
     TooMuchWork,
+    /// この項目を知らない。書き間違えた項目を黙って捨てると、書いたつもりの値が使われない (ADR-0047)。
+    UnknownField,
 }
 
 /// 値を断った型。

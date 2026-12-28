@@ -459,7 +459,7 @@ describe("fieldAt", () => {
 
 describe("violationText", () => {
   describe("検証の誤りを、範囲の数字を書かずに文にする", () => {
-    it("デシジョンテーブル: 10 種類の誤り → それぞれの文", () => {
+    it("デシジョンテーブル: 11 種類の誤り → それぞれの文", () => {
       expect(
         [
           { kind: "outOfRange" as const, expected: "count" as const },
@@ -475,6 +475,7 @@ describe("violationText", () => {
           { kind: "tooManyScenarios" as const },
           { kind: "tooManySweepRuns" as const },
           { kind: "tooMuchWork" as const },
+          { kind: "unknownField" as const },
         ].map(violationText),
       ).toEqual([
         "受け入れられる範囲の外にある。",
@@ -487,6 +488,7 @@ describe("violationText", () => {
         "場面が多すぎる。",
         "1 つの場面で、時刻を変えて試す組が多すぎる。",
         "Item の数と届ける回数が多すぎて、ブラウザでは走らせられない。Item を減らすか、届ける回数を減らす。",
+        "知らない項目である。名前の書き間違いでないか確かめる。",
       ]);
     });
   });
