@@ -42,6 +42,8 @@ impl From<BatchInput> for template::BatchWords {
                 .scenarios
                 .map(|scenarios| scenarios.into_iter().map(Into::into).collect()),
             faults: input.faults.map(Into::into),
+            on_time: input.on_time,
+            faults_per_year: input.faults_per_year.map(Into::into),
         }
     }
 }
@@ -88,10 +90,7 @@ impl From<Number> for f64 {
 impl From<Spec> for raw::Spec {
     fn from(spec: Spec) -> raw::Spec {
         raw::Spec {
-            faults_per_year: spec.faults_per_year.map(|rates| raw::FaultsPerYear {
-                processor_crashes: rates.processor_crashes,
-                store_failures: rates.store_failures,
-            }),
+            faults_per_year: spec.faults_per_year.map(Into::into),
             stage: spec.stage.into(),
             workload: spec.workload.into(),
             slos: spec.slos.into_iter().map(Into::into).collect(),
@@ -214,7 +213,16 @@ impl From<Slo> for raw::Slo {
                 threshold,
                 objective,
             },
-            Slo::Completion { deadline } => raw::Slo::Completion { deadline },
+            Slo::Completion { deadline, on_time } => raw::Slo::Completion { deadline, on_time },
+        }
+    }
+}
+
+impl From<FaultsPerYear> for raw::FaultsPerYear {
+    fn from(rates: FaultsPerYear) -> raw::FaultsPerYear {
+        raw::FaultsPerYear {
+            processor_crashes: rates.processor_crashes,
+            store_failures: rates.store_failures,
         }
     }
 }
@@ -419,8 +427,9 @@ impl From<model::Slo> for Slo {
                 threshold: threshold.get(),
                 objective: objective.get(),
             },
-            model::Slo::Completion { deadline } => Slo::Completion {
+            model::Slo::Completion { deadline, on_time } => Slo::Completion {
                 deadline: deadline.get(),
+                on_time: on_time.map(model::Ratio::get),
             },
         }
     }
@@ -591,6 +600,7 @@ impl From<sim::Simulated> for Simulated {
                 counts,
                 completion,
                 worst_fault_times,
+                swept,
             } => Simulated::Backlog {
                 counts: counts.into(),
                 completion: completion.into(),
@@ -598,6 +608,7 @@ impl From<sim::Simulated> for Simulated {
                     .into_iter()
                     .map(model::Seconds::get)
                     .collect(),
+                swept: swept.into_iter().map(Into::into).collect(),
             },
         }
     }
@@ -740,6 +751,15 @@ impl From<&assess::Evidence> for Evidence {
                         failures,
                         budget,
                         availability,
+                    },
+                    assess::Estimate::OnTime {
+                        on_time,
+                        objective,
+                        faults,
+                    } => Estimate::OnTime {
+                        on_time,
+                        objective,
+                        faults,
                     },
                     assess::Estimate::Unbounded => Estimate::Unbounded,
                     assess::Estimate::Unknown => Estimate::Unknown,

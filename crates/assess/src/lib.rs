@@ -74,7 +74,9 @@ pub fn findings(spec: &Spec, checked: &CheckOutcomes, simulated: &[Simulated]) -
                 latency_slos += 1;
                 measured::latency(requirement, objective, index, spec.scenarios(), simulated)
             }
-            Slo::Completion { deadline } => measured::completion(requirement, deadline, simulated),
+            Slo::Completion { deadline, on_time } => {
+                measured::completion(spec, requirement, deadline, on_time, simulated)
+            }
         });
     }
     findings

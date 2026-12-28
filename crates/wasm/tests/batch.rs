@@ -422,6 +422,8 @@ mod batch_spec {
                     varying_service,
                     scenarios,
                     faults,
+                    on_time: None,
+                    faults_per_year: None,
                 };
                 let json = serde_json::to_string(&input).expect("input is JSON");
                 prop_assert_eq!(serde_json::from_str::<BatchInput>(&json).ok(), Some(input));

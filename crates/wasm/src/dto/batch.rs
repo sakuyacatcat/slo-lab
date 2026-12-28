@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::{FaultBounds, Number, Scenario};
+use super::{FaultBounds, FaultsPerYear, Number, Scenario};
 
 /// batch テンプレートの入力。利用者の言葉で書く。
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
@@ -39,4 +39,13 @@ pub struct BatchInput {
     /// 検査器が調べる障害の回数の上限。`null` か、この項目のない入力は、テンプレートの上限として読む。
     /// 応答の入力には、いつも上限を書く。
     pub faults: Option<FaultBounds>,
+    /// 期限に間に合う実行の割合の目標。0 以上 1 以下。書かなければ、どの場面でも間に合うことを求める。
+    /// 書かないときは、JSON にも出さない。項目を足す前の URL と、同じ JSON になる。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub on_time: Option<f64>,
+    /// 障害が 1 年に起きる見込みの回数。書かなければ、見積もらない。書かないときは、JSON にも出さない。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub faults_per_year: Option<FaultsPerYear>,
 }

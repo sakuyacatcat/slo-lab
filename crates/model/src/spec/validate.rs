@@ -31,7 +31,7 @@ pub fn validate(spec: &raw::Spec) -> Result<Spec, Vec<SpecError>> {
     let scenarios = field("scenarios", check_scenarios(spec));
     let faults_per_year = field(
         "faults_per_year",
-        check_faults_per_year(spec.faults_per_year, spec.workload),
+        check_faults_per_year(spec.faults_per_year),
     );
     both(
         stage,
@@ -52,28 +52,23 @@ pub fn validate(spec: &raw::Spec) -> Result<Spec, Vec<SpecError>> {
     )
 }
 
-/// 障害の頻度は、Availability の見積もりに使う。到着が続かない workload に `Slo::Availability` は書けないので、頻度も書けない。
-fn check_faults_per_year(
-    rates: Option<raw::FaultsPerYear>,
-    workload: raw::Workload,
-) -> Result<Option<FaultsPerYear>> {
+/// 障害の頻度は、見積もりに使う。到着が続く workload では Availability に、全量が始めにある workload では
+/// Completion に使う (ADR-0046、ADR-0048)。どちらの workload にも書ける。
+fn check_faults_per_year(rates: Option<raw::FaultsPerYear>) -> Result<Option<FaultsPerYear>> {
     let Some(rates) = rates else {
         return Ok(None);
     };
     both(
-        only_open(workload),
-        both(
-            field(
-                "processor_crashes",
-                value(PerYear::try_new(rates.processor_crashes)),
-            ),
-            field(
-                "store_failures",
-                value(PerYear::try_new(rates.store_failures)),
-            ),
+        field(
+            "processor_crashes",
+            value(PerYear::try_new(rates.processor_crashes)),
+        ),
+        field(
+            "store_failures",
+            value(PerYear::try_new(rates.store_failures)),
         ),
     )
-    .map(|((), (processor_crashes, store_failures))| {
+    .map(|(processor_crashes, store_failures)| {
         Some(FaultsPerYear {
             processor_crashes,
             store_failures,
@@ -219,11 +214,17 @@ fn check_slo(slo: raw::Slo, workload: raw::Workload) -> Result<Slo> {
             objective,
         }),
         // 到着が続く Open では、全 Item が終わる時刻がない。
-        raw::Slo::Completion { deadline } => both(
+        raw::Slo::Completion { deadline, on_time } => both(
             only_backlog(workload),
-            field("deadline", nonzero_seconds(deadline)),
+            both(
+                field("deadline", nonzero_seconds(deadline)),
+                field(
+                    "on_time",
+                    on_time.map_or(Ok(None), |on_time| value(Ratio::try_new(on_time)).map(Some)),
+                ),
+            ),
         )
-        .map(|((), deadline)| Slo::Completion { deadline }),
+        .map(|((), (deadline, on_time))| Slo::Completion { deadline, on_time }),
     }
 }
 

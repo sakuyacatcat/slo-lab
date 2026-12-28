@@ -12,14 +12,17 @@ pub(crate) trait Input: DeserializeOwned + Serialize {
     const PREFIX: &'static str = "";
 
     /// 書かなくてもよく、書かなければ書き出さない項目。`null` と書いてあっても、知らない項目にしない。
+    /// 並びの中の項目は、添字を除いて `slos[].on_time` の形で書く。
     const OPTIONAL: &'static [&'static str] = &[];
 }
 
 impl Input for dto::Spec {
-    const OPTIONAL: &'static [&'static str] = &["faults_per_year"];
+    const OPTIONAL: &'static [&'static str] = &["faults_per_year", "slos[].on_time"];
 }
 
-impl Input for dto::BatchInput {}
+impl Input for dto::BatchInput {
+    const OPTIONAL: &'static [&'static str] = &["on_time", "faults_per_year"];
+}
 
 impl Input for dto::AssessRequest {
     const PREFIX: &'static str = "spec.";
@@ -61,11 +64,18 @@ fn unknown_fields<T: Input>(json: &str, value: &T) -> Vec<SpecError> {
             path.strip_prefix(T::PREFIX)
                 .map_or(path.clone(), str::to_owned)
         })
-        .filter(|path| !T::OPTIONAL.contains(&path.as_str()))
+        .filter(|path| !T::OPTIONAL.contains(&without_indices(path).as_str()))
         .map(|path| SpecError {
             path,
             violation: Violation::UnknownField,
         })
+        .collect()
+}
+
+/// 場所から、並びの添字を除く。`slos[0].on_time` は `slos[].on_time` になる。
+fn without_indices(path: &str) -> String {
+    path.chars()
+        .filter(|letter| !letter.is_ascii_digit())
         .collect()
 }
 

@@ -40,6 +40,8 @@ mod defaults {
             varying_service: false,
             scenarios: None,
             faults: None,
+            on_time: None,
+            faults_per_year: None,
         });
         Spec::from(&spec.expect("規則を満たす"))
     }
@@ -163,7 +165,8 @@ mod property {
                 threshold,
                 objective,
             }),
-            any::<f64>().prop_map(|deadline| Slo::Completion { deadline }),
+            (any::<f64>(), proptest::option::of(any::<f64>()))
+                .prop_map(|(deadline, on_time)| Slo::Completion { deadline, on_time }),
         ]
     }
 

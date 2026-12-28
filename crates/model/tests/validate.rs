@@ -99,7 +99,10 @@ mod specs {
                 items: 1_000.0,
                 start: 1_800.0,
             },
-            slos: vec![raw::Slo::Completion { deadline: 21_600.0 }],
+            slos: vec![raw::Slo::Completion {
+                deadline: 21_600.0,
+                on_time: None,
+            }],
             faults: raw::FaultBounds {
                 processor_crashes: 1.0,
                 store_failures: 0.0,
@@ -209,8 +212,9 @@ mod specs {
                         threshold: threshold.get(),
                         objective: objective.get(),
                     },
-                    Slo::Completion { deadline } => raw::Slo::Completion {
+                    Slo::Completion { deadline, on_time } => raw::Slo::Completion {
                         deadline: deadline.get(),
+                        on_time: on_time.map(slo_model::Ratio::get),
                     },
                 })
                 .collect(),
@@ -493,7 +497,12 @@ mod validate {
                         OutOfRange::Seconds,
                     ),
                     (
-                        |spec| spec.slos[0] = raw::Slo::Completion { deadline: -0.1 },
+                        |spec| {
+                            spec.slos[0] = raw::Slo::Completion {
+                                deadline: -0.1,
+                                on_time: None,
+                            }
+                        },
                         "slos[0].deadline",
                         OutOfRange::Seconds,
                     ),
@@ -842,7 +851,10 @@ mod validate {
         #[test]
         fn 境界値_completion_の期限が0_なら_zero() {
             let mut spec = backlog();
-            spec.slos[0] = raw::Slo::Completion { deadline: 0.0 };
+            spec.slos[0] = raw::Slo::Completion {
+                deadline: 0.0,
+                on_time: None,
+            };
             assert_eq!(errors(&spec), [error("slos[0].deadline", Violation::Zero)]);
         }
 
@@ -968,7 +980,10 @@ mod validate {
                 threshold: 0.3,
                 objective: 0.99,
             };
-            let completion = raw::Slo::Completion { deadline: 60.0 };
+            let completion = raw::Slo::Completion {
+                deadline: 60.0,
+                on_time: None,
+            };
             for (slo, open_accepts, backlog_accepts) in [
                 (availability, true, false),
                 (latency, true, true),
@@ -1010,7 +1025,7 @@ mod validate {
         }
     }
 
-    mod 障害の頻度は_1_年あたり_0_以上_1000000_以下で_到着が続く_workload_にだけ書ける {
+    mod 障害の頻度は_1_年あたり_0_以上_1000000_以下である {
         use slo_model::unvalidated as raw;
         use slo_model::{Fault, OutOfRange, Violation, validate};
 
@@ -1071,36 +1086,82 @@ mod validate {
             );
         }
 
-        /// Availability は、到着が続く workload にしか書けない。頻度は、その見積もりにだけ使う。
+        /// 頻度は、全量が始めにある workload にも書ける。期限に間に合う割合の見積もりに使う (ADR-0048)。
         #[test]
-        fn デシジョンテーブル_backlog_に頻度を書く_書かない_なら_workload_mismatch_と受け入れ() {
+        fn 同値分割_backlog_に頻度を書く_なら_受け入れて_getter_で同じ値が読める() {
             let with = raw::Spec {
-                faults_per_year: rates(1.0, 1.0),
+                faults_per_year: rates(1.0, 0.5),
                 ..backlog()
             };
-            assert_eq!(
-                errors(&with),
-                [error("faults_per_year", Violation::WorkloadMismatch)]
-            );
-            assert_eq!(errors(&backlog()), []);
+            let valid = validate(&with).expect("規則を満たす");
+            assert_eq!(read_back(&valid), with);
         }
 
         #[test]
-        fn 同値分割_backlog_に範囲の外の頻度を書く_なら_workload_の誤りと値の誤りを両方返す() {
+        fn 同値分割_backlog_に範囲の外の頻度を書く_なら_その場所で_per_year_の範囲の外() {
             let spec = raw::Spec {
                 faults_per_year: rates(-1.0, 1.0),
                 ..backlog()
             };
             assert_eq!(
                 errors(&spec),
-                [
-                    error("faults_per_year", Violation::WorkloadMismatch),
-                    error(
-                        "faults_per_year.processor_crashes",
-                        Violation::Value(OutOfRange::PerYear)
-                    ),
-                ]
+                [error(
+                    "faults_per_year.processor_crashes",
+                    Violation::Value(OutOfRange::PerYear)
+                )]
             );
+        }
+    }
+
+    mod completion_の間に合う割合の目標は_0_以上_1_以下である {
+        use slo_model::unvalidated as raw;
+        use slo_model::{OutOfRange, Slo, Violation, validate};
+
+        use super::{error, errors};
+        use crate::specs::{backlog, read_back};
+
+        fn with(on_time: Option<f64>) -> raw::Spec {
+            let mut spec = backlog();
+            spec.slos = vec![raw::Slo::Completion {
+                deadline: 21_600.0,
+                on_time,
+            }];
+            spec
+        }
+
+        #[test]
+        fn デシジョンテーブル_目標を書かない_0_99と書く_なら_none_と_0_99で_getter_で同じ値が読める()
+         {
+            for on_time in [None, Some(0.99)] {
+                let valid = validate(&with(on_time)).expect("規則を満たす");
+                let [Slo::Completion { on_time: read, .. }] = valid.slos() else {
+                    panic!("Completion が 1 つある");
+                };
+                assert_eq!(read.map(slo_model::Ratio::get), on_time);
+                assert_eq!(read_back(&valid), with(on_time));
+            }
+        }
+
+        #[test]
+        fn 境界値_目標が0と1_なら_受け入れる() {
+            for on_time in [0.0, 1.0] {
+                assert_eq!(errors(&with(Some(on_time))), [], "{on_time}");
+            }
+        }
+
+        #[test]
+        fn 境界値_目標が0より僅かに小さい_1より僅かに大きい_百分率の99_なら_その場所で_ratio_の範囲の外()
+         {
+            for on_time in [-f64::MIN_POSITIVE, 1.0_f64.next_up(), 99.0] {
+                assert_eq!(
+                    errors(&with(Some(on_time))),
+                    [error(
+                        "slos[0].on_time",
+                        Violation::Value(OutOfRange::Ratio)
+                    )],
+                    "{on_time}"
+                );
+            }
         }
     }
 
@@ -1306,7 +1367,10 @@ mod validate {
         #[test]
         fn 同値分割_1つの項目にある2つの誤り_なら_両方を返す() {
             let mut spec = open();
-            spec.slos[0] = raw::Slo::Completion { deadline: 0.0 };
+            spec.slos[0] = raw::Slo::Completion {
+                deadline: 0.0,
+                on_time: None,
+            };
             assert_eq!(
                 errors(&spec),
                 [

@@ -947,6 +947,7 @@ mod dto_finding {
                         counts,
                         completion,
                         worst_fault_times,
+                        swept: Vec::new(),
                     }
                 ),
             ]

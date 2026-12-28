@@ -81,9 +81,19 @@ pub enum Workload {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Slo {
-    Availability { objective: f64, window: f64 },
-    Latency { threshold: f64, objective: f64 },
-    Completion { deadline: f64 },
+    Availability {
+        objective: f64,
+        window: f64,
+    },
+    Latency {
+        threshold: f64,
+        objective: f64,
+    },
+    /// `on_time` は、期限に間に合う実行の割合の目標。`None` は、どの場面でも間に合うことを求める。
+    Completion {
+        deadline: f64,
+        on_time: Option<f64>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

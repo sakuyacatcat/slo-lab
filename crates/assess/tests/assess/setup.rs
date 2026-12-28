@@ -209,6 +209,7 @@ pub fn finished(counts: Counts, completion: Completion) -> Simulated {
         counts,
         completion,
         worst_fault_times: Vec::new(),
+        swept: Vec::new(),
     }
 }
 

@@ -397,7 +397,10 @@ mod 到着から閾値以内に成功した件数を_latency_の_slo_ごとに�
         let mut spec = backlog(3);
         spec.slos = vec![
             latency(200.0),
-            Slo::Completion { deadline: 1_200.0 },
+            Slo::Completion {
+                deadline: 1_200.0,
+                on_time: None,
+            },
             latency(99.0),
             latency(100.0),
         ];
@@ -418,7 +421,8 @@ mod sweep_は障害なしの実行時間を等分した時刻をすべて試し�
     use slo_sim::{Completion, Counts};
 
     use crate::setup::{
-        CRASH, STORE, at, backlog, config, done_at, latency, run_backlog, sweep, worst_fault_times,
+        CRASH, STORE, at, backlog, config, done_at, latency, run_backlog, sweep, swept,
+        worst_fault_times,
     };
 
     /// 障害なしなら 1,000 から 1,200。4 点は 1,025、1,075、1,125、1,175 で、完了は 1,400、1,400、1,350、1,350。
@@ -438,6 +442,25 @@ mod sweep_は障害なしの実行時間を等分した時刻をすべて試し�
             (1, done_at(1_350.0)),
         ];
         assert_eq!(each, expected);
+        // 時刻ごとの完了も、試した順に返す。障害の頻度から、期限に間に合う割合を見積もるのに使う (ADR-0048)。
+        assert_eq!(
+            swept(&backlog(4), &[sweep(CRASH, 4)]),
+            expected.map(|(_, completion)| completion)
+        );
+    }
+
+    /// `backlog(2)` は 1,000 に始まり 1,100 に終わる。1 点だけ試すなら 1,050 で、そのときの完了を 1 つ返す。
+    #[test]
+    fn デシジョンテーブル_sweep_なしと固定の障害と1点の_sweep_と障害なしでも終わらない構成_なら_時刻ごとの完了は空と空と1つと空()
+     {
+        let mut spec = backlog(2);
+        assert_eq!(swept(&spec, &[]), []);
+        assert_eq!(swept(&spec, &[at(CRASH, 1_050.0)]), []);
+        let (_, crashed) = run_backlog(&spec, &[at(CRASH, 1_050.0)]);
+        assert_eq!(swept(&spec, &[sweep(CRASH, 1)]), [crashed]);
+        spec.stage.delivery.max_attempts = 1.0;
+        spec.stage.delivery.redelivery = Redelivery::Visibility { timeout: 50.0 };
+        assert_eq!(swept(&spec, &[sweep(CRASH, 3)]), []);
     }
 
     #[test]
@@ -553,6 +576,10 @@ mod sweep_は障害なしの実行時間を等分した時刻をすべて試し�
             }
             let (crash, store) = pairs[latest];
             prop_assert_eq!(worst_fault_times(&spec, &faults), vec![crash, store]);
+
+            // 時刻の組ごとの完了は、個別に走らせた完了を、試した順に並べたもの。
+            let each: Vec<_> = runs.iter().map(|run| run.1).collect();
+            prop_assert_eq!(swept(&spec, &faults), each);
         }
     }
 }

@@ -41,6 +41,8 @@ mod batch {
             varying_service: false,
             scenarios: None,
             faults: None,
+            on_time: None,
+            faults_per_year: None,
         }
     }
 
@@ -98,7 +100,10 @@ mod batch {
                     items,
                     start: 1_800.0,
                 },
-                slos: vec![raw::Slo::Completion { deadline: 21_600.0 }],
+                slos: vec![raw::Slo::Completion {
+                    deadline: 21_600.0,
+                    on_time: None,
+                }],
                 faults: raw::FaultBounds {
                     processor_crashes: 1.0,
                     store_failures: 0.0,
@@ -413,6 +418,8 @@ mod default_batch {
                 varying_service: false,
                 scenarios: None,
                 faults: None,
+                on_time: None,
+                faults_per_year: None,
             });
             assert_eq!(batch_from_words(&default_batch()).ok(), typed.ok());
             assert!(batch_from_words(&default_batch()).is_ok());
@@ -457,6 +464,8 @@ mod batch_from_words {
                 varying_service: false,
                 scenarios: None,
                 faults: None,
+                on_time: None,
+                faults_per_year: None,
             };
             assert_eq!(
                 batch_from_words(&all_wrong),

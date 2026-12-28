@@ -31,6 +31,8 @@ pub fn default_batch_spec() -> String {
         varying_service: words.varying_service,
         scenarios: None,
         faults: None,
+        on_time: None,
+        faults_per_year: None,
     }))
 }
 

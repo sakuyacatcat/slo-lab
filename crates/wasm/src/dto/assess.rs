@@ -91,6 +91,12 @@ pub enum Estimate {
         budget: f64,
         availability: f64,
     },
+    /// 1 回の実行が期限に間に合う確率の下からの見積もりと、目標の割合と、実行のあいだに障害が起きる見込みの回数。
+    OnTime {
+        on_time: f64,
+        objective: f64,
+        faults: f64,
+    },
     /// 頻度が 0 でない障害のあと、失敗が収まらない。
     Unbounded,
     /// 頻度が 0 でない障害について、1 回の損失が分からない。

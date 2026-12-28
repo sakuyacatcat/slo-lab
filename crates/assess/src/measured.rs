@@ -1,7 +1,7 @@
-use slo_model::{Ratio, Scenario, Seconds};
+use slo_model::{Fault, FaultTime, FaultsPerYear, Load, Ratio, Scenario, Seconds, Spec, Workload};
 use slo_sim::{Completion, Counts, Simulated};
 
-use crate::finding::{Evidence, Finding, NonEmpty, Observed, Requirement, Verdict};
+use crate::finding::{Estimate, Evidence, Finding, NonEmpty, Observed, Requirement, Verdict};
 
 pub(crate) fn counts(simulated: &Simulated) -> &Counts {
     let (Simulated::Open { counts, .. } | Simulated::Backlog { counts, .. }) = simulated;
@@ -74,28 +74,175 @@ pub(crate) fn latency(
     finding(requirement, scenarios.iter().zip(simulated).map(observe))
 }
 
-/// どの場面でも、全 Item が成功して `deadline` までに終わるか。
+/// 全 Item が成功して `deadline` までに終わるか。
+///
+/// 目標の割合と障害の頻度がどちらも書いてあれば、1 回の実行が期限に間に合う確率を見積もり、目標と比べる (ADR-0048)。
+/// そのときは、障害のある場面を、完了を見せるだけにして、判定に使わない。障害のない場面は、判定に使う。
+/// どちらかがなければ、どの場面でも間に合うことを求める。
 pub(crate) fn completion(
+    spec: &Spec,
     requirement: Requirement,
     deadline: Seconds,
+    on_time: Option<Ratio>,
     simulated: &[Simulated],
 ) -> Option<Finding> {
-    let observe = |run: &Simulated| match run {
+    let estimating = spec.faults_per_year().zip(on_time);
+    let observe = |(scenario, run): (&Scenario, &Simulated)| match run {
         Simulated::Backlog {
             completion,
             worst_fault_times,
             ..
         } => {
-            let met = matches!(completion, Completion::At(at) if at.get() <= deadline.get());
-            let verdict = if met { Verdict::Met } else { Verdict::NotMet };
+            let verdict = if in_time(*completion, deadline) {
+                Verdict::Met
+            } else {
+                Verdict::NotMet
+            };
             let observed = Observed::Completion {
                 completion: *completion,
                 worst_fault_times: worst_fault_times.clone(),
             };
-            (observed, Some(verdict))
+            let judged = estimating.is_none() || scenario.faults().is_empty();
+            (observed, judged.then_some(verdict))
         }
         // 到着が続く実行に、終わる時刻はない。
         Simulated::Open { .. } => (Observed::NotMeasured, Some(Verdict::Undetermined)),
     };
-    finding(requirement, simulated.iter().map(observe))
+    let runs = || spec.scenarios().iter().zip(simulated);
+    let (mut evidence, verdicts): (Vec<_>, Vec<_>) = (0..=u32::MAX)
+        .zip(runs().map(observe))
+        .map(|(scenario, (observed, verdict))| {
+            let evidence = Evidence::Simulated {
+                scenario,
+                observed,
+                verdict,
+            };
+            (evidence, verdict)
+        })
+        .unzip();
+    let judged = verdicts.into_iter().flatten().max();
+    let verdict = match estimating {
+        None => judged.unwrap_or(Verdict::Undetermined),
+        Some((rates, objective)) => {
+            let (estimate, estimated) = on_time_estimate(spec, deadline, rates, objective, runs());
+            evidence.push(Evidence::Estimated {
+                load: Load::Backlog,
+                estimate,
+                verdict: estimated,
+            });
+            judged.map_or(estimated, |judged| judged.max(estimated))
+        }
+    };
+    Some(Finding {
+        requirement,
+        verdict,
+        evidence: NonEmpty::from_vec(evidence)?,
+        assumptions: Vec::new(),
+    })
+}
+
+fn in_time(completion: Completion, deadline: Seconds) -> bool {
+    matches!(completion, Completion::At(at) if at.get() <= deadline.get())
+}
+
+/// 1 回の実行が期限に間に合う確率を、下から見積もる (ADR-0048)。
+///
+/// 障害のない場面から、実行の長さを読む。障害が実行のあいだに起きる見込みの回数は、年あたりの頻度に、その長さを掛ける。
+/// 障害が 1 回起きたときに間に合わない割合は、その障害だけを `Sweep` で試す場面の、時刻ごとの完了から読む。
+/// 間に合わない確率は、「回数 × 間に合わない割合」の和に、障害が 2 回以上起きる確率の上限 (回数の和の 2 乗の半分) を足した数以下である。
+fn on_time_estimate<'a>(
+    spec: &Spec,
+    deadline: Seconds,
+    rates: FaultsPerYear,
+    objective: Ratio,
+    runs: impl Iterator<Item = (&'a Scenario, &'a Simulated)> + Clone,
+) -> (Estimate, Verdict) {
+    let unknown = (Estimate::Unknown, Verdict::Undetermined);
+    let Workload::Backlog { start, .. } = spec.workload() else {
+        return unknown;
+    };
+    // 障害のない場面の完了。いくつかあれば、いちばん遅いもの。
+    let fault_free = runs
+        .clone()
+        .filter(|(scenario, _)| scenario.faults().is_empty())
+        .filter_map(|(_, run)| match run {
+            Simulated::Backlog { completion, .. } => Some(*completion),
+            Simulated::Open { .. } => None,
+        })
+        .reduce(|a, b| match (a, b) {
+            (Completion::At(a), Completion::At(b)) if a.get() >= b.get() => Completion::At(a),
+            (Completion::At(_), later) => later,
+            (never, _) => never,
+        });
+    let Some(fault_free) = fault_free else {
+        return unknown;
+    };
+    let answer = |on_time: f64, faults: f64| {
+        let estimate = Estimate::OnTime {
+            on_time,
+            objective: objective.get(),
+            faults,
+        };
+        let verdict = if on_time >= objective.get() {
+            Verdict::Met
+        } else {
+            Verdict::NotMet
+        };
+        (estimate, verdict)
+    };
+    let Completion::At(end) = fault_free else {
+        // 障害がなくても終わらない。間に合う実行はない。
+        return answer(0.0, 0.0);
+    };
+    let Ok(length) = Seconds::try_new(end.get() - start.get()) else {
+        return unknown;
+    };
+    let mut faults = 0.0;
+    let mut late = 0.0;
+    for fault in [Fault::ProcessorCrash, Fault::StoreFailure] {
+        let times = rates.of(fault).within(length);
+        if times > 0.0 {
+            let Some(share) = late_share(runs.clone(), fault, deadline) else {
+                return unknown;
+            };
+            faults += times;
+            late += times * share;
+        }
+    }
+    if !in_time(fault_free, deadline) {
+        return answer(0.0, faults);
+    }
+    answer((1.0 - late - faults * faults / 2.0).max(0.0), faults)
+}
+
+/// `fault` だけを `Sweep` で試す場面の、時刻ごとの完了のうち、期限に間に合わない割合。
+/// そのような場面がいくつかあれば、いちばん大きい割合。なければ `None`。
+fn late_share<'a>(
+    runs: impl Iterator<Item = (&'a Scenario, &'a Simulated)>,
+    fault: Fault,
+    deadline: Seconds,
+) -> Option<f64> {
+    runs.filter(|(scenario, _)| {
+        matches!(
+            scenario.faults(),
+            [only] if only.fault() == fault && matches!(only.at(), FaultTime::Sweep { .. })
+        )
+    })
+    .filter_map(|(_, run)| match run {
+        Simulated::Backlog { swept, .. } if !swept.is_empty() => {
+            let late = swept
+                .iter()
+                .filter(|completion| !in_time(**completion, deadline))
+                .count();
+            Some(ratio(late, swept.len()))
+        }
+        _ => None,
+    })
+    .reduce(f64::max)
+}
+
+/// `part` 個が `whole` 個に占める割合。場面の時刻の数は 64 までなので、`u32` に収まる。
+fn ratio(part: usize, whole: usize) -> f64 {
+    let number = |count: usize| u32::try_from(count).map_or(f64::from(u32::MAX), f64::from);
+    number(part) / number(whole)
 }

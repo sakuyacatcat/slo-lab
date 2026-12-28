@@ -127,8 +127,12 @@ pub enum Slo {
         objective: Ratio,
     },
     /// 全 Item が成功して終わる時刻。
+    ///
+    /// `on_time` は、期限に間に合う実行の割合の目標。障害の頻度と一緒に書くと、その割合を見積もって判定する (ADR-0048)。
+    /// `None` は、どの場面でも間に合うことを求める。
     Completion {
         deadline: Seconds,
+        on_time: Option<Ratio>,
     },
 }
 
