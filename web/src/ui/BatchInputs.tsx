@@ -9,6 +9,7 @@ import {
   type BatchTextField,
   batchFieldsInUse,
 } from "../domain/batchForm";
+import { fieldHint, toggleHint } from "../domain/compare";
 import { count } from "../domain/number";
 
 const LABELS: Readonly<Record<BatchTextField, string>> = {
@@ -39,16 +40,33 @@ export type BatchFieldErrors = Readonly<Partial<Record<BatchField, string>>>;
 export function BatchInputs({
   draft,
   errors,
+  baseline,
   onChange,
 }: {
   readonly draft: BatchDraft;
   readonly errors: BatchFieldErrors;
+  /** 比べる相手の入力欄。違う欄の下に、基準の値を出す。 */
+  readonly baseline?: BatchDraft | undefined;
   readonly onChange: (draft: BatchDraft) => void;
 }) {
   const used = batchFieldsInUse(draft);
+  const usedBefore = baseline === undefined ? [] : batchFieldsInUse(baseline);
+  /** 基準の欄の中身。基準がなければ、いまと同じとみなす。 */
+  const before = (field: BatchTextField) =>
+    baseline === undefined
+      ? draft[field]
+      : usedBefore.includes(field)
+        ? baseline[field]
+        : undefined;
+  const toggled = (field: "checkpoint" | "idempotent" | "ownTimeout") =>
+    baseline !== undefined && toggleHint(baseline[field], draft[field]);
   const text = (field: BatchTextField) =>
     used.includes(field) && (
-      <FormField label={LABELS[field]} errorText={errors[field]}>
+      <FormField
+        label={LABELS[field]}
+        errorText={errors[field]}
+        constraintText={fieldHint(before(field), draft[field])}
+      >
         <Input
           type={CLOCKS.includes(field) ? "text" : "number"}
           inputMode={CLOCKS.includes(field) ? "text" : "decimal"}
@@ -64,7 +82,10 @@ export function BatchInputs({
       {text("records")}
       {text("workers")}
       {text("recordsPerSecond")}
-      <FormField label="障害のあとの再開">
+      <FormField
+        label="障害のあとの再開"
+        constraintText={toggled("checkpoint")}
+      >
         <Toggle
           checked={draft.checkpoint}
           onChange={({ detail }) => {
@@ -77,7 +98,15 @@ export function BatchInputs({
       {text("checkpointInterval")}
       {text("start")}
       {text("deadline")}
-      <FormField label="受信回数の上限" errorText={errors.maxAttempts}>
+      <FormField
+        label="受信回数の上限"
+        errorText={errors.maxAttempts}
+        constraintText={
+          baseline !== undefined &&
+          baseline.maxAttempts !== draft.maxAttempts &&
+          `基準は ${count(baseline.maxAttempts)} 回`
+        }
+      >
         <Select
           selectedOption={
             ATTEMPTS.find(({ value }) => value === count(draft.maxAttempts)) ??
@@ -92,7 +121,10 @@ export function BatchInputs({
           }}
         />
       </FormField>
-      <FormField label="Storage への書き込み">
+      <FormField
+        label="Storage への書き込み"
+        constraintText={toggled("idempotent")}
+      >
         <Toggle
           checked={draft.idempotent}
           onChange={({ detail }) => {
@@ -102,7 +134,10 @@ export function BatchInputs({
           冪等にする
         </Toggle>
       </FormField>
-      <FormField label="再配信までの時間">
+      <FormField
+        label="再配信までの時間"
+        constraintText={toggled("ownTimeout")}
+      >
         <Toggle
           checked={draft.ownTimeout}
           onChange={({ detail }) => {

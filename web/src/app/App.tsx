@@ -96,6 +96,17 @@ function notice({ crashed, unreadableUrl }: View): string | undefined {
   }
 }
 
+/** いまの所見を基準にできるか。計算の途中や、入力に誤りがあるあいだは、所見がいまの入力のものではない。 */
+function canPin(view: View): boolean {
+  return (
+    view.assessed !== undefined &&
+    !view.busy &&
+    view.errors.length === 0 &&
+    view.unreadable.length === 0 &&
+    (view.batch?.unreadable.length ?? 0) === 0
+  );
+}
+
 export function App({ store }: { readonly store: Store }) {
   const view = useSyncExternalStore(store.subscribe, store.view);
   return (
@@ -105,10 +116,19 @@ export function App({ store }: { readonly store: Store }) {
       problems={problems(view)}
       assessed={view.assessed}
       changes={view.changes}
+      baseline={view.baseline}
+      canPin={canPin(view)}
       busy={view.busy}
       notice={notice(view)}
+      warning={
+        view.unreadableBaseline
+          ? "URL の基準の構成を読めなかった。基準なしで開いている。"
+          : undefined
+      }
       onTemplate={store.choose}
       onReset={store.reset}
+      onPin={store.pin}
+      onUnpin={store.unpin}
     />
   );
 }

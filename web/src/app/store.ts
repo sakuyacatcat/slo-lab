@@ -5,7 +5,16 @@ import {
   batchInputOf,
 } from "../domain/batchForm";
 import { type Change, changes } from "../domain/change";
-import { batchHashOf, batchTextIn, hashOf, specTextIn } from "../domain/url";
+import {
+  baseHashOf,
+  baseTextIn,
+  batchBaseHashOf,
+  batchBaseTextIn,
+  batchHashOf,
+  batchTextIn,
+  hashOf,
+  specTextIn,
+} from "../domain/url";
 import {
   type NumberField,
   type WebDraft,
@@ -40,6 +49,24 @@ export type Engine = {
 /** 入力欄を持つ構成の種類。 */
 export type Template = "web" | "batch";
 
+/** 所見を出した構成が、どの入力から来たか。URL に書くものが変わる。 */
+type Source =
+  | { readonly kind: "spec" }
+  | { readonly kind: "batch"; readonly input: BatchInput };
+
+/** 基準にした構成の入力欄。 */
+export type BaselineForm =
+  | { readonly kind: "web"; readonly draft: WebDraft }
+  | { readonly kind: "batch"; readonly draft: BatchDraft };
+
+/** 比べる相手。固定した時点の構成と、その所見。 */
+export type Baseline = {
+  readonly spec: Spec;
+  readonly findings: readonly Finding[];
+  /** テンプレートの入力から作った構成でなければ `undefined`。 */
+  readonly form: BaselineForm | undefined;
+};
+
 /** 画面の外の世界。URL と時計。 */
 export type Shell = {
   readonly hash: () => string;
@@ -66,10 +93,15 @@ export type View = {
   readonly errors: readonly SpecError[];
   readonly assessed:
     { readonly spec: Spec; readonly findings: readonly Finding[] } | undefined;
+  /** 基準があれば基準との、なければ直前の所見との違い。 */
   readonly changes: readonly Change[];
+  /** 比べる相手。固定していなければ `undefined`。 */
+  readonly baseline: Baseline | undefined;
   readonly busy: boolean;
   /** URL の構成が読めなかった。 */
   readonly unreadableUrl: ParseError | undefined;
+  /** URL の基準が読めなかった。基準なしで開いている。 */
+  readonly unreadableBaseline: boolean;
   /** エンジンの呼び出しが失敗した。Worker が止まった、など。 */
   readonly crashed: boolean;
 };
@@ -83,10 +115,30 @@ const EMPTY: View = {
   errors: [],
   assessed: undefined,
   changes: [],
+  baseline: undefined,
   busy: true,
   unreadableUrl: undefined,
+  unreadableBaseline: false,
   crashed: false,
 };
+
+function formOf(spec: Spec, source: Source): BaselineForm | undefined {
+  if (source.kind === "batch") {
+    return { kind: "batch", draft: batchDraftOf(source.input) };
+  }
+  const draft = draftOf(spec);
+  return draft.kind === "ok" ? { kind: "web", draft: draft.value } : undefined;
+}
+
+function hashFor(spec: Spec, source: Source): string {
+  return source.kind === "batch" ? batchHashOf(source.input) : hashOf(spec);
+}
+
+function baseHashFor(spec: Spec, source: Source): string {
+  return source.kind === "batch"
+    ? batchBaseHashOf(source.input)
+    : baseHashOf(spec);
+}
 
 /**
  * 画面の状態。入力を受け取り、エンジンを呼び、URL を書き換える。
@@ -98,6 +150,9 @@ export function createStore(engine: Engine, shell: Shell) {
   let cancel = () => {};
   // 遅れて届いた古い応答を捨てるための番号。
   let latest = 0;
+  // いま出している所見と、基準の、出どころ。URL を書くのに使う。
+  let assessedSource: Source = { kind: "spec" };
+  let baselineSource: Source = { kind: "spec" };
   const listeners = new Set<() => void>();
 
   function set(next: Partial<View>) {
@@ -111,8 +166,19 @@ export function createStore(engine: Engine, shell: Shell) {
     set({ busy: false, crashed: true });
   }
 
-  /** `hash` は、この構成を開き直すための URL の `#` から後ろ。所見が出たら書き換える。 */
-  async function assess(spec: Spec, hash: string) {
+  /** いまの所見と基準を開き直せるように、URL の `#` から後ろを書き換える。 */
+  function writeHash() {
+    const { assessed, baseline } = view;
+    if (assessed === undefined) {
+      return;
+    }
+    const base =
+      baseline === undefined ? "" : baseHashFor(baseline.spec, baselineSource);
+    shell.replaceHash(`${hashFor(assessed.spec, assessedSource)}${base}`);
+  }
+
+  /** `source` は、この構成の出どころ。所見が出たら、URL を書き換える。 */
+  async function assess(spec: Spec, source: Source) {
     const request = ++latest;
     set({ busy: true });
     const response = await engine.assess({ spec, seed: SEED });
@@ -120,15 +186,18 @@ export function createStore(engine: Engine, shell: Shell) {
       return;
     }
     switch (response.kind) {
-      case "ok":
-        shell.replaceHash(hash);
+      case "ok": {
+        const before = view.baseline?.findings ?? view.assessed?.findings;
+        assessedSource = source;
         set({
           busy: false,
           errors: [],
           assessed: { spec, findings: response.value },
-          changes: changes(view.assessed?.findings ?? [], response.value),
+          changes: changes(before ?? [], response.value),
         });
+        writeHash();
         break;
+      }
       case "err":
         set({
           busy: false,
@@ -152,7 +221,7 @@ export function createStore(engine: Engine, shell: Shell) {
       // 別の構成を開いた。前の構成の所見とは比べない。
       assessed: undefined,
     });
-    assess(spec, hashOf(spec)).catch(fail);
+    assess(spec, { kind: "spec" }).catch(fail);
   }
 
   function openBatch({ input, spec }: Batch) {
@@ -166,7 +235,7 @@ export function createStore(engine: Engine, shell: Shell) {
       // 別の構成を開いた。前の構成の所見とは比べない。
       assessed: undefined,
     });
-    assess(spec, batchHashOf(input)).catch(fail);
+    assess(spec, { kind: "batch", input }).catch(fail);
   }
 
   async function loadBatch(response: Promise<BatchResponse>) {
@@ -192,7 +261,10 @@ export function createStore(engine: Engine, shell: Shell) {
     switch (response.kind) {
       case "ok":
         set({ spec: response.value.spec });
-        await assess(response.value.spec, batchHashOf(response.value.input));
+        await assess(response.value.spec, {
+          kind: "batch",
+          input: response.value.input,
+        });
         break;
       case "err":
         set({
@@ -230,6 +302,38 @@ export function createStore(engine: Engine, shell: Shell) {
     }
   }
 
+  /** URL にあった基準を読み、所見を求めて、基準にする。読めなければ、基準なしで続ける。 */
+  async function loadBaseline(kind: Template, text: string | undefined) {
+    if (text === undefined) {
+      return;
+    }
+    const loaded =
+      kind === "batch"
+        ? await engine.batchSpec(text)
+        : await engine.parseSpec(text);
+    if (loaded.kind === "err") {
+      set({ unreadableBaseline: true });
+      return;
+    }
+    const source: Source =
+      "input" in loaded.value
+        ? { kind: "batch", input: loaded.value.input }
+        : { kind: "spec" };
+    const spec = "spec" in loaded.value ? loaded.value.spec : loaded.value;
+    const response = await engine.assess({ spec, seed: SEED });
+    if (response.kind === "err") {
+      set({ unreadableBaseline: true });
+      return;
+    }
+    baselineSource = source;
+    const findings = response.value;
+    set({
+      baseline: { spec, findings, form: formOf(spec, source) },
+      changes: changes(findings, view.assessed?.findings ?? []),
+    });
+    writeHash();
+  }
+
   return {
     subscribe: (listener: () => void) => {
       listeners.add(listener);
@@ -240,15 +344,22 @@ export function createStore(engine: Engine, shell: Shell) {
     view: () => view,
     /** URL に構成があれば、それを開く。なければ、既定の構成を開く。 */
     start: () => {
-      const batch = batchTextIn(shell.hash());
+      const hash = shell.hash();
+      const batch = batchTextIn(hash);
       if (batch !== undefined) {
-        loadBatch(engine.batchSpec(batch)).catch(fail);
+        const base = batchBaseTextIn(hash);
+        loadBatch(engine.batchSpec(batch))
+          .then(() => loadBaseline("batch", base))
+          .catch(fail);
         return;
       }
-      const text = specTextIn(shell.hash());
+      const text = specTextIn(hash);
+      const base = text === undefined ? undefined : baseTextIn(hash);
       load(
         text === undefined ? engine.defaultWebSpec() : engine.parseSpec(text),
-      ).catch(fail);
+      )
+        .then(() => loadBaseline("web", base))
+        .catch(fail);
     },
     /** 入力欄が書き換えられた。入力が止まってから、エンジンを呼ぶ。 */
     edit: (draft: WebDraft) => {
@@ -267,7 +378,7 @@ export function createStore(engine: Engine, shell: Shell) {
         case "ok":
           set({ draft, unreadable: [], spec: spec.value });
           cancel = shell.later(() => {
-            assess(spec.value, hashOf(spec.value)).catch(fail);
+            assess(spec.value, { kind: "spec" }).catch(fail);
           }, SETTLE_MS);
           break;
       }
@@ -293,8 +404,30 @@ export function createStore(engine: Engine, shell: Shell) {
           break;
       }
     },
-    /** テンプレートを選び、その既定の構成を開く。 */
-    choose: loadDefault,
+    /** いま出している所見の構成を、比べる相手にする。 */
+    pin: () => {
+      const { assessed } = view;
+      if (assessed === undefined) {
+        return;
+      }
+      baselineSource = assessedSource;
+      set({
+        baseline: { ...assessed, form: formOf(assessed.spec, assessedSource) },
+        changes: changes(assessed.findings, assessed.findings),
+        unreadableBaseline: false,
+      });
+      writeHash();
+    },
+    /** 比べるのをやめる。 */
+    unpin: () => {
+      set({ baseline: undefined, changes: [], unreadableBaseline: false });
+      writeHash();
+    },
+    /** テンプレートを選び、その既定の構成を開く。別のテンプレートの構成とは比べないので、基準は外す。 */
+    choose: (template: Template) => {
+      set({ baseline: undefined, unreadableBaseline: false });
+      loadDefault(template);
+    },
     /** いまのテンプレートの既定の構成に戻す。 */
     reset: () => {
       loadDefault(view.batch === undefined ? "web" : "batch");

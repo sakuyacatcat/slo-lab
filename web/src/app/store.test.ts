@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { type BatchDraft, batchDraftOf } from "../domain/batchForm";
 import { batchInput, batchSpec, webSpec } from "../domain/sample";
-import { batchHashOf, hashOf } from "../domain/url";
-import { type WebDraft, draftOf } from "../domain/webForm";
+import {
+  baseHashOf,
+  batchBaseHashOf,
+  batchHashOf,
+  hashOf,
+} from "../domain/url";
+import { type WebDraft, draftOf, specOf } from "../domain/webForm";
 import type { AssessRequest } from "../generated/AssessRequest";
 import type { AssessResponse } from "../generated/AssessResponse";
 import type { BatchInput } from "../generated/BatchInput";
@@ -499,6 +504,206 @@ describe("createStore", () => {
       await settle();
       expect(built).toEqual([]);
       expect(store.view().batch).toBeUndefined();
+    });
+  });
+
+  describe("いまの構成を基準にすると、そのあとの所見を基準と比べる", () => {
+    const three = (spec = webSpec) => {
+      const result = specOf(draft({ maxAttempts: 3 }), spec);
+      if (result.kind === "err") {
+        expect.unreachable("読める入力欄");
+      }
+      return result.value;
+    };
+
+    it("状態遷移: 所見が出てから pin → その構成と所見と入力欄が基準になり、違いはなく、URL に基準が入る", async () => {
+      const { store, hashes, answer } = harness();
+      store.start();
+      await answer(0, ok("met"));
+      store.pin();
+      expect(store.view().baseline).toEqual({
+        spec: webSpec,
+        findings: [finding("met")],
+        form: { kind: "web", draft: draft({}) },
+      });
+      expect(store.view().changes).toEqual([{ kind: "same" }]);
+      expect(hashes.at(-1)).toBe(`${hashOf(webSpec)}${baseHashOf(webSpec)}`);
+    });
+
+    it("状態遷移: pin のあと 2 回書き換える → 2 回とも、直前ではなく基準と比べる。URL の基準は変わらない", async () => {
+      const { store, hashes, answer, settle } = harness();
+      store.start();
+      await answer(0, ok("met"));
+      store.pin();
+      store.edit(draft({ maxAttempts: 3 }));
+      await settle();
+      await answer(1, ok("notMet"));
+      expect(store.view().changes).toEqual([
+        { kind: "verdict", from: "met", to: "notMet" },
+      ]);
+      expect(hashes.at(-1)).toBe(`${hashOf(three())}${baseHashOf(webSpec)}`);
+      // 直前は「満たさない」だった。基準は「満たす」なので、違いはない。
+      store.edit(draft({ maxAttempts: 4 }));
+      await settle();
+      await answer(2, ok("met"));
+      expect(store.view().changes).toEqual([{ kind: "same" }]);
+      expect(store.view().baseline?.spec).toEqual(webSpec);
+    });
+
+    it("状態遷移: 書き換えた構成でもう一度 pin → 基準がその構成に替わる", async () => {
+      const { store, hashes, answer, settle } = harness();
+      store.start();
+      await answer(0, ok("met"));
+      store.pin();
+      store.edit(draft({ maxAttempts: 3 }));
+      await settle();
+      await answer(1, ok("notMet"));
+      store.pin();
+      expect(store.view().baseline).toMatchObject({
+        spec: three(),
+        findings: [finding("notMet")],
+        form: { kind: "web", draft: draft({ maxAttempts: 3 }) },
+      });
+      expect(store.view().changes).toEqual([{ kind: "same" }]);
+      expect(hashes.at(-1)).toBe(`${hashOf(three())}${baseHashOf(three())}`);
+    });
+
+    it("状態遷移: unpin → 基準と違いの印が消え、URL から基準が消える。次の所見は直前と比べる", async () => {
+      const { store, hashes, answer, settle } = harness();
+      store.start();
+      await answer(0, ok("met"));
+      store.pin();
+      store.unpin();
+      expect(store.view()).toMatchObject({ baseline: undefined, changes: [] });
+      expect(hashes.at(-1)).toBe(hashOf(webSpec));
+      store.edit(draft({ maxAttempts: 3 }));
+      await settle();
+      await answer(1, ok("notMet"));
+      expect(store.view().changes).toEqual([
+        { kind: "verdict", from: "met", to: "notMet" },
+      ]);
+    });
+
+    it("同値分割: 所見が出る前に pin → 何もしない", async () => {
+      const { store, hashes, flush } = harness();
+      store.start();
+      await flush();
+      store.pin();
+      expect(store.view().baseline).toBeUndefined();
+      expect(hashes).toEqual([]);
+    });
+
+    it("デシジョンテーブル: 基準があるときに reset と choose → reset は基準を残し、choose は外す", async () => {
+      const { store, answer, flush } = harness();
+      store.start();
+      await answer(0, ok("met"));
+      store.pin();
+      store.reset();
+      await answer(1, ok("notMet"));
+      expect(store.view().baseline?.spec).toEqual(webSpec);
+      expect(store.view().changes).toEqual([
+        { kind: "verdict", from: "met", to: "notMet" },
+      ]);
+      store.choose("batch");
+      await flush();
+      expect(store.view().baseline).toBeUndefined();
+    });
+
+    it("状態遷移: batch で pin してから checkpoint を外す → 基準は入力欄ごと残り、URL の basebatch に基準の入力が入る", async () => {
+      const { store, hashes, respondBatch, answer, settle } = harness();
+      store.choose("batch");
+      await answer(0, ok("met"));
+      store.pin();
+      expect(store.view().baseline?.form).toEqual({
+        kind: "batch",
+        draft: batchDraftOf(batchInput),
+      });
+      const input = { ...batchInput, checkpoint_interval: null };
+      respondBatch(builtFrom(input));
+      store.editBatch(batchDraft({ checkpoint: false }));
+      await settle();
+      await answer(1, ok("notMet"));
+      expect(hashes.at(-1)).toBe(
+        `${batchHashOf(input)}${batchBaseHashOf(batchInput)}`,
+      );
+      expect(store.view().changes).toEqual([
+        { kind: "verdict", from: "met", to: "notMet" },
+      ]);
+    });
+  });
+
+  describe("URL に基準があれば、その所見も求めて、基準にする", () => {
+    it("同値分割: 構成と基準のある URL → 2 つとも読み、2 つとも所見を求め、基準との違いを出して、同じ URL を書く", async () => {
+      const url = `${hashOf(webSpec)}${baseHashOf(webSpec)}`;
+      const { store, parsed, assessed, hashes, answer } = harness(url);
+      store.start();
+      await answer(0, ok("notMet"));
+      expect(store.view().baseline).toBeUndefined();
+      await answer(1, ok("met"));
+      expect(parsed).toEqual([
+        JSON.stringify(webSpec),
+        JSON.stringify(webSpec),
+      ]);
+      expect(assessed).toHaveLength(2);
+      expect(store.view().baseline).toEqual({
+        spec: webSpec,
+        findings: [finding("met")],
+        form: { kind: "web", draft: draft({}) },
+      });
+      expect(store.view().changes).toEqual([
+        { kind: "verdict", from: "met", to: "notMet" },
+      ]);
+      expect(hashes.at(-1)).toBe(url);
+    });
+
+    it("同値分割: batch の入力と基準のある URL → 2 つとも batchSpec に読ませ、基準は入力欄を持つ", async () => {
+      const url = `${batchHashOf(batchInput)}${batchBaseHashOf(batchInput)}`;
+      const { store, built, parsed, hashes, answer } = harness(url);
+      store.start();
+      await answer(0, ok("met"));
+      await answer(1, ok("met"));
+      expect(built).toEqual([
+        JSON.stringify(batchInput),
+        JSON.stringify(batchInput),
+      ]);
+      expect(parsed).toEqual([]);
+      expect(store.view().baseline?.form).toEqual({
+        kind: "batch",
+        draft: batchDraftOf(batchInput),
+      });
+      expect(hashes.at(-1)).toBe(url);
+    });
+
+    it("デシジョンテーブル: 構成のない URL に基準だけがある、batch の URL に Web の基準がある → どちらも基準を読まない", async () => {
+      for (const url of [
+        `#${baseHashOf(webSpec).slice(1)}`,
+        `${batchHashOf(batchInput)}${baseHashOf(webSpec)}`,
+      ]) {
+        const { store, parsed, assessed, answer } = harness(url);
+        store.start();
+        await answer(0, ok("met"));
+        expect(parsed).toEqual([]);
+        expect(assessed).toHaveLength(1);
+        expect(store.view()).toMatchObject({
+          baseline: undefined,
+          unreadableBaseline: false,
+        });
+      }
+    });
+
+    it("同値分割: エンジンが基準の所見を断る → 基準なしで開き、読めなかったと覚える。pin すると消える", async () => {
+      const url = `${hashOf(webSpec)}${baseHashOf(webSpec)}`;
+      const { store, answer } = harness(url);
+      store.start();
+      await answer(0, ok("met"));
+      await answer(1, { kind: "err", error: { kind: "wrongShape" } });
+      expect(store.view()).toMatchObject({
+        baseline: undefined,
+        unreadableBaseline: true,
+        crashed: false,
+      });
+      store.pin();
+      expect(store.view().unreadableBaseline).toBe(false);
     });
   });
 });

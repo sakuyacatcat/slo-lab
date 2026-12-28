@@ -3,6 +3,7 @@ import FormField from "@cloudscape-design/components/form-field";
 import Input from "@cloudscape-design/components/input";
 import Select from "@cloudscape-design/components/select";
 import Toggle from "@cloudscape-design/components/toggle";
+import { fieldHint, toggleHint } from "../domain/compare";
 import { count } from "../domain/number";
 import {
   type Db,
@@ -49,16 +50,33 @@ export type FieldErrors = Readonly<Partial<Record<Field, string>>>;
 export function Inputs({
   draft,
   errors,
+  baseline,
   onChange,
 }: {
   readonly draft: WebDraft;
   readonly errors: FieldErrors;
+  /** 比べる相手の入力欄。違う欄の下に、基準の値を出す。 */
+  readonly baseline?: WebDraft | undefined;
   readonly onChange: (draft: WebDraft) => void;
 }) {
   const used = fieldsInUse(draft.db);
+  const usedBefore = baseline === undefined ? [] : fieldsInUse(baseline.db);
+  /** 基準の欄の中身。基準がなければ、いまと同じとみなす。 */
+  const before = (field: NumberField) =>
+    baseline === undefined
+      ? draft[field]
+      : usedBefore.includes(field)
+        ? baseline[field]
+        : undefined;
+  const label = (options: typeof ATTEMPTS | typeof DBS, value: string) =>
+    options.find((option) => option.value === value)?.label ?? value;
   const number = (field: NumberField) =>
     used.includes(field) && (
-      <FormField label={LABELS[field]} errorText={errors[field]}>
+      <FormField
+        label={LABELS[field]}
+        errorText={errors[field]}
+        constraintText={fieldHint(before(field), draft[field])}
+      >
         <Input
           type="number"
           inputMode="decimal"
@@ -77,7 +95,15 @@ export function Inputs({
       {number("concurrency")}
       {number("processingMs")}
       {number("timeoutSeconds")}
-      <FormField label="送信回数の上限" errorText={errors.maxAttempts}>
+      <FormField
+        label="送信回数の上限"
+        errorText={errors.maxAttempts}
+        constraintText={
+          baseline !== undefined &&
+          baseline.maxAttempts !== draft.maxAttempts &&
+          `基準は ${label(ATTEMPTS, count(baseline.maxAttempts))}`
+        }
+      >
         <Select
           selectedOption={
             ATTEMPTS.find(({ value }) => value === count(draft.maxAttempts)) ??
@@ -92,7 +118,13 @@ export function Inputs({
           }}
         />
       </FormField>
-      <FormField label="DB への書き込み">
+      <FormField
+        label="DB への書き込み"
+        constraintText={
+          baseline !== undefined &&
+          toggleHint(baseline.idempotent, draft.idempotent)
+        }
+      >
         <Toggle
           checked={draft.idempotent}
           onChange={({ detail }) => {
@@ -102,7 +134,14 @@ export function Inputs({
           冪等にする
         </Toggle>
       </FormField>
-      <FormField label="DB の組み方">
+      <FormField
+        label="DB の組み方"
+        constraintText={
+          baseline !== undefined &&
+          baseline.db !== draft.db &&
+          `基準は ${label(DBS, baseline.db)}`
+        }
+      >
         <Select
           selectedOption={DBS.find(({ value }) => value === draft.db) ?? null}
           options={DBS}
