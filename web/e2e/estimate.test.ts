@@ -318,6 +318,8 @@ test.describe("main", () => {
       await expect(rate(page, "間に合う実行の目標 (%)")).toHaveValue("99");
       await expect(rate(page, "Worker の停止 (回/年)")).toHaveValue("12");
       await expect(rate(page, "Storage の障害 (回/年)")).toHaveValue("0");
+      // 通常とピークを混ぜる切り替えは、batch には出さない。batch の負荷は、全量の 1 つである。
+      await expect(page.getByText("時間の割合で混ぜる")).toHaveCount(0);
       await expect(summary(page)).toContainText(
         "見積もる頻度は、Worker の停止 年 12 回、Storage の障害 年 0 回。目標は、99% の実行が間に合うこと。",
       );
