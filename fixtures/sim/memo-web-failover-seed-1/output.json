@@ -1,0 +1,1 @@
+{"kind":"ok","value":[{"kind":"open","observed_seconds":333,"counts":{"arrivals":66305,"succeeded":18222,"gave_up":48083,"pending":0,"duplicates":0,"lost":0,"within":[{"threshold":0.3,"succeeded":16645}],"live_timeouts":97363},"incident":{"baseline_failures":0,"recovery":{"kind":"recovered","after":242.0,"extra_failures":48083}}}]}

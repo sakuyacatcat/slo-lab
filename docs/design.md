@@ -274,17 +274,17 @@ enum IncidentAllowance {
 
 障害のある場面は、先に障害なしの実行の失敗を読む。予算を超えていれば `BaselineOverBudget` と答え、回復したかどうかは読まない。順番の理由は [ADR-0028](adr/0028-findings-from-one-seed-and-baseline-first.md) にある。
 
-200 req/s、30 日、99.95% のバジェットは 259,200 requests である。構想メモの Web の構成 (App 3 台、retry 2 回、DB は同期複製) での結果は次のとおり。今の既定の構成は App 5 台で、数字が違う ([ADR-0031](adr/0031-default-web-peak-300-five-apps.md))。
+200 req/s、30 日、99.95% のバジェットは 259,200 requests である。構想メモの Web の構成 (App 3 台、retry 2 回、DB は同期複製) での結果は次のとおり。数字は、エンジンを seed 1 で走らせたもので、`fixtures/assess/` の `memo-web` で始まる 4 つに固定してある ([ADR-0050](adr/0050-design-numbers-from-the-engine.md))。今の既定の構成は App 5 台で、数字が違う ([ADR-0031](adr/0031-default-web-peak-300-five-apps.md))。
 
 | 場面 | 答え | 根拠 |
 | --- | --- | --- |
-| DB failover 30 秒 | `AtMost(5)` | 損失は平均 48,179 requests。5 seeds で 45,235 から 53,878。回復まで 228 から 272 秒 |
+| DB failover 30 秒 | `AtMost(5)` | 損失は 48,083 requests。回復まで 242 秒。seed 1 から 5 では、損失は 42,653 から 50,845 で、平均 47,317。回復は 217 から 256 秒 |
 | App 1 台停止 | `Unlimited` | 損失 0。retry が処理中の request を救う |
 | DB failover 30 秒、retry 3 回 | `DoesNotRecover` | 600 秒観測しても失敗が続く |
-| ピーク 500 req/s | `BaselineOverBudget` | 処理能力 450 req/s を超えている。障害なしの 240 秒の観測で 95% が失敗 |
-| DB failover 30 秒、retry なし | `AtMost(24)` | 損失は平均 10,346 requests。回復まで 53 秒 |
+| ピーク 500 req/s | `BaselineOverBudget` | 処理能力 450 req/s を超えている。障害なしの 240 秒の観測で、119,739 件のうち 115,759 件 (96.7%) が失敗 |
+| DB failover 30 秒、retry なし | `AtMost(25)` | 損失は 10,145 requests。回復まで 53 秒 |
 
-retry は損失を 4 倍以上にする。failover のあいだ、timeout した request が再送され、待ち行列が 2 倍の速さで伸びるからである。列は「処理能力 − 再送を含む負荷」の速さでしか減らない。retry 2 回なら 450 − 400 = 50 件/秒で、12,000 件の列が消えるまで 240 秒かかる。観測した回復時間と合う。retry 3 回なら 600 件/秒が 450 件/秒を上回り、列は減らない。この「回復の条件」は `Computed` の根拠として `Finding` に添える。
+retry は損失を 4 倍以上にする。failover のあいだ、timeout した request が再送され、待ち行列が 2 倍の速さで伸びるからである。列は「処理能力 − 再送を含む負荷」の速さでしか減らない。retry 2 回なら 450 − 400 = 50 件/秒で、12,000 件の列が消えるまで 240 秒かかる。観測した回復時間 (242 秒) と合う。retry 3 回なら 600 件/秒が 450 件/秒を上回り、列は減らない。この「回復の条件」は `Computed` の根拠として `Finding` に添える。
 
 `AtMost` は、障害と障害のあいだに構成が元に戻るという仮定のもとでの値である。この仮定は `assumptions` に載せる。
 
@@ -327,7 +327,7 @@ MVP に入れないものと理由は次のとおり。
 
 ## プロトタイプが示したこと
 
-プロトタイプは、エンジンを作る前に、モデルの形を確かめるために書いた Python のスクリプトである。エンジンができたので消した。この章の数字は、いまは Rust のテストが確かめる。対応は、章の終わりの「数字の出どころ」にある。
+プロトタイプは、エンジンを作る前に、モデルの形を確かめるために書いた Python のスクリプトである。エンジンができたので消した。この章が示すことは、いまはエンジンが示す。**この章の数字は、エンジンの数字に書き換えてある** ([ADR-0050](adr/0050-design-numbers-from-the-engine.md))。どの数字も、`fixtures/` の名前で引ける。対応は、章の終わりの「数字の出どころ」にある。
 
 **Web と batch は 1 つの kernel で扱える。** kernel は timeout の数え方、処理時間の分布、workload の種類を読まない。
 
@@ -350,12 +350,14 @@ MVP に入れないものと理由は次のとおり。
 
 **simulator は構想メモの数字を再現する。**
 
-| 構想メモの値 | プロトタイプ | 根拠の種類 |
+| 構想メモの値 | エンジン | 根拠の種類 |
 | --- | --- | --- |
 | App 1 台停止時の処理能力 300 req/s | 300 req/s | `Computed` |
-| 障害中の成功率 100.00% (200 req/s) | 100.00%。300 ms 以内も 100.00% | `Simulated`、1 seed |
-| 推定処理時間 3 時間 35 分 | 3 時間 35 分。checkpoint なしでも同じ | `Simulated`、処理時間は固定 |
-| 許容停止 21.60 分、消費 46.3%、残り 11.60 分 | 同じ | `Computed` |
+| 障害中の成功率 100.00% (200 req/s) | 100.00%。損失は 0 件。300 ms 以内は、59,894 件のうち 59,893 件 | `Simulated`、1 seed |
+| 推定処理時間 3 時間 35 分 | 03:35 に完了。checkpoint なしでも同じ | `Simulated`、処理時間は固定 |
+| 許容停止 21.60 分 | 21.60 分 | `Computed` |
+
+構想メモは、許容停止の隣に「消費 46.3%、残り 11.60 分」と書いていた。10 分止まったときの消費である。エンジンは、止まった時間を入力に取らないので、この値は出さない。代わりに、障害の頻度を入れると、エラーバジェットの何 % を使う見込みかを出す ([ADR-0046](adr/0046-estimate-availability-from-fault-frequencies.md))。
 
 **batch の判定は、障害の時刻を 8 通り試した最悪で決まる。**
 
@@ -370,35 +372,34 @@ MVP に入れないものと理由は次のとおり。
 
 ### 数字の出どころ
 
-この章と「Availability SLO の答え方」の表の数字を、いま持っているテストと fixture である。`make rust-test` で走る。
+この章と「Availability SLO の答え方」の表の数字を持っている fixture と、それを確かめるテストである。fixture は、エンジンの応答をそのまま固定したもので、`make rust-test` と `make web-test` が、ネイティブと実物の Wasm の両方で突き合わせる。
 
 | 表 | fixture | テスト | 一致の形 |
 | --- | --- | --- | --- |
 | checker の判定表 (9 構成、12 行) | `fixtures/check/` の 9 つ。`no-retry`、`retry-without-idempotency`、`retry-with-idempotency`、`single-replica`、`single-store-one-failure`、`async-standby-one-failure`、`sync-standby-one-failure`、`sync-standby-two-failures`、`ack-before-effect` | `crates/check/tests/check/check.rs` の「判定表の 9 構成」。Item 2 個の一致は、同じファイルの「item 2 個で retry なしの 216 構成」 | 判定と、反例の手の並びが、表と同じ |
-| 構想メモの値: 処理能力 300 req/s | なし | `crates/assess/tests/assess/findings.rs` の「既定の web で処理時間が指数分布なら毎秒 300 件」 | 同じ値 |
-| 構想メモの値: 障害中の成功率 100.00% | なし | `crates/sim/tests/sim/simulate_open.rs` の「200 件毎秒で app 1 台が停止」 | 同じ値 |
+| 構想メモの値: 処理能力 300 req/s | `fixtures/assess/memo-web` の処理能力の所見 | `crates/assess/tests/assess/findings.rs` の「既定の web で処理時間が指数分布なら毎秒 300 件」 | 同じ値 |
+| 構想メモの値: 障害中の成功率 100.00% | `fixtures/assess/memo-web` の 2 つ目の場面 | `crates/sim/tests/sim/simulate_open.rs` の「200 件毎秒で app 1 台が停止」 | 同じ値。損失 0 件 |
 | 構想メモの値: 推定処理時間 3 時間 35 分 | `fixtures/sim/default-batch` | `crates/sim/tests/sim/simulate_backlog.rs` の「障害なしなら 3 時間 35 分」 | 100 万分の 1 秒まで同じ |
 | 構想メモの値: 許容停止 21.60 分。バジェット 259,200 requests | `fixtures/assess/default-web` | `crates/assess/tests/assess/findings.rs` の「30 日の 99.95% なら 21.6 分と 259,200 件」 | 同じ値 |
-| 構想メモの値: 消費 46.3%、残り 11.60 分 | なし | なし | **どこにも持っていない。** エンジンは、止まった時間から消費を計算しない |
-| Availability の表 (5 場面) | なし | `crates/assess/tests/assess/assess.rs` の「設計の availability の表の 5 場面を 4 通りの答えに分ける」。`crates/sim/tests/sim/simulate_open.rs` の「構想メモと設計の web の数字を再現する」 | 答えの種類は同じ。損失と回復の秒数は、範囲で確かめる。回数は 5 回と、24 回か 25 回 |
-| batch の表 (4 構成) | `fixtures/sim/default-batch` と `fixtures/assess/default-batch`。1 行目の構成だけ | `crates/sim/tests/sim/simulate_backlog.rs` の「構想メモと設計の batch の表を再現する」 | 完了の時刻は 100 万分の 1 秒まで同じ。重複と欠損の件数は同じ |
-| 敵対レビューの系統 1: Store の障害 | `fixtures/check/single-store-one-failure`、`fixtures/check/sync-standby-two-failures`、`fixtures/sim/single-store-failure` | `crates/sim/tests/sim/simulate_open.rs` の「1 台の store が失われる 120 秒」 | 判定は同じ。成功率は範囲 (45% から 55%) で確かめる。表の 49.87% そのものは持っていない |
-| 敵対レビューの系統 2: あきらめ | なし | `crates/sim/tests/sim/simulate_backlog.rs` の「処理時間より短い visibility timeout」。`crates/assess/tests/assess/assess.rs` の同じ名前のテスト | 仮定が 4 回破れ、Completion が NotMet になることは同じ。表の 10,583 件そのものは持っていない |
-| 敵対レビューの系統 6: Latency の母集団 | なし | `crates/sim/tests/sim/simulate_open.rs` の「timeout 100 ミリ秒の過負荷」。`crates/assess/tests/assess/assess.rs` の「成功率が約 1 パーセントの過負荷」 | 成功した件数と、300 ms 以内に成功した件数が等しいことは同じ。成功率は範囲 (0.3% から 3%) で確かめる。表の 1.20% そのものは持っていない |
+| Availability の表 (5 場面) | `fixtures/assess/memo-web` (DB failover、App 1 台停止)、`memo-web-retry-3`、`memo-web-peak-500`、`memo-web-no-retry`。seed 1 から 5 の損失と回復は `fixtures/sim/memo-web-failover-seed-1` から `-seed-5` | `crates/wasm/tests/assess.rs` の「設計の表の構成の入力と応答が fixtures と一致する」。`crates/assess/tests/assess/assess.rs` の「設計の availability の表の 5 場面を 4 通りの答えに分ける」 | 答えも、損失も、回復の秒数も、表と同じ |
+| batch の表 (4 構成) | `fixtures/sim/default-batch`、`batch-without-checkpoint`、`batch-not-idempotent`、`batch-ack-first`。1 行目の所見は `fixtures/assess/default-batch` | `crates/sim/tests/sim/simulate_backlog.rs` の「構想メモと設計の batch の表を再現する」 | 完了の時刻は 100 万分の 1 秒まで同じ。重複と欠損の件数は同じ |
+| 敵対レビューの系統 1: Store の障害 | `fixtures/check/single-store-one-failure`、`fixtures/check/sync-standby-two-failures`、`fixtures/sim/single-store-failure` | `crates/sim/tests/sim/simulate_open.rs` の「1 台の store が失われる 120 秒」 | 判定は同じ。成功率 10.15% は、fixture の件数と同じ |
+| 敵対レビューの系統 2: あきらめ | `fixtures/sim/memo-web-failover-seed-1` (失敗とあきらめの件数)、`fixtures/assess/short-visibility-timeout` | `crates/sim/tests/sim/simulate_backlog.rs` の「処理時間より短い visibility timeout」。`crates/assess/tests/assess/assess.rs` の同じ名前のテスト | 失敗 48,083 件とあきらめ 48,083 件が同じ。仮定が 4 回破れ、Completion が NotMet になることも同じ |
+| 敵対レビューの系統 6: Latency の母集団 | `fixtures/sim/overloaded-short-timeout` | `crates/sim/tests/sim/simulate_open.rs` の「timeout 100 ミリ秒の過負荷」。`crates/assess/tests/assess/assess.rs` の「成功率が約 1 パーセントの過負荷」 | 成功した 125 件と、300 ms 以内に成功した 125 件が同じ。成功率 0.10% も同じ |
 | 敵対レビューの系統 7: 反例が 4 手 | `fixtures/check/async-standby-one-failure` | 判定表のテスト | 同じ |
 
-範囲で確かめる数字があるのは、乱数が違うからである。プロトタイプは Python の乱数を使い、エンジンは自前の乱数を使う (ADR-0026)。同じ seed でも、同じ件数にはならない。表の「平均 48,179」「49.87%」「10,583 件」「1.20%」は、プロトタイプが出した値で、エンジンからは出ない。
+テストのなかには、件数を範囲で確かめるものが残っている。プロトタイプの数字と比べていたころの名残である。プロトタイプは Python の乱数を使い、エンジンは自前の乱数を使う (ADR-0026)。同じ seed でも、同じ件数にはならなかった。いまの表は、エンジンの数字なので、fixture と 1 件も違わない。プロトタイプが出していた「平均 48,179」「49.87%」「10,583 件」「1.20%」は、表から消した。
 
 ## 敵対レビューで直したこと
 
 | 系統 | 誤り | 直し方 | 直ったことの確認 |
 | --- | --- | --- | --- |
-| 1 | 複製のない Store が失われても「データ消失なし」。待機 1 台が何回の障害にも耐える。simulator が落ちる | Store を node の数で持つ。失われた node は戻らない。simulator は `guard` が通らない手を取らず、待つ | Store 1 台の障害で `NoLostAckedWork` が違反。同期複製は障害 2 回で違反。simulator は最後まで走り、成功率 49.87% |
-| 2 | checker が「完了できる」と言う構成で simulator が Item を失う。あきらめが kernel の外にある | `GiveUp` を kernel の `Action` にした。成功の件数は kernel から読む。`AlwaysCompletable` の仮定を simulator が試す | failover の場面で、simulator の失敗 10,583 件と kernel のあきらめ 10,583 件が一致。visibility timeout が処理時間より短い構成は、checker が Holds、仮定が 4 回 `Broken`、Completion は NotMet |
+| 1 | 複製のない Store が失われても「データ消失なし」。待機 1 台が何回の障害にも耐える。simulator が落ちる | Store を node の数で持つ。失われた node は戻らない。simulator は `guard` が通らない手を取らず、待つ | Store 1 台の障害で `NoLostAckedWork` が違反。同期複製は障害 2 回で違反。simulator は最後まで走り、600 秒の成功率は 10.15% (60 秒に失われ、そのあとは 1 件も成功しない) |
+| 2 | checker が「完了できる」と言う構成で simulator が Item を失う。あきらめが kernel の外にある | `GiveUp` を kernel の `Action` にした。成功の件数は kernel から読む。`AlwaysCompletable` の仮定を simulator が試す | failover の場面で、simulator の失敗 48,083 件と kernel のあきらめ 48,083 件が一致。visibility timeout が処理時間より短い構成は、checker が Holds、仮定が 4 回 `Broken`、Completion は NotMet |
 | 3 | 許容回数が観測時間で変わる。損失 0 で割り算ができない。障害なしで予算が燃える場合を表せない | 回復するまで測る。答えを `IncidentAllowance` にした | 上の Availability の表。5 つの場面が 4 つの variant に分かれた |
 | 4 | 同じ `Spec` と seed で合否が逆になる | 障害の時刻と負荷を `Scenario` として `Spec` に入れた。時刻が分からない障害は `Sweep` で最悪を採る | 同じ入力と seed の 2 回の実行で出力が一致。batch の判定は 8 つの時刻の最悪で決まる |
 | 5 | checkpoint なしが並列も失う。batch の simulator が crash による重複を見せない | Item の数を Worker の数以上に保つ。effect と ack のあいだに時間を置く | checkpoint なしでも障害なしなら 3 時間 35 分。冪等なしで重複 1 Item |
-| 6 | Latency を成功した request だけで測る | 母集団を到着した全 Item にした | 成功率 1.20% の場面で、300 ms 以内は全体の 1.20%。NotMet |
+| 6 | Latency を成功した request だけで測る | 母集団を到着した全 Item にした | 成功率 0.10% の場面で、300 ms 以内も全体の 0.10% (119,739 件のうち 125 件)。NotMet |
 | 7 | 性質の定義が実装と違う。timing の説明が誤り。反例が最短でない | 定義を述語どおりに書いた。`EF` は障害の辺を通らない | 非同期複製の `AlwaysCompletable` の反例が 5 手から 4 手になった |
 
 敵対者の再現スクリプトのうち、新しいプロトタイプでそのまま動いたものは、すべて直った側の出力を返した。内部の構造を直接読むスクリプトは、構造が変わったので動かなかった。その系統は上の表の確認で代えた。
