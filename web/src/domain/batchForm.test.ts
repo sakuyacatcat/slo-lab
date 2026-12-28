@@ -44,6 +44,9 @@ describe("batchDraftOf", () => {
           ],
           crashes: "1",
           storeFailures: "0",
+          estimate: false,
+          crashesPerYear: "12",
+          storeFailuresPerYear: "1",
         },
       });
     });
@@ -141,6 +144,9 @@ describe("batchInputOf", () => {
             scenes: [{ load: "backlog", faults: [] }],
             crashes: "1",
             storeFailures: "1",
+            estimate: false,
+            crashesPerYear: "12",
+            storeFailuresPerYear: "1",
           },
         }),
       ).toEqual({
@@ -175,7 +181,24 @@ describe("batchInputOf", () => {
     it("同値分割: 場面と上限を持たない入力 → 場面なし、上限 0 回の入力欄", () => {
       expect(
         batchDraftOf({ ...batchInput, scenarios: null, faults: null }).scenes,
-      ).toEqual({ scenes: [], crashes: "0", storeFailures: "0" });
+      ).toEqual({
+        scenes: [],
+        crashes: "0",
+        storeFailures: "0",
+        estimate: false,
+        crashesPerYear: "12",
+        storeFailuresPerYear: "1",
+      });
+    });
+    it("同値分割: 入力欄の中身が、頻度から見積もるになっている → 入力に頻度の項目はない。batch に Availability はない", () => {
+      const result = batchInputOf({
+        ...defaults,
+        scenes: { ...defaults.scenes, estimate: true },
+      });
+      expect(result).toEqual({ kind: "ok", value: batchInput });
+      expect(result.kind === "ok" && Object.keys(result.value)).not.toContain(
+        "faults_per_year",
+      );
     });
     it("同値分割: 「ばらつく」を入れる → 処理時間がばらつく入力", () => {
       expect(batchInputOf({ ...defaults, serviceVaries: true })).toEqual({

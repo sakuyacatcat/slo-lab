@@ -9,6 +9,8 @@ import {
   assumptionStatus,
   checkedText,
   computedPair,
+  estimateLabel,
+  estimateText,
   evidenceKinds,
   observedText,
   requirementLabel,
@@ -105,6 +107,19 @@ describe("evidenceKinds", () => {
           finding([capacity, scene(0, "met"), scene(1, "met"), holds]),
         ),
       ).toEqual(["計算", "シミュレーション", "検査"]);
+    });
+    it("同値分割: 計算、場面、見積もり、見積もり → 計算、シミュレーション、見積もり", () => {
+      const estimated: Evidence = {
+        kind: "estimated",
+        load: "peak",
+        estimate: { kind: "unbounded" },
+        verdict: "notMet",
+      };
+      expect(
+        evidenceKinds(
+          finding([capacity, scene(0, "met"), estimated, estimated]),
+        ),
+      ).toEqual(["計算", "シミュレーション", "見積もり"]);
     });
   });
 });
@@ -360,6 +375,67 @@ describe("assumptionStatus", () => {
   });
 });
 
+describe("estimateText", () => {
+  describe("障害の頻度からの見積もりを、件数と予算の割合と可用性で書く", () => {
+    it("同値分割: 6,681.4 件を失う見込みで、予算 388,800 件、可用性 0.9999914 → 件数は整数、割合は小数 1 桁、可用性は小数 4 桁", () => {
+      expect(
+        estimateText({
+          kind: "expected",
+          failures: 6681.369863013699,
+          budget: 388_800,
+          availability: 0.9999914077033655,
+        }),
+      ).toBe(
+        "期間に 6,681 件を失う見込み (予算 388,800 件の 1.7%)。可用性の見込みは 99.9991%",
+      );
+    });
+    it("境界値: 予算が 0 件で、失う見込みが 0 件と 5 件 → 割合は書かず、失敗してよい件数は 0 件と書く", () => {
+      const text = (failures: number, availability: number) =>
+        estimateText({ kind: "expected", failures, budget: 0, availability });
+      expect(text(0, 1)).toBe(
+        "期間に 0 件を失う見込み (失敗してよい件数は 0 件)。可用性の見込みは 100%",
+      );
+      expect(text(5, 0.5)).toBe(
+        "期間に 5 件を失う見込み (失敗してよい件数は 0 件)。可用性の見込みは 50%",
+      );
+    });
+    it("同値分割: 見込みが予算の 1.5 倍 → 150% と書く", () => {
+      expect(
+        estimateText({
+          kind: "expected",
+          failures: 750,
+          budget: 500,
+          availability: 0.625,
+        }),
+      ).toBe(
+        "期間に 750 件を失う見込み (予算 500 件の 150%)。可用性の見込みは 62.5%",
+      );
+    });
+    it("デシジョンテーブル: 上限がない、分からない → それぞれの理由", () => {
+      expect(estimateText({ kind: "unbounded" })).toBe(
+        "頻度を入れた障害のあと、失敗が収まらない。見込みの失敗に上限がない",
+      );
+      expect(estimateText({ kind: "unknown" })).toBe(
+        "頻度を入れた障害について、1 回の損失が分からない。その障害だけを 1 回起こす場面が要る",
+      );
+    });
+  });
+});
+
+describe("estimateLabel", () => {
+  describe("見積もりの前提にした負荷を、到着率つきで書く", () => {
+    it("デシジョンテーブル: 見本の Web の構成の通常、ピーク → 200 件/秒、300 件/秒が続くとして", () => {
+      expect([
+        estimateLabel(webSpec, "normal"),
+        estimateLabel(webSpec, "peak"),
+      ]).toEqual([
+        "通常 200 件/秒が続くとして",
+        "ピーク 300 件/秒が続くとして",
+      ]);
+    });
+  });
+});
+
 describe("summary", () => {
   describe("所見の根拠を、一覧の 1 行に収まる文にする", () => {
     it("デシジョンテーブル: 成り立つ検査、反例、計算 → 状態の数、反例の手数、値", () => {
@@ -393,6 +469,30 @@ describe("summary", () => {
       expect(
         summary(finding([holds, scene(0, "notJudged"), scene(1, "notJudged")])),
       ).toBe("検査、シミュレーション: 1,828 状態");
+    });
+    it("デシジョンテーブル: 場面のあとに見積もりが続き、予算に入る、超える、出せない → 場面の数のあとに、見積もりの結果を添える", () => {
+      const estimated = (
+        load: "normal" | "peak",
+        verdict: "met" | "notMet" | "undetermined",
+      ): Evidence => ({
+        kind: "estimated",
+        load,
+        estimate: { kind: "unknown" },
+        verdict,
+      });
+      const line = (...estimates: Evidence[]) =>
+        summary(finding([capacity, scene(0, "met"), ...estimates]));
+      expect([
+        line(estimated("normal", "met"), estimated("peak", "met")),
+        line(estimated("normal", "met"), estimated("peak", "notMet")),
+        line(estimated("normal", "undetermined"), estimated("peak", "met")),
+        line(estimated("normal", "undetermined"), estimated("peak", "notMet")),
+      ]).toEqual([
+        "計算、シミュレーション、見積もり: 1 場面のうち 0 場面が満たさない、見積もりは予算に入る",
+        "計算、シミュレーション、見積もり: 1 場面のうち 0 場面が満たさない、見積もりは予算を超える",
+        "計算、シミュレーション、見積もり: 1 場面のうち 0 場面が満たさない、見積もりは出せない",
+        "計算、シミュレーション、見積もり: 1 場面のうち 0 場面が満たさない、見積もりは予算を超える",
+      ]);
     });
     it("境界値: 根拠が 0 件 → 空の文字列", () => {
       expect(summary(finding([]))).toBe("");

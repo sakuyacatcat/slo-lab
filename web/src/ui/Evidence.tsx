@@ -10,6 +10,8 @@ import {
   assumptionStatus,
   checkedText,
   computedPair,
+  estimateLabel,
+  estimateText,
   observedText,
   scenarioLabel,
   wordsOf,
@@ -21,6 +23,7 @@ import type { Spec } from "../generated/Spec";
 import { StatusLine, Verdict } from "./Verdict";
 
 type Scene = Extract<FindingEvidence, { kind: "simulated" }>;
+type Estimated = Extract<FindingEvidence, { kind: "estimated" }>;
 
 function Checked({
   outcome,
@@ -81,6 +84,43 @@ function Scenes({
   );
 }
 
+/** 障害の頻度からの見積もり。負荷ごとに 1 行。 */
+function Estimates({
+  spec,
+  estimates,
+}: {
+  readonly spec: Spec;
+  readonly estimates: readonly Estimated[];
+}) {
+  return (
+    <Table
+      variant="embedded"
+      wrapLines
+      ariaLabels={{ tableLabel: "障害の頻度からの見積もり" }}
+      items={estimates}
+      trackBy={({ load }) => load}
+      columnDefinitions={[
+        {
+          id: "load",
+          header: "見積もりの前提",
+          cell: ({ load }) => estimateLabel(spec, load),
+          isRowHeader: true,
+        },
+        {
+          id: "verdict",
+          header: "判定",
+          cell: ({ verdict }) => <Verdict verdict={verdict} />,
+        },
+        {
+          id: "estimate",
+          header: "見積もり (入力した頻度から)",
+          cell: ({ estimate }) => estimateText(estimate),
+        },
+      ]}
+    />
+  );
+}
+
 /** 所見 1 つの根拠と仮定。`spec` は、その所見を出した構成。 */
 export function Evidence({
   spec,
@@ -98,6 +138,9 @@ export function Evidence({
   const scenes = finding.evidence.filter(
     (evidence) => evidence.kind === "simulated",
   );
+  const estimates = finding.evidence.filter(
+    (evidence) => evidence.kind === "estimated",
+  );
   return (
     <SpaceBetween size="m">
       {checked.map(({ outcome }) => (
@@ -110,6 +153,7 @@ export function Evidence({
         />
       )}
       {scenes.length > 0 && <Scenes spec={spec} scenes={scenes} />}
+      {estimates.length > 0 && <Estimates spec={spec} estimates={estimates} />}
       {finding.assumptions.length > 0 && (
         <SpaceBetween size="xxs">
           <Box variant="awsui-key-label">仮定</Box>

@@ -11,7 +11,13 @@ export default defineConfig({
   testDir: "e2e",
   testMatch:
     deployed === undefined
-      ? ["screen.test.ts", "batch.test.ts", "compare.test.ts", "scenes.test.ts"]
+      ? [
+          "screen.test.ts",
+          "batch.test.ts",
+          "compare.test.ts",
+          "scenes.test.ts",
+          "estimate.test.ts",
+        ]
       : "deployed.test.ts",
   reporter: "list",
   use: {

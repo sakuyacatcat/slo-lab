@@ -1,5 +1,6 @@
 import type { Fault } from "../generated/Fault";
 import type { FaultBounds } from "../generated/FaultBounds";
+import type { FaultsPerYear } from "../generated/FaultsPerYear";
 import type { Load } from "../generated/Load";
 import type { Scenario } from "../generated/Scenario";
 import type { TimedFault } from "../generated/TimedFault";
@@ -24,21 +25,32 @@ export type SceneDraft = {
   readonly faults: readonly FaultDraft[];
 };
 
-/** 場面と、検査器が調べる障害の回数の上限の、入力欄の中身。 */
+/** 場面、検査器が調べる障害の回数の上限、障害の頻度の、入力欄の中身。 */
 export type ScenesDraft = {
   readonly scenes: readonly SceneDraft[];
   readonly crashes: string;
   readonly storeFailures: string;
+  /** 障害の頻度から、Availability を見積もる。外すと、頻度の欄は読まない。 */
+  readonly estimate: boolean;
+  /** 処理役の停止が 1 年に起きる回数。 */
+  readonly crashesPerYear: string;
+  /** 保存先の障害が 1 年に起きる回数。 */
+  readonly storeFailuresPerYear: string;
 };
 
-/** 場面と上限。`Spec` と batch の入力が、同じ形で持つ。 */
+/** 場面と上限と頻度。`Spec` が、この形で持つ。batch の入力は、頻度を持たない。 */
 export type Scenes = {
   readonly scenarios: Scenario[];
   readonly faults: FaultBounds;
+  /** 見積もらない構成には、この項目がない。 */
+  readonly faults_per_year?: FaultsPerYear;
 };
 
 /** 使わない欄に入れておく値。障害の時刻 (秒) と、試す数。 */
 const UNUSED = { time: "60", points: "8" };
+
+/** 見積もりを入れた直後の頻度。処理役の停止は月に 1 回、保存先の障害は年に 1 回。 */
+const FIRST_RATES: FaultsPerYear = { processor_crashes: 12, store_failures: 1 };
 
 /** 足したばかりの障害。処理役の停止を、60 秒に起こす。 */
 export const NEW_FAULT: FaultDraft = {
@@ -56,8 +68,10 @@ function faultDraftOf({ fault, at }: TimedFault): FaultDraft {
   }
 }
 
-/** 場面と上限を、入力欄の中身にする。 */
-export function scenesDraftOf({ scenarios, faults }: Scenes): ScenesDraft {
+/** 場面と上限と頻度を、入力欄の中身にする。頻度のない構成の頻度の欄には、見積もりを入れた直後の値を入れておく。 */
+export function scenesDraftOf(scenes: Scenes): ScenesDraft {
+  const { scenarios, faults } = scenes;
+  const rates = scenes.faults_per_year ?? FIRST_RATES;
   return {
     scenes: scenarios.map((scenario) => ({
       load: scenario.load,
@@ -65,6 +79,9 @@ export function scenesDraftOf({ scenarios, faults }: Scenes): ScenesDraft {
     })),
     crashes: decimal(faults.processor_crashes, 9),
     storeFailures: decimal(faults.store_failures, 9),
+    estimate: scenes.faults_per_year !== undefined,
+    crashesPerYear: decimal(rates.processor_crashes, 9),
+    storeFailuresPerYear: decimal(rates.store_failures, 9),
   };
 }
 
@@ -84,6 +101,8 @@ export const scenePath = {
     `${scenePath.at(scene, fault)}.points`,
   crashes: "faults.processor_crashes",
   storeFailures: "faults.store_failures",
+  crashesPerYear: "faults_per_year.processor_crashes",
+  storeFailuresPerYear: "faults_per_year.store_failures",
 } as const;
 
 /** 場面の編集欄が、その下に誤りを出せる場所か。場面の並び全体の誤り (`scenarios`) は含めない。 */
@@ -91,7 +110,9 @@ export function isScenePath(path: string): boolean {
   return (
     /^scenarios\[\d+\]\.(load|faults(\[\d+\]\.at(\.points)?)?)$/.test(path) ||
     path === scenePath.crashes ||
-    path === scenePath.storeFailures
+    path === scenePath.storeFailures ||
+    path === scenePath.crashesPerYear ||
+    path === scenePath.storeFailuresPerYear
   );
 }
 
@@ -128,9 +149,24 @@ export function scenesOf(
             },
     })),
   }));
+  // 見積もらないあいだは、頻度の欄を読まない。書きかけでも、誤りにしない。
+  const rates = draft.estimate
+    ? {
+        faults_per_year: {
+          processor_crashes: read(
+            draft.crashesPerYear,
+            scenePath.crashesPerYear,
+          ),
+          store_failures: read(
+            draft.storeFailuresPerYear,
+            scenePath.storeFailuresPerYear,
+          ),
+        },
+      }
+    : {};
   return unreadable.length > 0
     ? { kind: "err", error: unreadable }
-    : { kind: "ok", value: { scenarios, faults } };
+    : { kind: "ok", value: { scenarios, faults, ...rates } };
 }
 
 /** 2 つの入力欄の中身が、同じ場面と上限を表すか。使わない欄の違いは数えない。 */

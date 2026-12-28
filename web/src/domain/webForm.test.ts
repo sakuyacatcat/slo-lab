@@ -241,6 +241,9 @@ describe("specOf", () => {
           ],
           crashes: "2",
           storeFailures: "0",
+          estimate: false,
+          crashesPerYear: "12",
+          storeFailuresPerYear: "1",
         },
       });
       expect(spec?.scenarios).toEqual([
@@ -250,6 +253,46 @@ describe("specOf", () => {
         },
       ]);
       expect(spec?.faults).toEqual({ processor_crashes: 2, store_failures: 0 });
+    });
+    it("デシジョンテーブル: 見積もるを入れて年に 24 回と 2 回、切 → 頻度の項目のある Spec、項目のない Spec", () => {
+      const rated = specFrom({
+        scenes: {
+          ...draft.scenes,
+          estimate: true,
+          crashesPerYear: "24",
+          storeFailuresPerYear: "2",
+        },
+      });
+      expect(rated?.faults_per_year).toEqual({
+        processor_crashes: 24,
+        store_failures: 2,
+      });
+      expect(Object.keys(specFrom({}) ?? {})).not.toContain("faults_per_year");
+    });
+    it("同値分割: 頻度のある Spec を開いて、そのまま Spec に戻す → 項目の並びも同じ。URL に書く JSON が変わらない", () => {
+      const rated: Spec = {
+        ...webSpec,
+        faults_per_year: { processor_crashes: 24, store_failures: 2 },
+      };
+      const opened = draftOf(rated);
+      const result =
+        opened.kind === "ok" ? specOf(opened.value, rated) : undefined;
+      expect(result?.kind === "ok" && JSON.stringify(result.value)).toBe(
+        JSON.stringify(rated),
+      );
+    });
+    it("同値分割: 頻度のある Spec を開いて、見積もるを切にする → 元の Spec の頻度を写さず、項目のない Spec", () => {
+      const rated: Spec = {
+        ...webSpec,
+        faults_per_year: { processor_crashes: 24, store_failures: 2 },
+      };
+      const result = specOf(
+        { ...draft, scenes: { ...draft.scenes, estimate: false } },
+        rated,
+      );
+      expect(result.kind === "ok" && JSON.stringify(result.value)).toBe(
+        JSON.stringify(webSpec),
+      );
     });
     it("同値分割: 到着率の欄と、場面の上限の欄が読めない → 欄の名前と、場面の中の場所を並べる", () => {
       expect(

@@ -71,6 +71,34 @@ describe("changes", () => {
         ).toEqual([{ kind: "same" }]);
       }
     });
+    it("デシジョンテーブル: 判定は同じで、見積もりの種類が変わる、見積もりの数字だけが変わる → 場面の違い、違いなし", () => {
+      const expected = (failures: number): Evidence => ({
+        kind: "estimated",
+        load: "peak",
+        estimate: {
+          kind: "expected",
+          failures,
+          budget: 500,
+          availability: 0.9,
+        },
+        verdict: "notMet",
+      });
+      const unbounded: Evidence = {
+        kind: "estimated",
+        load: "peak",
+        estimate: { kind: "unbounded" },
+        verdict: "notMet",
+      };
+      expect(
+        changes(
+          [
+            finding("notMet", [expected(600)]),
+            finding("notMet", [expected(600)]),
+          ],
+          [finding("notMet", [unbounded]), finding("notMet", [expected(700)])],
+        ),
+      ).toEqual([{ kind: "scenes" }, { kind: "same" }]);
+    });
     it("境界値: 直前の所見が 1 つ少ない → 増えた所見は違いなし", () => {
       const same = finding("met", [holds(1)]);
       expect(changes([same], [same, finding("notMet", [holds(1)])])).toEqual([

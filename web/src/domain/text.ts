@@ -2,6 +2,7 @@ import type { Action } from "../generated/Action";
 import type { Assumption } from "../generated/Assumption";
 import type { CheckOutcome } from "../generated/CheckOutcome";
 import type { Completion } from "../generated/Completion";
+import type { Estimate } from "../generated/Estimate";
 import type { Evidence } from "../generated/Evidence";
 import type { Fault } from "../generated/Fault";
 import type { Finding } from "../generated/Finding";
@@ -108,6 +109,8 @@ function evidenceKind(evidence: Evidence): string {
       return "計算";
     case "simulated":
       return "シミュレーション";
+    case "estimated":
+      return "見積もり";
   }
 }
 
@@ -154,6 +157,29 @@ function loadRate(spec: Spec, load: Load): string {
         : `${decimal(workload.normal, 3)} 件/秒`;
     case "backlog":
       return `${count(workload.items)} 件`;
+  }
+}
+
+/** 見積もりの前提にした負荷。「ピーク 300 件/秒が続くとして」。 */
+export function estimateLabel(spec: Spec, load: Load): string {
+  return `${loadLabel(load)} ${loadRate(spec, load)}が続くとして`;
+}
+
+/** 障害の頻度からの見積もりを、文にする。 */
+export function estimateText(estimate: Estimate): string {
+  switch (estimate.kind) {
+    case "expected": {
+      const { failures, budget, availability } = estimate;
+      const used =
+        budget > 0
+          ? `予算 ${count(budget)} 件の ${decimal((failures / budget) * 100, 1)}%`
+          : "失敗してよい件数は 0 件";
+      return `期間に ${count(failures)} 件を失う見込み (${used})。可用性の見込みは ${decimal(availability * 100, 4)}%`;
+    }
+    case "unbounded":
+      return "頻度を入れた障害のあと、失敗が収まらない。見込みの失敗に上限がない";
+    case "unknown":
+      return "頻度を入れた障害について、1 回の損失が分からない。その障害だけを 1 回起こす場面が要る";
   }
 }
 
@@ -257,6 +283,22 @@ export function computedPair(
   }
 }
 
+/** 見積もりのまとめ。場面の件数のあとに添える。見積もりがなければ、何も添えない。 */
+function estimated(finding: Finding): string {
+  const verdicts = finding.evidence.flatMap((evidence) =>
+    evidence.kind === "estimated" ? [evidence.verdict] : [],
+  );
+  if (verdicts.length === 0) {
+    return "";
+  }
+  if (verdicts.includes("notMet")) {
+    return "、見積もりは予算を超える";
+  }
+  return verdicts.includes("undetermined")
+    ? "、見積もりは出せない"
+    : "、見積もりは予算に入る";
+}
+
 /**
  * 検査の結果の文。
  *
@@ -348,7 +390,7 @@ export function summary(finding: Finding): string {
   );
   if (scenes.length > 0) {
     const failing = scenes.filter(({ verdict }) => verdict === "notMet");
-    return `${kinds}: ${count(scenes.length)} 場面のうち ${count(failing.length)} 場面が満たさない`;
+    return `${kinds}: ${count(scenes.length)} 場面のうち ${count(failing.length)} 場面が満たさない${estimated(finding)}`;
   }
   return first?.kind === "computed"
     ? `${kinds}: ${computedPair(first).value}`

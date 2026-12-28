@@ -7,6 +7,7 @@ import Input from "@cloudscape-design/components/input";
 import Select from "@cloudscape-design/components/select";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import StatusIndicator from "@cloudscape-design/components/status-indicator";
+import Toggle from "@cloudscape-design/components/toggle";
 import { useState } from "react";
 import { count } from "../domain/number";
 import {
@@ -60,10 +61,13 @@ function without<T>(items: readonly T[], index: number): T[] {
   return items.filter((_, at) => at !== index);
 }
 
-/** 閉じているときにも見える、場面と上限のまとめ。 */
+/** 閉じているときにも見える、場面と上限と頻度のまとめ。 */
 function summary(template: Template, draft: ScenesDraft): string {
   const { processor, store } = WORDS[template];
-  return `${count(draft.scenes.length)} 場面を走らせる。検査する障害は、${processor} の停止 ${draft.crashes} 回、${store} の障害 ${draft.storeFailures} 回まで。`;
+  const rates = draft.estimate
+    ? ` 見積もる頻度は、${processor} の停止 年 ${draft.crashesPerYear} 回、${store} の障害 年 ${draft.storeFailuresPerYear} 回。`
+    : "";
+  return `${count(draft.scenes.length)} 場面を走らせる。検査する障害は、${processor} の停止 ${draft.crashes} 回、${store} の障害 ${draft.storeFailures} 回まで。${rates}`;
 }
 
 function Fault({
@@ -269,14 +273,15 @@ export function Scenes({
   const { processor, store } = WORDS[template];
   const differs = baseline !== undefined && !sameScenes(baseline, draft);
   const bound = (
-    field: "crashes" | "storeFailures",
+    field:
+      "crashes" | "storeFailures" | "crashesPerYear" | "storeFailuresPerYear",
     label: string,
     path: string,
   ) => (
     <FormField label={label} errorText={errors.get(path)}>
       <Input
         type="number"
-        inputMode="numeric"
+        inputMode="decimal"
         value={draft[field]}
         onChange={({ detail }) => {
           onChange({ ...draft, [field]: detail.value });
@@ -309,6 +314,37 @@ export function Scenes({
             </ColumnLayout>
           </SpaceBetween>
         </div>
+        {template === "web" && (
+          <div role="group" aria-label="障害の頻度">
+            <SpaceBetween size="xs">
+              <Box variant="h3" padding="n">
+                障害の頻度
+              </Box>
+              <Toggle
+                checked={draft.estimate}
+                onChange={({ detail }) => {
+                  onChange({ ...draft, estimate: detail.checked });
+                }}
+              >
+                頻度から Availability を見積もる
+              </Toggle>
+              {draft.estimate && (
+                <ColumnLayout columns={2} minColumnWidth={130}>
+                  {bound(
+                    "crashesPerYear",
+                    `${processor} の停止 (回/年)`,
+                    scenePath.crashesPerYear,
+                  )}
+                  {bound(
+                    "storeFailuresPerYear",
+                    `${store} の障害 (回/年)`,
+                    scenePath.storeFailuresPerYear,
+                  )}
+                </ColumnLayout>
+              )}
+            </SpaceBetween>
+          </div>
+        )}
         {draft.scenes.map((scene, index) => (
           <Scene
             // 場面は、並びの順番でしか区別できない。
