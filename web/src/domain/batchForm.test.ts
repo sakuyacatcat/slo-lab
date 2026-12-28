@@ -27,6 +27,24 @@ describe("batchDraftOf", () => {
         idempotent: true,
         ackAfterWrite: true,
         serviceVaries: false,
+        scenes: {
+          scenes: [
+            { load: "backlog", faults: [] },
+            {
+              load: "backlog",
+              faults: [
+                {
+                  fault: "processorCrash",
+                  when: "sweep",
+                  time: "60",
+                  points: "8",
+                },
+              ],
+            },
+          ],
+          crashes: "1",
+          storeFailures: "0",
+        },
       });
     });
     it("同値分割: 処理時間がばらつく入力 → 「ばらつく」が入", () => {
@@ -93,6 +111,12 @@ describe("batchInputOf", () => {
     it("同値分割: 見本から作った入力欄 → 見本の入力に戻る", () => {
       expect(batchInputOf(defaults)).toEqual({ kind: "ok", value: batchInput });
     });
+    it("同値分割: 見本の入力欄 → 項目の並びも見本の入力と同じ。URL に書く JSON が変わらない", () => {
+      const result = batchInputOf(defaults);
+      expect(result.kind === "ok" && JSON.stringify(result.value)).toBe(
+        JSON.stringify(batchInput),
+      );
+    });
     it("デシジョンテーブル: checkpoint を外す、再配信を自分で決める → 間隔が null、再配信がその秒数", () => {
       expect(batchInputOf({ ...defaults, checkpoint: false })).toEqual({
         kind: "ok",
@@ -108,6 +132,50 @@ describe("batchInputOf", () => {
         kind: "ok",
         value: { ...batchInput, visibility_timeout: 300.5 },
       });
+    });
+    it("同値分割: 場面を障害なしの 1 つにして、上限を Storage の障害 1 回にする → その場面と上限の入力", () => {
+      expect(
+        batchInputOf({
+          ...defaults,
+          scenes: {
+            scenes: [{ load: "backlog", faults: [] }],
+            crashes: "1",
+            storeFailures: "1",
+          },
+        }),
+      ).toEqual({
+        kind: "ok",
+        value: {
+          ...batchInput,
+          scenarios: [{ load: "backlog", faults: [] }],
+          faults: { processor_crashes: 1, store_failures: 1 },
+        },
+      });
+    });
+    it("同値分割: 件数の欄と、場面の上限の欄が読めない → 欄の名前と、場面の中の場所を並べる", () => {
+      expect(
+        batchInputOf({
+          ...defaults,
+          records: "",
+          scenes: { ...defaults.scenes, crashes: "" },
+        }),
+      ).toEqual({
+        kind: "err",
+        error: ["records", "faults.processor_crashes"],
+      });
+    });
+    it("同値分割: 場面の上限の欄だけが読めない → 場面の中の場所だけを並べる", () => {
+      expect(
+        batchInputOf({
+          ...defaults,
+          scenes: { ...defaults.scenes, storeFailures: "x" },
+        }),
+      ).toEqual({ kind: "err", error: ["faults.store_failures"] });
+    });
+    it("同値分割: 場面と上限を持たない入力 → 場面なし、上限 0 回の入力欄", () => {
+      expect(
+        batchDraftOf({ ...batchInput, scenarios: null, faults: null }).scenes,
+      ).toEqual({ scenes: [], crashes: "0", storeFailures: "0" });
     });
     it("同値分割: 「ばらつく」を入れる → 処理時間がばらつく入力", () => {
       expect(batchInputOf({ ...defaults, serviceVaries: true })).toEqual({

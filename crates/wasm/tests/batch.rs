@@ -55,8 +55,22 @@ mod batch_spec {
         serde_json::from_str(&slo_wasm::batch_spec(&input.to_string())).expect("response is JSON")
     }
 
-    /// 10 件を Worker 2 台が 5 件ごとの checkpoint で処理する。
+    /// 10 件を Worker 2 台が 5 件ごとの checkpoint で処理する。場面と上限は、テンプレートが決めるものと同じである。
     fn input() -> Value {
+        let mut input = bare();
+        input["scenarios"] = json!([
+            { "load": "backlog", "faults": [] },
+            {
+                "load": "backlog",
+                "faults": [{ "fault": "processorCrash", "at": { "kind": "sweep", "points": 8 } }],
+            },
+        ]);
+        input["faults"] = json!({ "processor_crashes": 1, "store_failures": 0 });
+        input
+    }
+
+    /// `input` から、場面と上限を省いたもの。
+    fn bare() -> Value {
         json!({
             "records": 10,
             "workers": 2,
@@ -81,7 +95,7 @@ mod batch_spec {
     mod batch_の入力から_spec_を作り読んだ入力と一緒に返す {
         use serde_json::json;
 
-        use super::{input, response, with};
+        use super::{bare, input, response, with};
         use crate::fixtures::{assert_fixture, read};
 
         #[test]
@@ -121,6 +135,62 @@ mod batch_spec {
             assert_eq!(
                 after["value"]["spec"]["stage"]["delivery"]["ack"],
                 json!({ "kind": "afterEffect", "effect_at": 0.0 })
+            );
+        }
+
+        /// 場面と上限は、省くか `null` にすると、テンプレートが決める。応答の入力には、決めたものを書く。画面は、そこから入力欄を作る。
+        #[test]
+        fn デシジョンテーブル_場面と上限を省く_null_にする_なら_テンプレートの2場面と上限を応答の入力に書く()
+         {
+            let mut null = bare();
+            null["scenarios"] = json!(null);
+            null["faults"] = json!(null);
+            for given in [bare(), null] {
+                let response = response(&given);
+                assert_eq!(response["kind"], "ok");
+                assert_eq!(response["value"]["input"], input());
+                assert_eq!(response["value"]["spec"]["scenarios"], input()["scenarios"]);
+                assert_eq!(response["value"]["spec"]["faults"], input()["faults"]);
+            }
+        }
+
+        /// Storage の障害を 300 秒に起こす 1 場面と、停止 2 回、Storage の障害 1 回の上限。
+        #[test]
+        fn 同値分割_場面と上限を書く_なら_書いた場面と上限の_spec_で応答の入力も同じ() {
+            let mut given = input();
+            given["scenarios"] = json!([{
+                "load": "backlog",
+                "faults": [{ "fault": "storeFailure", "at": { "kind": "at", "time": 300.0 } }],
+            }]);
+            given["faults"] = json!({ "processor_crashes": 2, "store_failures": 1 });
+            let response = response(&given);
+            assert_eq!(response["kind"], "ok");
+            assert_eq!(response["value"]["input"], given);
+            assert_eq!(response["value"]["spec"]["scenarios"], given["scenarios"]);
+            assert_eq!(response["value"]["spec"]["faults"], given["faults"]);
+        }
+
+        /// 場面の中身は、`Spec` の検証が確かめる。誤りの場所は、`Spec` の中の場所である。入力の場面と同じ名前になる。
+        #[test]
+        fn デシジョンテーブル_場面を空にする_上限を超える障害を書く_なら_場面の場所つきの誤り() {
+            let empty = response(&with("scenarios", json!([])));
+            assert_eq!(
+                empty["error"]["errors"],
+                json!([{ "path": "scenarios", "violation": { "kind": "noScenario" } }])
+            );
+            let over = response(&with(
+                "scenarios",
+                json!([{
+                    "load": "backlog",
+                    "faults": [{ "fault": "storeFailure", "at": { "kind": "at", "time": 300.0 } }],
+                }]),
+            ));
+            assert_eq!(
+                over["error"]["errors"],
+                json!([{
+                    "path": "scenarios[0].faults",
+                    "violation": { "kind": "faultsExceedBounds", "fault": "storeFailure" },
+                }])
             );
         }
 
@@ -176,6 +246,7 @@ mod batch_spec {
                 "ack-before-write",
                 "varying-service",
                 "without-new-fields",
+                "with-scenes",
             ] {
                 let input = read(&format!("batch/{name}/input.json"));
                 let output = slo_wasm::batch_spec(&input);
@@ -251,9 +322,12 @@ mod batch_spec {
     }
 
     mod json_にして戻すと元の値に等しい {
+        use proptest::collection;
         use proptest::option;
         use proptest::prelude::*;
-        use slo_wasm::dto::{BatchInput, Number};
+        use slo_wasm::dto::{
+            BatchInput, Fault, FaultBounds, FaultTime, Load, Number, Scenario, TimedFault,
+        };
 
         use crate::shared::config;
 
@@ -272,6 +346,30 @@ mod batch_spec {
             any::<f64>().prop_filter("有限", |float| float.is_finite())
         }
 
+        fn scenario() -> impl Strategy<Value = Scenario> {
+            let at = prop_oneof![
+                finite().prop_map(|time| FaultTime::At { time }),
+                number().prop_map(|points| FaultTime::Sweep { points }),
+            ];
+            let fault = prop_oneof![Just(Fault::ProcessorCrash), Just(Fault::StoreFailure)];
+            let load = prop_oneof![Just(Load::Normal), Just(Load::Peak), Just(Load::Backlog)];
+            (
+                load,
+                collection::vec(
+                    (fault, at).prop_map(|(fault, at)| TimedFault { fault, at }),
+                    0..3,
+                ),
+            )
+                .prop_map(|(load, faults)| Scenario { load, faults })
+        }
+
+        fn bounds() -> impl Strategy<Value = FaultBounds> {
+            (number(), number()).prop_map(|(processor_crashes, store_failures)| FaultBounds {
+                processor_crashes,
+                store_failures,
+            })
+        }
+
         proptest! {
             #![proptest_config(config())]
 
@@ -282,6 +380,8 @@ mod batch_spec {
                 (records_per_second, start, deadline) in (finite(), finite(), finite()),
                 visibility_timeout in option::of(finite()),
                 (idempotent_write, ack_before_write, varying_service) in any::<(bool, bool, bool)>(),
+                scenarios in option::of(collection::vec(scenario(), 0..3)),
+                faults in option::of(bounds()),
             ) {
                 let input = BatchInput {
                     records,
@@ -295,6 +395,8 @@ mod batch_spec {
                     idempotent_write,
                     ack_before_write,
                     varying_service,
+                    scenarios,
+                    faults,
                 };
                 let json = serde_json::to_string(&input).expect("input is JSON");
                 prop_assert_eq!(serde_json::from_str::<BatchInput>(&json).ok(), Some(input));

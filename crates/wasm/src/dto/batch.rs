@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::Number;
+use super::{FaultBounds, Number, Scenario};
 
 /// batch テンプレートの入力。利用者の言葉で書く。
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
@@ -33,4 +33,10 @@ pub struct BatchInput {
     /// Item の処理時間が、指数分布でばらつく。この項目のない入力は `false` として読む。
     #[serde(default)]
     pub varying_service: bool,
+    /// 走らせる場面。`null` か、この項目のない入力は、テンプレートの 2 つの場面として読む。
+    /// 応答の入力には、いつも場面を書く。
+    pub scenarios: Option<Vec<Scenario>>,
+    /// 検査器が調べる障害の回数の上限。`null` か、この項目のない入力は、テンプレートの上限として読む。
+    /// 応答の入力には、いつも上限を書く。
+    pub faults: Option<FaultBounds>,
 }

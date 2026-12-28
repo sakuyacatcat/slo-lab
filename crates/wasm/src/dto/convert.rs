@@ -37,24 +37,10 @@ impl From<BatchInput> for template::BatchWords {
             idempotent_write: input.idempotent_write,
             ack_before_write: input.ack_before_write,
             varying_service: input.varying_service,
-        }
-    }
-}
-
-impl From<template::BatchWords> for BatchInput {
-    fn from(words: template::BatchWords) -> BatchInput {
-        BatchInput {
-            records: words.records.into(),
-            workers: words.workers.into(),
-            records_per_second: words.records_per_second,
-            checkpoint_interval: words.checkpoint_interval.map(Into::into),
-            start: words.start,
-            deadline: words.deadline,
-            visibility_timeout: words.visibility_timeout,
-            max_attempts: words.max_attempts.into(),
-            idempotent_write: words.idempotent_write,
-            ack_before_write: words.ack_before_write,
-            varying_service: words.varying_service,
+            scenarios: input
+                .scenarios
+                .map(|scenarios| scenarios.into_iter().map(Into::into).collect()),
+            faults: input.faults.map(Into::into),
         }
     }
 }

@@ -1,0 +1,142 @@
+import type { Fault } from "../generated/Fault";
+import type { FaultBounds } from "../generated/FaultBounds";
+import type { Load } from "../generated/Load";
+import type { Scenario } from "../generated/Scenario";
+import type { TimedFault } from "../generated/TimedFault";
+import { decimal } from "./number";
+import type { Result } from "./result";
+
+/** 障害を起こす時刻の決め方。決めた時刻に起こすか、時刻を変えて何通りか試す。 */
+export type When = "at" | "sweep";
+
+/** 場面の障害 1 つの入力欄。使わないほうの欄も、書かれたまま持つ。 */
+export type FaultDraft = {
+  readonly fault: Fault;
+  readonly when: When;
+  /** 障害を起こす時刻 (秒)。 */
+  readonly time: string;
+  /** 時刻を変えて試す数。 */
+  readonly points: string;
+};
+
+export type SceneDraft = {
+  readonly load: Load;
+  readonly faults: readonly FaultDraft[];
+};
+
+/** 場面と、検査器が調べる障害の回数の上限の、入力欄の中身。 */
+export type ScenesDraft = {
+  readonly scenes: readonly SceneDraft[];
+  readonly crashes: string;
+  readonly storeFailures: string;
+};
+
+/** 場面と上限。`Spec` と batch の入力が、同じ形で持つ。 */
+export type Scenes = {
+  readonly scenarios: Scenario[];
+  readonly faults: FaultBounds;
+};
+
+/** 使わない欄に入れておく値。障害の時刻 (秒) と、試す数。 */
+const UNUSED = { time: "60", points: "8" };
+
+/** 足したばかりの障害。処理役の停止を、60 秒に起こす。 */
+export const NEW_FAULT: FaultDraft = {
+  fault: "processorCrash",
+  when: "at",
+  ...UNUSED,
+};
+
+function faultDraftOf({ fault, at }: TimedFault): FaultDraft {
+  switch (at.kind) {
+    case "at":
+      return { ...UNUSED, fault, when: "at", time: decimal(at.time, 9) };
+    case "sweep":
+      return { ...UNUSED, fault, when: "sweep", points: decimal(at.points, 9) };
+  }
+}
+
+/** 場面と上限を、入力欄の中身にする。 */
+export function scenesDraftOf({ scenarios, faults }: Scenes): ScenesDraft {
+  return {
+    scenes: scenarios.map((scenario) => ({
+      load: scenario.load,
+      faults: scenario.faults.map(faultDraftOf),
+    })),
+    crashes: decimal(faults.processor_crashes, 9),
+    storeFailures: decimal(faults.store_failures, 9),
+  };
+}
+
+/** 有限の数として読めなければ `undefined`。空の欄も読めない。 */
+function numberOf(written: string): number | undefined {
+  const value = Number(written);
+  return written.trim() === "" || !Number.isFinite(value) ? undefined : value;
+}
+
+/** エンジンが返す誤りの場所と同じ書き方の、場面の中の場所。 */
+export const scenePath = {
+  load: (scene: number) => `scenarios[${decimal(scene, 0)}].load`,
+  faults: (scene: number) => `scenarios[${decimal(scene, 0)}].faults`,
+  at: (scene: number, fault: number) =>
+    `${scenePath.faults(scene)}[${decimal(fault, 0)}].at`,
+  points: (scene: number, fault: number) =>
+    `${scenePath.at(scene, fault)}.points`,
+  crashes: "faults.processor_crashes",
+  storeFailures: "faults.store_failures",
+} as const;
+
+/** 場面の編集欄が、その下に誤りを出せる場所か。場面の並び全体の誤り (`scenarios`) は含めない。 */
+export function isScenePath(path: string): boolean {
+  return (
+    /^scenarios\[\d+\]\.(load|faults(\[\d+\]\.at(\.points)?)?)$/.test(path) ||
+    path === scenePath.crashes ||
+    path === scenePath.storeFailures
+  );
+}
+
+/**
+ * 入力欄の中身を、場面と上限にする。
+ *
+ * 数として読めない欄があれば、その場所を並べて断る。値の範囲は見ない。範囲はエンジンが答える。
+ */
+export function scenesOf(
+  draft: ScenesDraft,
+): Result<Scenes, readonly string[]> {
+  const unreadable: string[] = [];
+  const read = (written: string, path: string): number => {
+    const value = numberOf(written);
+    if (value === undefined) {
+      unreadable.push(path);
+    }
+    return value ?? 0;
+  };
+  const faults: FaultBounds = {
+    processor_crashes: read(draft.crashes, scenePath.crashes),
+    store_failures: read(draft.storeFailures, scenePath.storeFailures),
+  };
+  const scenarios = draft.scenes.map((scene, sceneIndex): Scenario => ({
+    load: scene.load,
+    faults: scene.faults.map(({ fault, when, time, points }, index) => ({
+      fault,
+      at:
+        when === "at"
+          ? { kind: "at", time: read(time, scenePath.at(sceneIndex, index)) }
+          : {
+              kind: "sweep",
+              points: read(points, scenePath.points(sceneIndex, index)),
+            },
+    })),
+  }));
+  return unreadable.length > 0
+    ? { kind: "err", error: unreadable }
+    : { kind: "ok", value: { scenarios, faults } };
+}
+
+/** 2 つの入力欄の中身が、同じ場面と上限を表すか。使わない欄の違いは数えない。 */
+export function sameScenes(before: ScenesDraft, now: ScenesDraft): boolean {
+  const [a, b] = [scenesOf(before), scenesOf(now)];
+  return a.kind === "ok" && b.kind === "ok"
+    ? JSON.stringify(a.value) === JSON.stringify(b.value)
+    : JSON.stringify(before) === JSON.stringify(now);
+}

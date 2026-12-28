@@ -38,6 +38,8 @@ mod defaults {
             idempotent_write: true,
             ack_before_write: false,
             varying_service: false,
+            scenarios: None,
+            faults: None,
         });
         Spec::from(&spec.expect("規則を満たす"))
     }
