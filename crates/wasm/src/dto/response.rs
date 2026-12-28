@@ -88,6 +88,10 @@ pub enum Violation {
     TooManySweepRuns,
     /// 始めに全量がある構成で、届ける回数が多すぎる。
     TooMuchWork,
+    /// 障害の回数の上限が大きすぎる。種類ごとに 16 回まで。
+    TooManyFaults,
+    /// SLO が多すぎる。16 個まで。
+    TooManySlos,
     /// この項目を知らない。書き間違えた項目を黙って捨てると、書いたつもりの値が使われない (ADR-0047)。
     UnknownField,
 }

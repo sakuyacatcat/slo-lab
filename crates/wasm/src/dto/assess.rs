@@ -153,7 +153,7 @@ pub enum Observed {
     Unsteady {
         reason: Unsteady,
     },
-    /// 2 回以上書き込まれた Item の数。判定には使わない。
+    /// 2 回目からの書き込みの数。判定には使わない。
     Duplicates {
         count: u32,
     },

@@ -550,7 +550,7 @@ mod validate {
         };
 
         /// どれも、ほかの項目が既定のままなら、受理範囲の上限まで書ける。
-        const COUNTS: [Field; 5] = [
+        const COUNTS: [Field; 3] = [
             Field {
                 path: "stage.pool.replicas",
                 out_of_range: OutOfRange::Count,
@@ -583,6 +583,10 @@ mod validate {
                     ..backlog()
                 },
             },
+        ];
+
+        /// 障害の回数の上限。型は 100 万まで受け入れるが、調べられる数の上限 (16) が先に効く (ADR-0059)。
+        const BOUNDS: [Field; 2] = [
             Field {
                 path: "faults.processor_crashes",
                 out_of_range: OutOfRange::Count,
@@ -633,7 +637,7 @@ mod validate {
         fn every_field_rejects(number: f64) {
             rejects(&ATTEMPTS, number);
             rejects(&POINTS, number);
-            for field in &COUNTS {
+            for field in COUNTS.iter().chain(&BOUNDS) {
                 rejects(field, number);
             }
         }
@@ -671,6 +675,43 @@ mod validate {
                 accepts(field, 1.0);
                 accepts(field, 1_000_000.0);
             }
+        }
+
+        /// 障害の回数の上限は、0 回から 16 回まで書ける。17 回からは、型の範囲の中でも、多すぎると断る。
+        /// 検査器の状態の数と、場面に書ける障害の数が、この数で増えるからである (ADR-0059)。
+        #[test]
+        fn 境界値_障害の回数の上限が0と16と17と1000000_なら_ok_と_ok_と多すぎると多すぎる() {
+            for field in &BOUNDS {
+                accepts(field, 0.0);
+                accepts(field, 16.0);
+                for number in [17.0, 1_000_000.0] {
+                    assert_eq!(
+                        errors(&(field.with)(number)),
+                        [error(field.path, Violation::TooManyFaults)],
+                        "{number}"
+                    );
+                }
+                rejects(field, 1_000_001.0);
+            }
+        }
+
+        /// SLO は 16 個まで書ける。シミュレーターは、成功のたびに、SLO を 1 つずつ見る (ADR-0059)。
+        #[test]
+        fn 境界値_slo_が16個と17個_なら_ok_と多すぎる() {
+            let with = |slos: usize| {
+                let mut spec = open();
+                spec.slos = vec![
+                    raw::Slo::Latency {
+                        threshold: 0.3,
+                        objective: 0.99,
+                    };
+                    slos
+                ];
+                spec.scenarios = vec![scenario(Load::Normal, &[])];
+                spec
+            };
+            assert_eq!(errors(&with(16)), []);
+            assert_eq!(errors(&with(17)), [error("slos", Violation::TooManySlos)]);
         }
 
         /// 点の数は、1 つの場面で試せる組の数の上限 (64) まで書ける。

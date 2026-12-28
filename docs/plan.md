@@ -40,6 +40,7 @@
 | P20 | `feat(assess): mix normal and peak in the estimate` | P18 | |
 | P21 | `fix(assess): overload the observation cannot see` | P20 | |
 | P22 | `fix(sim): batch answers found by the adversarial review` | P21 | |
+| P23 | `fix(wasm): limits and misread inputs` | P22 | |
 | H1 | `chore(issue): forms, draft check, interview skill` | P4 | skill のコピーは運用者がする |
 
 H1 は製品の段階の外にある。P4 のあとなら、いつ入れてもよい。P5 以降とは触るファイルが重ならない。
@@ -78,6 +79,7 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 | P20 | `crates/model/`、`crates/assess/`、`crates/wasm/`、`crates/*/tests/`、`fixtures/`、`web/`、`README.md`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
 | P21 | `crates/sim/`、`crates/assess/`、`crates/wasm/`、`crates/*/tests/`、`fixtures/`、`web/`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
 | P22 | `crates/sim/`、`crates/assess/`、`crates/template/`、`crates/*/tests/`、`fixtures/`、`web/`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
+| P23 | `crates/model/`、`crates/wasm/`、`crates/*/tests/`、`web/`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
 | H1 | `issue/`、`.github/ISSUE_TEMPLATE/`、`.claude/skills/issue/`、`Makefile`、`.github/workflows/ci.yml` の issue job、`docs/adr/`、`docs/plan.md` |
 
 ## 検証の約束
@@ -450,5 +452,18 @@ Completion は、最悪の場合に間に合うかだけを答えていた。目
 - [x] 実物 2: 手で計算できる構成で、確率の見積もりが目標ちょうどなら「満たす」、少し上なら「満たさない」なら合格。合格した
 - [x] 実物 3: 間隔が担当分を割り切らない batch の仕事の量が、全量と等しければ合格。性質テストで確かめた。合格した
 - [x] 変異テスト: 見逃しが 0 なら合格。変えた 4 つのファイルの 182 個のうち、1 個を見逃した。`Sweep` の終わりの時刻を特別に扱う分岐である。分岐のない計算に書き直して、0 にした
+
+## P23 `fix(wasm): limits and misread inputs`
+
+敵対レビューが入力の境界で再現した問題を直す。検証を通るのに答えが返らない入力と、書いたとおりには読んでいない入力である。判断は ADR-0059 にある。
+
+- [x] 待つ相手: P22
+- [x] 作るもの: 障害の回数の上限と SLO の数の上限、知らない項目の検査の直し、Web の入力欄の割り算の端数の直し
+- [x] 見える結果: 障害の回数の上限を 100 万回にした構成は、検査器に 37 秒かかっていた。「障害の回数の上限が大きすぎる」と、0.1 秒で断る
+- [x] 単体: P9 と同じ規則。Rust は 622 件、Vitest は 294 件、ブラウザのテストは 70 件
+- [x] 実物 1: 担当が再現した、答えが返らない 3 つの入力が、1 秒以内に断られれば合格。どれも 0.1 秒だった。合格した
+- [x] 性能: 指標は、上限ちょうどの構成を、実物の Wasm で走らせる時間。node で測る。9 秒を超えたら失敗 (ADR-0038 のいちばん重い構成の時間)。検査器は 2.0 秒、所見は 2.7 秒だった
+- [x] 実物 2: 画面の入力欄に 99.9 と書いて、0.999 が渡れば合格。合格した
+- [x] 変異テスト: 見逃しが 0 なら合格。変えた 2 つのファイルの 97 個のうち、61 個でテストが落ち、36 個はコンパイルできなかった。見逃しは 0 だった
 
 ---

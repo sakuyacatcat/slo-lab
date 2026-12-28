@@ -13,4 +13,6 @@ export type Violation =
   | { kind: "tooManyScenarios" }
   | { kind: "tooManySweepRuns" }
   | { kind: "tooMuchWork" }
+  | { kind: "tooManyFaults" }
+  | { kind: "tooManySlos" }
   | { kind: "unknownField" };

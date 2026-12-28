@@ -519,6 +519,8 @@ impl From<model::Violation> for Violation {
             model::Violation::TooManyScenarios => Violation::TooManyScenarios,
             model::Violation::TooManySweepRuns => Violation::TooManySweepRuns,
             model::Violation::TooMuchWork => Violation::TooMuchWork,
+            model::Violation::TooManyFaults => Violation::TooManyFaults,
+            model::Violation::TooManySlos => Violation::TooManySlos,
         }
     }
 }

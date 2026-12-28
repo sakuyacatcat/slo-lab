@@ -26,6 +26,10 @@ pub enum Violation {
     TooManySweepRuns,
     /// `Workload::Backlog` の全場面で届ける回数が、走らせられる数を超える。
     TooMuchWork,
+    /// 障害の回数の上限が、調べられる数を超える (ADR-0059)。
+    TooManyFaults,
+    /// SLO の数が、測れる数を超える (ADR-0059)。
+    TooManySlos,
 }
 
 /// 項目の場所。`scenarios[2].faults[0].at` の形で表示する。
