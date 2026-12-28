@@ -194,6 +194,62 @@ mod batch_spec {
             );
         }
 
+        /// 目標と頻度は、書いた入力だけが持つ (ADR-0048)。書かなければ、応答の入力にも、構成にも現れない。
+        #[test]
+        fn デシジョンテーブル_目標と頻度を書かない_null_と書く_なら_応答の入力にも構成にも項目がない()
+         {
+            let mut null = input();
+            null["on_time"] = json!(null);
+            null["faults_per_year"] = json!(null);
+            for given in [input(), null] {
+                let response = response(&given);
+                assert_eq!(response["kind"], "ok");
+                assert_eq!(response["value"]["input"], input());
+                assert_eq!(
+                    response["value"]["spec"]["slos"],
+                    json!([{ "kind": "completion", "deadline": 200.0 }])
+                );
+                assert_eq!(response["value"]["spec"].get("faults_per_year"), None);
+            }
+        }
+
+        #[test]
+        fn 同値分割_目標を0_99_頻度を年に12回と0_5回と書く_なら_構成の_slo_と頻度に同じ値があり応答の入力も同じ()
+         {
+            let mut given = input();
+            given["on_time"] = json!(0.99);
+            given["faults_per_year"] = json!({ "processor_crashes": 12.0, "store_failures": 0.5 });
+            let response = response(&given);
+            assert_eq!(response["kind"], "ok");
+            assert_eq!(response["value"]["input"], given);
+            assert_eq!(
+                response["value"]["spec"]["slos"],
+                json!([{ "kind": "completion", "deadline": 200.0, "on_time": 0.99 }])
+            );
+            assert_eq!(
+                response["value"]["spec"]["faults_per_year"],
+                given["faults_per_year"]
+            );
+        }
+
+        /// 中身は、`Spec` の検証が確かめる。誤りの場所は、`Spec` の中の場所である。
+        #[test]
+        fn デシジョンテーブル_目標が百分率の99で頻度が負_なら_構成の中の場所で範囲の外() {
+            let mut given = input();
+            given["on_time"] = json!(99.0);
+            given["faults_per_year"] = json!({ "processor_crashes": -1.0, "store_failures": 0.0 });
+            assert_eq!(
+                response(&given)["error"]["errors"],
+                json!([
+                    { "path": "slos[0].on_time", "violation": { "kind": "outOfRange", "expected": "ratio" } },
+                    {
+                        "path": "faults_per_year.processor_crashes",
+                        "violation": { "kind": "outOfRange", "expected": "perYear" },
+                    },
+                ])
+            );
+        }
+
         /// 知らない項目は、場所つきで断る (ADR-0047)。入力の誤りと一緒に返す。
         #[test]
         fn デシジョンテーブル_知らない項目を書く_場面の中に書く_範囲の外の値と一緒に書く_なら_場所つきの誤り()
@@ -272,6 +328,7 @@ mod batch_spec {
                 "varying-service",
                 "without-new-fields",
                 "with-scenes",
+                "with-frequencies",
             ] {
                 let input = read(&format!("batch/{name}/input.json"));
                 let output = slo_wasm::batch_spec(&input);
@@ -351,7 +408,8 @@ mod batch_spec {
         use proptest::option;
         use proptest::prelude::*;
         use slo_wasm::dto::{
-            BatchInput, Fault, FaultBounds, FaultTime, Load, Number, Scenario, TimedFault,
+            BatchInput, Fault, FaultBounds, FaultTime, FaultsPerYear, Load, Number, Scenario,
+            TimedFault,
         };
 
         use crate::shared::config;
@@ -407,6 +465,8 @@ mod batch_spec {
                 (idempotent_write, ack_before_write, varying_service) in any::<(bool, bool, bool)>(),
                 scenarios in option::of(collection::vec(scenario(), 0..3)),
                 faults in option::of(bounds()),
+                on_time in option::of(finite()),
+                rates in option::of((finite(), finite())),
             ) {
                 let input = BatchInput {
                     records,
@@ -422,6 +482,11 @@ mod batch_spec {
                     varying_service,
                     scenarios,
                     faults,
+                    on_time,
+                    faults_per_year: rates.map(|(processor_crashes, store_failures)| FaultsPerYear {
+                        processor_crashes,
+                        store_failures,
+                    }),
                 };
                 let json = serde_json::to_string(&input).expect("input is JSON");
                 prop_assert_eq!(serde_json::from_str::<BatchInput>(&json).ok(), Some(input));

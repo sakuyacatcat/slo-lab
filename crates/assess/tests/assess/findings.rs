@@ -42,7 +42,10 @@ mod 三つの性質と処理能力と_slo_の順に所見を並べる {
     #[test]
     fn 同値分割_開始時刻に全量がある構成に_completion_なら_処理能力の所見がない() {
         let mut spec = backlog(2);
-        spec.slos = vec![raw::Slo::Completion { deadline: 2_000.0 }];
+        spec.slos = vec![raw::Slo::Completion {
+            deadline: 2_000.0,
+            on_time: None,
+        }];
         spec.scenarios = vec![scene(Load::Backlog)];
         let spec = validated(&spec);
         let run = finished(within(counts(2, 2), &[]), Completion::At(seconds(1_100.0)));
@@ -1168,7 +1171,10 @@ mod どの場面でも全_item_が期限までに成功して終わるなら_com
 
     fn findings_of(runs: &[Simulated]) -> Vec<Finding> {
         let mut spec = backlog(2);
-        spec.slos = vec![raw::Slo::Completion { deadline: DEADLINE }];
+        spec.slos = vec![raw::Slo::Completion {
+            deadline: DEADLINE,
+            on_time: None,
+        }];
         spec.scenarios = runs.iter().map(|_| scene(Load::Backlog)).collect();
         spec.scenarios.push(scene(Load::Backlog));
         let spec = validated(&spec);
@@ -1242,5 +1248,303 @@ mod どの場面でも全_item_が期限までに成功して終わるなら_com
     #[test]
     fn 境界値_結果が0件_なら_所見を作らない() {
         assert_eq!(findings_of(&[]).len(), 3);
+    }
+}
+
+mod 目標の割合と障害の頻度が書いてあれば_期限に間に合う確率を見積もって_completion_を判定する {
+    use slo_assess::{Estimate, Finding, Verdict, findings};
+    use slo_model::Load;
+    use slo_model::unvalidated as raw;
+    use slo_sim::{Completion, Simulated};
+
+    use crate::setup::{
+        CRASH, STORE, all_hold, backlog, counts, estimates, failing, scene, scene_verdicts,
+        seconds, slo_finding, validated,
+    };
+
+    /// 実行は 1,000 に始まる。障害がなければ 32,536 に終わり、長さは 31,536 秒。1 年の 1,000 分の 1 である。
+    /// 年に 100 回の障害は、実行のあいだに 0.1 回起きる。期限は 40,000。
+    const END: f64 = 32_536.0;
+    const DEADLINE: f64 = 40_000.0;
+    const LATE: f64 = 40_000.5;
+
+    fn at(time: f64) -> Completion {
+        Completion::At(seconds(time))
+    }
+
+    /// 完了が `worst` で、時刻ごとの完了が `swept` の実行。
+    fn run(worst: Completion, swept: &[Completion]) -> Simulated {
+        Simulated::Backlog {
+            counts: counts(2, 2),
+            completion: worst,
+            worst_fault_times: Vec::new(),
+            swept: swept.to_vec(),
+        }
+    }
+
+    fn sweep(fault: slo_model::Fault, points: f64) -> raw::Scenario {
+        raw::Scenario {
+            load: Load::Backlog,
+            faults: vec![raw::TimedFault {
+                fault,
+                at: raw::FaultTime::Sweep { points },
+            }],
+        }
+    }
+
+    fn finding(
+        on_time: Option<f64>,
+        rates: Option<(f64, f64)>,
+        scenarios: Vec<raw::Scenario>,
+        runs: &[Simulated],
+    ) -> Finding {
+        let mut spec = backlog(2);
+        spec.faults.store_failures = 1.0;
+        spec.slos = vec![raw::Slo::Completion {
+            deadline: DEADLINE,
+            on_time,
+        }];
+        spec.faults_per_year =
+            rates.map(|(processor_crashes, store_failures)| raw::FaultsPerYear {
+                processor_crashes,
+                store_failures,
+            });
+        spec.scenarios = scenarios;
+        let spec = validated(&spec);
+        slo_finding(findings(&spec, &all_hold(&spec), runs))
+    }
+
+    /// 障害なし、停止を 4 つの時刻で、Store の障害を 4 つの時刻で試す。
+    /// 停止は 4 つのうち 2 つ、Store の障害は 4 つのうち 1 つが、期限に間に合わない。
+    fn three(on_time: Option<f64>, rates: Option<(f64, f64)>) -> Finding {
+        finding(
+            on_time,
+            rates,
+            vec![scene(Load::Backlog), sweep(CRASH, 4.0), sweep(STORE, 4.0)],
+            &[
+                run(at(END), &[]),
+                run(at(LATE), &[at(END), at(DEADLINE), at(LATE), at(LATE)]),
+                run(at(LATE), &[at(END), at(END), at(END), Completion::Never]),
+            ],
+        )
+    }
+
+    /// 見積もりの数を、小数点以下 9 桁まで比べる。
+    fn on_time(finding: &Finding) -> Vec<(i64, i64, i64, Verdict)> {
+        let round = |number: f64| format!("{:.0}", number * 1e9).parse::<i64>().expect("整数");
+        estimates(finding)
+            .into_iter()
+            .map(|(load, estimate, verdict)| {
+                assert_eq!(load, Load::Backlog);
+                let Estimate::OnTime {
+                    on_time,
+                    objective,
+                    faults,
+                } = estimate
+                else {
+                    panic!("間に合う確率の見積もりが出る: {estimate:?}");
+                };
+                (round(on_time), round(objective), round(faults), verdict)
+            })
+            .collect()
+    }
+
+    const MET: Option<Verdict> = Some(Verdict::Met);
+    const NOT_MET: Option<Verdict> = Some(Verdict::NotMet);
+
+    /// 目標か頻度のどちらかがなければ、見積もらない。どの場面でも間に合うことを求める。
+    #[test]
+    fn デシジョンテーブル_目標だけ_頻度だけ_どちらもない_なら_見積もりはなく障害の場面で_not_met() {
+        for (objective, rates) in [
+            (Some(0.5), None),
+            (None, Some((100.0, 200.0))),
+            (None, None),
+        ] {
+            let finding = three(objective, rates);
+            assert_eq!(estimates(&finding), [], "{objective:?} {rates:?}");
+            assert_eq!(scene_verdicts(&finding), [MET, NOT_MET, NOT_MET]);
+            assert_eq!(finding.verdict, Verdict::NotMet);
+        }
+    }
+
+    /// 停止は実行のあいだに 0.1 回、Store の障害は 0.2 回。間に合わない確率は、0.1 × 2/4 + 0.2 × 1/4 = 0.1 に、
+    /// 2 回以上起きる分の 0.3 × 0.3 ÷ 2 = 0.045 を足した 0.145 以下。間に合う確率は 0.855 以上。
+    #[test]
+    fn 境界値_間に合う確率の見積もりが0_855で目標が0_855と0_856_なら_met_と_not_met() {
+        for (objective, verdict) in [(0.855, Verdict::Met), (0.856, Verdict::NotMet)] {
+            let finding = three(Some(objective), Some((100.0, 200.0)));
+            let objective_scaled = if verdict == Verdict::Met {
+                855_000_000
+            } else {
+                856_000_000
+            };
+            assert_eq!(
+                on_time(&finding),
+                [(855_000_000, objective_scaled, 300_000_000, verdict)]
+            );
+            assert_eq!(finding.verdict, verdict);
+        }
+    }
+
+    /// 最悪の時刻に起きたら間に合わない場面は、完了を見せるだけにする。障害のない場面は、判定に使う。
+    #[test]
+    fn 同値分割_見積もる構成_なら_障害の場面は判定に使わず障害のない場面だけを判定する() {
+        let finding = three(Some(0.5), Some((100.0, 200.0)));
+        assert_eq!(scene_verdicts(&finding), [MET, None, None]);
+        assert_eq!(finding.verdict, Verdict::Met);
+        assert_eq!(finding.assumptions, []);
+    }
+
+    /// 頻度が 0 なら、障害は起きない。障害の場面は要らない。障害のない実行が間に合えば、確率は 1 である。
+    #[test]
+    fn 境界値_頻度がどちらも0で障害のない場面だけ_なら_確率1で障害の見込み0回() {
+        let finding = finding(
+            Some(1.0),
+            Some((0.0, 0.0)),
+            vec![scene(Load::Backlog)],
+            &[run(at(END), &[])],
+        );
+        assert_eq!(
+            on_time(&finding),
+            [(1_000_000_000, 1_000_000_000, 0, Verdict::Met)]
+        );
+    }
+
+    /// 障害のない実行が期限を過ぎるか、終わらなければ、間に合う実行はない。
+    #[test]
+    fn デシジョンテーブル_障害のない実行が期限を過ぎる_終わらない_なら_確率0で_not_met() {
+        for (fault_free, faults) in [(at(LATE), 100_000_000), (Completion::Never, 0)] {
+            let finding = finding(
+                Some(0.5),
+                Some((100.0, 0.0)),
+                vec![scene(Load::Backlog), sweep(CRASH, 2.0)],
+                &[
+                    run(fault_free, &[]),
+                    run(fault_free, &[fault_free, fault_free]),
+                ],
+            );
+            assert_eq!(scene_verdicts(&finding), [NOT_MET, None]);
+            // 終わらない実行には長さがないので、障害の見込みは数えない。期限を過ぎた実行の長さは 39,000.5 秒。
+            let estimates = on_time(&finding);
+            assert_eq!(estimates.len(), 1);
+            let (probability, _, expected_faults, verdict) = estimates[0];
+            assert_eq!((probability, verdict), (0, Verdict::NotMet));
+            if faults == 0 {
+                assert_eq!(expected_faults, 0);
+            } else {
+                assert!(expected_faults > faults, "{expected_faults}");
+            }
+            assert_eq!(finding.verdict, Verdict::NotMet);
+        }
+    }
+
+    /// 頻度のある障害の、間に合わない割合が読めない。`Sweep` で試す場面がない、時刻を決めた場面しかない、
+    /// 2 つの障害を重ねた場面しかない、時刻ごとの完了がない、障害のない場面がない。
+    #[test]
+    fn デシジョンテーブル_間に合わない割合か実行の長さが読めない5通り_なら_unknown_で_undetermined()
+    {
+        let both = raw::Scenario {
+            load: Load::Backlog,
+            faults: [CRASH, STORE]
+                .into_iter()
+                .map(|fault| raw::TimedFault {
+                    fault,
+                    at: raw::FaultTime::Sweep { points: 2.0 },
+                })
+                .collect(),
+        };
+        let early = || run(at(END), &[]);
+        let swept = || run(at(END), &[at(END), at(END)]);
+        for (label, scenarios, runs) in [
+            ("場面なし", vec![scene(Load::Backlog)], vec![early()]),
+            (
+                "時刻を決めた場面",
+                vec![scene(Load::Backlog), failing(Load::Backlog, CRASH, 1_500.0)],
+                vec![early(), early()],
+            ),
+            (
+                "重ねた場面",
+                vec![scene(Load::Backlog), both],
+                vec![early(), swept()],
+            ),
+            (
+                "時刻ごとの完了なし",
+                vec![scene(Load::Backlog), sweep(CRASH, 2.0)],
+                vec![early(), early()],
+            ),
+            ("障害のない場面なし", vec![sweep(CRASH, 2.0)], vec![swept()]),
+        ] {
+            let finding = finding(Some(0.5), Some((100.0, 0.0)), scenarios, &runs);
+            assert_eq!(
+                estimates(&finding),
+                [(Load::Backlog, Estimate::Unknown, Verdict::Undetermined)],
+                "{label}"
+            );
+            assert_eq!(finding.verdict, Verdict::Undetermined, "{label}");
+        }
+    }
+
+    /// 同じ障害を試す場面がいくつかあれば、間に合わない割合の大きいほうを使う。
+    #[test]
+    fn 同値分割_停止を試す場面が2つで間に合わない割合が4分の1と4分の3_なら_4分の3で数える() {
+        let quarter = run(at(LATE), &[at(END), at(END), at(END), at(LATE)]);
+        let three_quarters = run(at(LATE), &[at(LATE), at(END), at(LATE), at(LATE)]);
+        for runs in [
+            [run(at(END), &[]), quarter.clone(), three_quarters.clone()],
+            [run(at(END), &[]), three_quarters, quarter],
+        ] {
+            let finding = finding(
+                Some(0.5),
+                Some((100.0, 0.0)),
+                vec![scene(Load::Backlog), sweep(CRASH, 4.0), sweep(CRASH, 4.0)],
+                &runs,
+            );
+            // 1 − 0.1 × 3/4 − 0.1 × 0.1 ÷ 2 = 0.92
+            assert_eq!(
+                on_time(&finding),
+                [(920_000_000, 500_000_000, 100_000_000, Verdict::Met)]
+            );
+        }
+    }
+
+    /// 障害が実行のあいだに何回も起きる頻度では、2 回以上起きる分だけで 1 を超える。確率は 0 を下回らない。
+    #[test]
+    fn 境界値_停止が実行のあいだに2回起きる頻度_なら_確率は0() {
+        let finding = finding(
+            Some(0.5),
+            Some((2_000.0, 0.0)),
+            vec![scene(Load::Backlog), sweep(CRASH, 2.0)],
+            &[run(at(END), &[]), run(at(END), &[at(END), at(END)])],
+        );
+        assert_eq!(
+            on_time(&finding),
+            [(0, 500_000_000, 2_000_000_000, Verdict::NotMet)]
+        );
+    }
+
+    /// 障害のない場面がいくつかあれば、いちばん遅い完了を、実行の長さにする。
+    #[test]
+    fn 同値分割_障害のない場面が2つで完了が32536と16768_なら_長いほうで障害の見込みを数える() {
+        for completions in [[at(END), at(16_768.0)], [at(16_768.0), at(END)]] {
+            let finding = finding(
+                Some(0.5),
+                Some((100.0, 0.0)),
+                vec![
+                    scene(Load::Backlog),
+                    scene(Load::Backlog),
+                    sweep(CRASH, 2.0),
+                ],
+                &[
+                    run(completions[0], &[]),
+                    run(completions[1], &[]),
+                    run(at(END), &[at(END), at(END)]),
+                ],
+            );
+            // 間に合わない時刻はない。2 回以上起きる分の 0.1 × 0.1 ÷ 2 = 0.005 だけを引く。
+            assert_eq!(
+                on_time(&finding),
+                [(995_000_000, 500_000_000, 100_000_000, Verdict::Met)]
+            );
+        }
     }
 }

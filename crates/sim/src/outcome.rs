@@ -17,6 +17,9 @@ pub enum Simulated {
         /// `Sweep` の障害ごとに 1 つ、場面に書いた順。完了がいちばん遅くなった組の、障害の時刻。
         /// 同じ遅さの組がいくつもあれば、先に試した組。`Sweep` がなければ空。
         worst_fault_times: Vec<Seconds>,
+        /// `Sweep` の時刻の組ごとの完了。試した順。障害の時刻を、実行のあいだに等しく散らした結果である。
+        /// `Sweep` がないか、障害なしでも完了しなければ空。
+        swept: Vec<Completion>,
     },
 }
 

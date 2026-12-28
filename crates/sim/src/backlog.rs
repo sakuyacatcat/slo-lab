@@ -19,6 +19,7 @@ pub(crate) fn simulate(
             completed_at: (counts.succeeded == counts.arrivals).then_some(driver.last_success()),
             counts,
             swept_at: Vec::new(),
+            each: Vec::new(),
         }
     };
 
@@ -52,13 +53,16 @@ pub(crate) fn simulate(
             .filter_map(|&at| Seconds::try_new(at).ok())
             .collect(),
         counts: finished.counts,
-        completion: finished.completed_at.map_or(Completion::Never, |at| {
-            match Seconds::try_new(at) {
-                Ok(at) => Completion::At(at),
-                Err(_) => Completion::AfterMaxSeconds,
-            }
-        }),
+        completion: completion(finished.completed_at),
+        swept: finished.each.into_iter().map(completion).collect(),
     }
+}
+
+fn completion(completed_at: Option<f64>) -> Completion {
+    completed_at.map_or(Completion::Never, |at| match Seconds::try_new(at) {
+        Ok(at) => Completion::At(at),
+        Err(_) => Completion::AfterMaxSeconds,
+    })
 }
 
 struct Finished {
@@ -67,6 +71,8 @@ struct Finished {
     completed_at: Option<f64>,
     /// この結果を出した、`Sweep` の障害の時刻。`swept` と同じ順。
     swept_at: Vec<f64>,
+    /// `Sweep` の時刻の組ごとの、完了の時刻。試した順。`Sweep` のない実行では空。
+    each: Vec<Option<f64>>,
 }
 
 /// `swept` の障害の時刻のすべての組を試し、数ごとに最悪の値を採る。
@@ -77,7 +83,9 @@ fn worst(
     span: (f64, f64),
 ) -> Finished {
     let Some((&(fault, points), rest)) = swept.split_first() else {
-        return run(placed);
+        let mut finished = run(placed);
+        finished.each = vec![finished.completed_at];
+        return finished;
     };
     let (start, end) = span;
     let at_point = |point: u32| {
@@ -107,6 +115,7 @@ fn worse(a: Finished, b: Finished) -> Finished {
         counts: worse_counts(&a.counts, &b.counts),
         completed_at: a.completed_at.zip(b.completed_at).map(|(a, b)| a.max(b)),
         swept_at: if b_is_later { b.swept_at } else { a.swept_at },
+        each: [a.each, b.each].concat(),
     }
 }
 

@@ -142,7 +142,10 @@ mod 構造の検査が通っても時間の設定で失う構成を仮定の破�
             service: raw::ServiceTime::Fixed(1_000_000.0 / 3.0 / 30.0),
         };
         spec.faults.store_failures = 0.0;
-        spec.slos = vec![raw::Slo::Completion { deadline: 21_600.0 }];
+        spec.slos = vec![raw::Slo::Completion {
+            deadline: 21_600.0,
+            on_time: None,
+        }];
         spec.scenarios = vec![scene(Load::Backlog)];
         let spec = validated(&spec);
         let findings = assess(&spec, 1, Limits::browser(&spec));
@@ -185,7 +188,10 @@ mod 構造の検査が通っても時間の設定で失う構成を仮定の破�
         };
         spec.stage.store.idempotent_effect = true;
         spec.faults.store_failures = 0.0;
-        spec.slos = vec![raw::Slo::Completion { deadline: 21_600.0 }];
+        spec.slos = vec![raw::Slo::Completion {
+            deadline: 21_600.0,
+            on_time: None,
+        }];
         let sweep = raw::TimedFault {
             fault: slo_model::Fault::ProcessorCrash,
             at: raw::FaultTime::Sweep { points: 8.0 },

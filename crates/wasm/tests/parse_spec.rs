@@ -40,6 +40,34 @@ mod defaults {
             varying_service: false,
             scenarios: None,
             faults: None,
+            on_time: None,
+            faults_per_year: None,
+        });
+        Spec::from(&spec.expect("規則を満たす"))
+    }
+
+    /// `batch` から checkpoint を外し、目標と頻度を書いた構成。99% の実行が期限に間に合うことを求め、Worker は年に 12 回止まる。
+    /// checkpoint がないので、遅い時刻に止まると、期限を過ぎる。
+    pub fn batch_with_frequencies() -> Spec {
+        let spec = batch_spec(BatchInput {
+            records: Records::try_new(1_000_000).unwrap(),
+            workers: count(3),
+            records_per_second: rate(30.0),
+            checkpoint_interval: None,
+            start: seconds(1_800.0),
+            deadline: seconds(21_600.0),
+            visibility_timeout: None,
+            max_attempts: Attempts::try_new(5).unwrap(),
+            idempotent_write: true,
+            ack_before_write: false,
+            varying_service: false,
+            scenarios: None,
+            faults: None,
+            on_time: Some(0.99),
+            faults_per_year: Some(slo_model::unvalidated::FaultsPerYear {
+                processor_crashes: 12.0,
+                store_failures: 0.0,
+            }),
         });
         Spec::from(&spec.expect("規則を満たす"))
     }
@@ -163,7 +191,8 @@ mod property {
                 threshold,
                 objective,
             }),
-            any::<f64>().prop_map(|deadline| Slo::Completion { deadline }),
+            (any::<f64>(), proptest::option::of(any::<f64>()))
+                .prop_map(|(deadline, on_time)| Slo::Completion { deadline, on_time }),
         ]
     }
 
@@ -628,7 +657,7 @@ mod dto_spec {
         use std::path::Path;
         use std::{env, fs};
 
-        use crate::defaults::{batch, web};
+        use crate::defaults::{batch, batch_with_frequencies, web};
 
         /// 既定の Web に、障害の頻度を書いた構成。App の停止は年に 12 回、DB の障害は年に 2 回。
         fn web_with_frequencies() -> slo_wasm::dto::Spec {
@@ -650,6 +679,7 @@ mod dto_spec {
                 ("default-web", web()),
                 ("default-batch", batch()),
                 ("web-with-frequencies", web_with_frequencies()),
+                ("batch-with-frequencies", batch_with_frequencies()),
             ] {
                 let input = serde_json::to_string_pretty(&spec).expect("spec is JSON");
                 let value = serde_json::to_string(&spec).expect("spec is JSON");

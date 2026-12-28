@@ -3,4 +3,11 @@
 export type Slo =
   | { kind: "availability"; objective: number; window: number }
   | { kind: "latency"; threshold: number; objective: number }
-  | { kind: "completion"; deadline: number };
+  | {
+      kind: "completion";
+      deadline: number;
+      /**
+       * 期限に間に合う実行の割合の目標。書かなければ、どの場面でも間に合うことを求める。書かないときは、JSON にも出さない。
+       */
+      on_time?: number;
+    };

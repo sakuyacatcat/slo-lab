@@ -110,9 +110,21 @@ pub enum Workload {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Slo {
-    Availability { objective: f64, window: f64 },
-    Latency { threshold: f64, objective: f64 },
-    Completion { deadline: f64 },
+    Availability {
+        objective: f64,
+        window: f64,
+    },
+    Latency {
+        threshold: f64,
+        objective: f64,
+    },
+    Completion {
+        deadline: f64,
+        /// 期限に間に合う実行の割合の目標。書かなければ、どの場面でも間に合うことを求める。書かないときは、JSON にも出さない。
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        on_time: Option<f64>,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]

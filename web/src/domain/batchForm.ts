@@ -1,7 +1,13 @@
 import type { BatchInput } from "../generated/BatchInput";
 import { clock, decimal, secondsOfClock } from "./number";
 import type { Result } from "./result";
-import { type ScenesDraft, scenesDraftOf, scenesOf } from "./scenes";
+import {
+  type ScenesDraft,
+  percentOf,
+  scenePath,
+  scenesDraftOf,
+  scenesOf,
+} from "./scenes";
 
 /** 文字を書く入力欄。画面は、書きかけの文字列のまま持つ (ADR-0004)。 */
 export const BATCH_TEXT_FIELDS = [
@@ -64,10 +70,17 @@ export function batchDraftOf(input: BatchInput): BatchDraft {
     idempotent: input.idempotent_write,
     ackAfterWrite: !input.ack_before_write,
     serviceVaries: input.varying_service,
-    scenes: scenesDraftOf({
-      scenarios: input.scenarios ?? [],
-      faults: input.faults ?? { processor_crashes: 0, store_failures: 0 },
-    }),
+    scenes: scenesDraftOf(
+      {
+        scenarios: input.scenarios ?? [],
+        faults: input.faults ?? { processor_crashes: 0, store_failures: 0 },
+        // 見積もるのは、目標と頻度がどちらも書いてある入力だけである (ADR-0048)。
+        ...(input.on_time !== undefined && input.faults_per_year !== undefined
+          ? { faults_per_year: input.faults_per_year }
+          : {}),
+      },
+      { onTime: input.on_time },
+    ),
   };
 }
 
@@ -107,15 +120,23 @@ export function batchInputOf(
     batchFieldsInUse(draft).map((field) => [field, read(field, draft[field])]),
   );
   const scenes = scenesOf(draft.scenes);
+  // 見積もらないあいだは、目標の欄を読まない。
+  const onTime = draft.scenes.estimate
+    ? percentOf(draft.scenes.onTimePercent)
+    : undefined;
   const unreadable = [
     ...[...numbers]
       .filter(([, value]) => value === undefined)
       .map(([field]) => field),
     ...(scenes.kind === "err" ? scenes.error : []),
+    ...(draft.scenes.estimate && onTime === undefined
+      ? [scenePath.onTime]
+      : []),
   ];
   if (scenes.kind === "err" || unreadable.length > 0) {
     return { kind: "err", error: unreadable };
   }
+  const rates = scenes.value.faults_per_year;
   const number = (field: BatchTextField) => numbers.get(field) ?? 0;
   return {
     kind: "ok",
@@ -133,9 +154,12 @@ export function batchInputOf(
       idempotent_write: draft.idempotent,
       ack_before_write: !draft.ackAfterWrite,
       varying_service: draft.serviceVaries,
-      // batch の入力は、障害の頻度を持たない。Availability は、到着が続く構成にしか書けない。
       scenarios: scenes.value.scenarios,
       faults: scenes.value.faults,
+      // 目標と頻度は、見積もる入力だけが持つ。書かなければ、項目そのものを書かない。
+      ...(onTime !== undefined && rates !== undefined
+        ? { on_time: onTime, faults_per_year: rates }
+        : {}),
     },
   };
 }

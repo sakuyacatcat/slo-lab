@@ -160,9 +160,10 @@ function loadRate(spec: Spec, load: Load): string {
   }
 }
 
-/** 見積もりの前提にした負荷。「ピーク 300 件/秒が続くとして」。 */
+/** 見積もりの前提。到着が続く構成では「ピーク 300 件/秒が続くとして」、batch では「全量 1,000 件の実行 1 回」。 */
 export function estimateLabel(spec: Spec, load: Load): string {
-  return `${loadLabel(load)} ${loadRate(spec, load)}が続くとして`;
+  const label = `${loadLabel(load)} ${loadRate(spec, load)}`;
+  return load === "backlog" ? `${label}の実行 1 回` : `${label}が続くとして`;
 }
 
 /** 障害の頻度からの見積もりを、文にする。 */
@@ -176,10 +177,14 @@ export function estimateText(estimate: Estimate): string {
           : "失敗してよい件数は 0 件";
       return `期間に ${count(failures)} 件を失う見込み (${used})。可用性の見込みは ${decimal(availability * 100, 4)}%`;
     }
+    case "onTime": {
+      const { on_time: onTime, objective, faults } = estimate;
+      return `期限に間に合う確率は ${decimal(onTime * 100, 2)}% 以上 (目標 ${decimal(objective * 100, 4)}%)。実行のあいだに障害が起きる見込みは ${decimal(faults, 4)} 回。2 回以上起きる実行は、間に合わないものとして数える`;
+    }
     case "unbounded":
       return "頻度を入れた障害のあと、失敗が収まらない。見込みの失敗に上限がない";
     case "unknown":
-      return "頻度を入れた障害について、1 回の損失が分からない。その障害だけを 1 回起こす場面が要る";
+      return "頻度を入れた障害について、1 回の影響が分からない。その障害だけを起こす場面と、障害のない場面が要る";
   }
 }
 
@@ -285,18 +290,22 @@ export function computedPair(
 
 /** 見積もりのまとめ。場面の件数のあとに添える。見積もりがなければ、何も添えない。 */
 function estimated(finding: Finding): string {
-  const verdicts = finding.evidence.flatMap((evidence) =>
-    evidence.kind === "estimated" ? [evidence.verdict] : [],
+  const estimates = finding.evidence.flatMap((evidence) =>
+    evidence.kind === "estimated" ? [evidence] : [],
   );
+  const verdicts = estimates.map(({ verdict }) => verdict);
   if (verdicts.length === 0) {
     return "";
   }
+  // 到着が続く構成はエラーバジェットと、batch は目標の割合と比べる。
+  const onTime = estimates.some(({ estimate }) => estimate.kind === "onTime");
   if (verdicts.includes("notMet")) {
-    return "、見積もりは予算を超える";
+    return onTime ? "、見積もりは目標に届かない" : "、見積もりは予算を超える";
   }
-  return verdicts.includes("undetermined")
-    ? "、見積もりは出せない"
-    : "、見積もりは予算に入る";
+  if (verdicts.includes("undetermined")) {
+    return "、見積もりは出せない";
+  }
+  return onTime ? "、見積もりは目標を満たす" : "、見積もりは予算に入る";
 }
 
 /**

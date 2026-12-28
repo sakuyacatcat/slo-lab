@@ -50,6 +50,10 @@ pub struct BatchInput {
     pub scenarios: Option<Vec<raw::Scenario>>,
     /// 検査器が調べる障害の回数の上限。`None` は、Worker の停止 1 回、Storage の障害 0 回。
     pub faults: Option<raw::FaultBounds>,
+    /// 期限に間に合う実行の割合の目標。`None` は、どの場面でも間に合うことを求める。中身は `Spec` の検証が確かめる。
+    pub on_time: Option<f64>,
+    /// 障害が 1 年に起きる見込みの回数。`None` は、見積もらない。中身は `Spec` の検証が確かめる。
+    pub faults_per_year: Option<raw::FaultsPerYear>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -107,7 +111,7 @@ pub fn batch(input: BatchInput) -> Result<Spec, BatchError> {
         .map_or_else(|| (1.1 * service).max(120.0), Seconds::get);
 
     validate(&raw::Spec {
-        faults_per_year: None,
+        faults_per_year: input.faults_per_year,
         stage: raw::Stage {
             delivery: raw::Delivery {
                 max_attempts: input.max_attempts.get().into(),
@@ -144,6 +148,7 @@ pub fn batch(input: BatchInput) -> Result<Spec, BatchError> {
         },
         slos: vec![raw::Slo::Completion {
             deadline: input.deadline.get(),
+            on_time: input.on_time,
         }],
         faults: input.faults.unwrap_or(DEFAULT_FAULTS),
         scenarios: input.scenarios.unwrap_or_else(default_scenarios),
@@ -171,6 +176,10 @@ pub struct BatchWords {
     pub scenarios: Option<Vec<raw::Scenario>>,
     /// `None` は、テンプレートの上限。
     pub faults: Option<raw::FaultBounds>,
+    /// `None` は、どの場面でも間に合うことを求める。
+    pub on_time: Option<f64>,
+    /// `None` は、見積もらない。
+    pub faults_per_year: Option<raw::FaultsPerYear>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -222,6 +231,8 @@ pub fn default_batch() -> BatchWords {
         varying_service: false,
         scenarios: None,
         faults: None,
+        on_time: None,
+        faults_per_year: None,
     }
 }
 
@@ -292,6 +303,8 @@ pub fn batch_from_words(words: &BatchWords) -> Result<Spec, BatchWordsError> {
         varying_service: words.varying_service,
         scenarios: words.scenarios.clone(),
         faults: words.faults,
+        on_time: words.on_time,
+        faults_per_year: words.faults_per_year,
     };
     batch(input).map_err(|error| match error {
         BatchError::NoWorkers => {

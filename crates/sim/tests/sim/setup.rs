@@ -146,6 +146,14 @@ pub fn worst_fault_times(spec: &raw::Spec, faults: &[raw::TimedFault]) -> Vec<f6
     }
 }
 
+/// `Sweep` の時刻の組ごとの完了。試した順。
+pub fn swept(spec: &raw::Spec, faults: &[raw::TimedFault]) -> Vec<Completion> {
+    match run(spec.clone(), Load::Backlog, faults, 1, RunLimit::OPEN) {
+        Simulated::Backlog { swept, .. } => swept,
+        Simulated::Open { .. } => panic!("Backlog の結果が返る"),
+    }
+}
+
 pub struct OpenRun {
     pub observed_seconds: u32,
     pub counts: Counts,

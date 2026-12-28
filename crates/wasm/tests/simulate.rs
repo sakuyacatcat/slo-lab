@@ -389,12 +389,14 @@ mod dto_simulated {
                         counts,
                         completion,
                         worst_fault_times,
+                        swept: vec![completion, Completion::Never],
                     }),
                     json!({
                         "kind": "backlog",
                         "counts": counts_json,
                         "completion": expected,
                         "worst_fault_times": [40.5, 41.5],
+                        "swept": [expected, { "kind": "never" }],
                     })
                 );
             }
@@ -421,13 +423,20 @@ mod dto_simulated {
                         incident,
                     }
                 ),
-                (counts(), completion(), vec(any::<f64>(), 0..3)).prop_map(
-                    |(counts, completion, worst_fault_times)| Simulated::Backlog {
-                        counts,
-                        completion,
-                        worst_fault_times,
-                    }
-                ),
+                (
+                    counts(),
+                    completion(),
+                    vec(any::<f64>(), 0..3),
+                    vec(completion(), 0..3)
+                )
+                    .prop_map(|(counts, completion, worst_fault_times, swept)| {
+                        Simulated::Backlog {
+                            counts,
+                            completion,
+                            worst_fault_times,
+                            swept,
+                        }
+                    }),
             ]
         }
 

@@ -4,6 +4,7 @@ import { type Page, expect, test } from "@playwright/test";
 const AVAILABILITY = "Availability 99.95% (30 日)";
 const COMPLETION = "Completion 06:00 までに完了";
 const ESTIMATE = "頻度から Availability を見積もる";
+const BATCH_ESTIMATE = "頻度から、期限に間に合う割合を見積もる";
 const WITHIN = "6 場面のうち 0 場面が満たさない、見積もりは予算に入る";
 const OVER = "6 場面のうち 0 場面が満たさない、見積もりは予算を超える";
 
@@ -156,7 +157,7 @@ test.describe("main", () => {
       await expect(estimates(page)).toHaveCount(0);
     });
 
-    test("同値分割: DB の障害だけを起こす場面を 2 つとも消す → 見積もりは「1 回の損失が分からない」になり、判定できない", async ({
+    test("同値分割: DB の障害だけを起こす場面を 2 つとも消す → 見積もりは「1 回の影響が分からない」になり、判定できない", async ({
       page,
     }) => {
       await estimating(page);
@@ -173,7 +174,7 @@ test.describe("main", () => {
       ).toBeVisible();
       await expand(page, AVAILABILITY);
       await expect(estimates(page)).toContainText(
-        "頻度を入れた障害について、1 回の損失が分からない。その障害だけを 1 回起こす場面が要る",
+        "頻度を入れた障害について、1 回の影響が分からない。その障害だけを起こす場面と、障害のない場面が要る",
       );
       // DB の障害の頻度を 0 にすれば、その場面は要らない。
       await rate(page, "DB の障害 (回/年)").fill("0");
@@ -229,23 +230,125 @@ test.describe("main", () => {
     });
   });
 
-  test.describe("batch には、頻度の欄がない", () => {
-    test("同値分割: batch の場面の編集欄を開く → 「障害の頻度」の区画がない。Availability は、到着が続く構成にしかない", async ({
-      page,
-    }) => {
+  test.describe("batch で目標と頻度を入れると、期限に間に合う確率を見積もって、Completion を判定する", () => {
+    /** batch を開いて checkpoint を外し、場面の編集欄を開く。Worker がどの時刻に止まっても、期限を過ぎる構成になる。 */
+    async function withoutCheckpoint(page: Page) {
       await page.goto("/");
       await page.getByRole("button", { name: "batch", exact: true }).click();
-      await expect(requirement(page, COMPLETION)).toBeVisible({
+      const completion = requirement(page, COMPLETION);
+      await expect(completion).toBeVisible({ timeout: 20_000 });
+      await settled(page);
+      await page.getByText("checkpoint から再開する").click();
+      await expect(completion).toContainText(
+        "シミュレーション: 2 場面のうち 1 場面が満たさない",
+        { timeout: 20_000 },
+      );
+      await page.getByRole("button", { name: /場面と障害/ }).click();
+      return completion;
+    }
+
+    test("状態遷移: checkpoint のない batch で見積もるを入れ、目標を 99.9% にし、開き直す → 99.58% で「満たす」に変わり、99.9% では「満たさない」。開き直しても同じ", async ({
+      page,
+    }) => {
+      const completion = await withoutCheckpoint(page);
+      await expect(
+        completion.getByText("満たさない", { exact: true }).first(),
+      ).toBeVisible();
+      await page.getByText(BATCH_ESTIMATE).click();
+      await expect(rate(page, "間に合う実行の目標 (%)")).toHaveValue("99");
+      await expect(rate(page, "Worker の停止 (回/年)")).toHaveValue("12");
+      await expect(rate(page, "Storage の障害 (回/年)")).toHaveValue("0");
+      await expect(summary(page)).toContainText(
+        "見積もる頻度は、Worker の停止 年 12 回、Storage の障害 年 0 回。目標は、99% の実行が間に合うこと。",
+      );
+      await expect(completion).toContainText(
+        "シミュレーション、見積もり: 2 場面のうち 0 場面が満たさない、見積もりは目標を満たす",
+        { timeout: 20_000 },
+      );
+      await expect(completion).toContainText(
+        "判定が変わった: 満たさない → 満たす",
+      );
+      await expand(page, COMPLETION);
+      // 最悪の時刻に止まると期限を過ぎる場面は、完了を見せるだけにする。
+      const scenes = page.getByRole("table", { name: "場面ごとの観測" });
+      await expect(
+        scenes.getByRole("row").filter({ hasText: "8 通りの時刻で" }),
+      ).toContainText("判定に使わない");
+      await expect(
+        scenes.getByRole("row").filter({ hasText: "障害なし" }),
+      ).toContainText("満たす");
+      await expect(estimates(page)).toContainText("全量 3 件の実行 1 回");
+      await expect(estimates(page)).toContainText(
+        "期限に間に合う確率は 99.58% 以上 (目標 99%)。実行のあいだに障害が起きる見込みは 0.0042 回。2 回以上起きる実行は、間に合わないものとして数える",
+      );
+      await rate(page, "間に合う実行の目標 (%)").fill("99.9");
+      await expect(completion).toContainText("見積もりは目標に届かない", {
         timeout: 20_000,
       });
+      await expect(estimates(page)).toContainText("(目標 99.9%)");
+      await expect(page).toHaveURL(
+        /%22on_time%22%3A0\.999%2C%22faults_per_year%22%3A%7B%22processor_crashes%22%3A12%2C%22store_failures%22%3A0%7D/,
+      );
       await settled(page);
+      await page.reload();
+      await expect(completion).toContainText("見積もりは目標に届かない", {
+        timeout: 20_000,
+      });
       await page.getByRole("button", { name: /場面と障害/ }).click();
       await expect(
-        page.getByRole("group", { name: "検査する障害の回数の上限" }),
-      ).toBeVisible();
-      await expect(page.getByRole("group", { name: "障害の頻度" })).toHaveCount(
-        0,
+        page.getByRole("switch", { name: BATCH_ESTIMATE }),
+      ).toBeChecked();
+      await expect(rate(page, "間に合う実行の目標 (%)")).toHaveValue("99.9");
+    });
+
+    test("状態遷移: 見積もるを入れてから外す → 判定は「満たさない」に戻り、URL から目標と頻度が消える", async ({
+      page,
+    }) => {
+      const completion = await withoutCheckpoint(page);
+      await page.getByText(BATCH_ESTIMATE).click();
+      await expect(completion).toContainText("見積もりは目標を満たす", {
+        timeout: 20_000,
+      });
+      await expect(page).toHaveURL(/on_time/);
+      await page.getByText(BATCH_ESTIMATE).click();
+      await expect(completion).toContainText(
+        "シミュレーション: 2 場面のうち 1 場面が満たさない",
+        { timeout: 20_000 },
       );
+      await expect(page).not.toHaveURL(/on_time|faults_per_year/);
+    });
+
+    test("同値分割: Storage の障害にも頻度を入れる → その障害を試す場面がないので、見積もりは出せず、判定できない", async ({
+      page,
+    }) => {
+      const completion = await withoutCheckpoint(page);
+      await page.getByText(BATCH_ESTIMATE).click();
+      await rate(page, "Storage の障害 (回/年)").fill("1");
+      await expect(completion).toContainText("見積もりは出せない", {
+        timeout: 20_000,
+      });
+      await expect(
+        completion.getByText("判定できない", { exact: true }).first(),
+      ).toBeVisible();
+      await expand(page, COMPLETION);
+      await expect(estimates(page)).toContainText(
+        "頻度を入れた障害について、1 回の影響が分からない。その障害だけを起こす場面と、障害のない場面が要る",
+      );
+    });
+
+    test("デシジョンテーブル: 目標を空にする、150% にする → 「数を書く。」、範囲の外の文が欄の下に出る", async ({
+      page,
+    }) => {
+      await withoutCheckpoint(page);
+      await page.getByText(BATCH_ESTIMATE).click();
+      const group = page.getByRole("group", { name: "障害の頻度" });
+      await rate(page, "間に合う実行の目標 (%)").fill("");
+      await expect(group).toContainText("数を書く。");
+      await rate(page, "間に合う実行の目標 (%)").fill("150");
+      await expect(group).toContainText("受け入れられる範囲の外にある。", {
+        timeout: 20_000,
+      });
+      await expect(page.getByText("この構成は検証を通らない")).toHaveCount(0);
     });
   });
 
