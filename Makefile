@@ -3,7 +3,7 @@
 .PHONY: help check \
 	rust rust-fmt rust-lint rust-test rust-deny rust-canary fixtures-write \
 	web web-gen web-gen-write web-fmt web-lint web-typecheck web-arch web-test web-canary \
-	e2e e2e-test e2e-deployed web-build \
+	web-size e2e e2e-test e2e-deployed web-build \
 	issue issue-forms issue-forms-write issue-canary \
 	scheduled scheduled-rest scheduled-pbt scheduled-rust-pbt scheduled-rust-mutants scheduled-rust-advisories scheduled-web-audit
 
@@ -41,7 +41,7 @@ rust-deny: ## 依存の版の重複、ライセンス、取得元を確かめる
 rust-canary: ## わざと破った規則が、すべて報告されることを確かめる
 	python3 canary/rust/check.py
 
-web: web-gen web-fmt web-lint web-typecheck web-arch web-test web-canary ## web の検査をすべて走らせる。CI の web job はこれを呼ぶ
+web: web-gen web-fmt web-lint web-typecheck web-arch web-test web-size web-canary ## web の検査をすべて走らせる。CI の web job はこれを呼ぶ
 
 $(WASM): Cargo.toml Cargo.lock rust-toolchain.toml $(wildcard crates/*/Cargo.toml) $(shell find crates/*/src -name '*.rs')
 	wasm-pack build crates/wasm --target web --no-opt --no-pack --out-dir ../../web/wasm -- --locked
@@ -77,6 +77,12 @@ web-arch: $(WASM) ## ディレクトリの間の依存の向きと、循環が�
 
 web-test: $(WASM) ## テストを走らせる
 	cd web && node_modules/.bin/vitest run --config vitest.config.ts
+
+# 配る Wasm は、この検査と同じファイルである。上限は ADR-0051 にある。
+WASM_LIMIT ?= 500000
+
+web-size: $(WASM) ## Wasm の gzip 後の大きさが、上限 (500 kB) 以下であることを確かめる
+	@size=$$(gzip -9 -c $(WASM) | wc -c); echo "Wasm の gzip 後の大きさ: $$size バイト (上限 $(WASM_LIMIT) バイト)"; test "$$size" -le "$(WASM_LIMIT)"
 
 web-canary: ## わざと破った規則が、すべて報告されることを確かめる
 	cd web && node canary/check.js
