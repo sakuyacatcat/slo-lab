@@ -55,6 +55,33 @@ test.describe("main", () => {
       await expect(page.getByLabel("Worker の台数")).toHaveValue("3");
     });
 
+    test("同値分割: 既定の構成を基準にして送信回数を 3 回にし、その URL を開き直す → Availability に基準との違いが出て、開き直しても同じ比較になる", async ({
+      page,
+    }) => {
+      await page.goto("./");
+      const availability = page.getByRole("article", {
+        name: "Availability 99.95% (30 日)",
+        exact: true,
+      });
+      await expect(availability).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText("計算している")).toBeHidden({
+        timeout: 30_000,
+      });
+      await page
+        .getByRole("button", { name: "いまの構成を基準にする" })
+        .click();
+      await page.getByLabel("送信回数の上限").click();
+      await page.getByRole("option", { name: "3 回" }).click();
+      const differs = "基準と違う: 満たす → 満たさない";
+      await expect(availability).toContainText(differs, { timeout: 30_000 });
+      await expect(page.getByText("基準は 2 回")).toBeVisible();
+      // 基準も URL の # の後ろにある。サブパスの下でも、同じ URL で開き直せる。
+      await expect(page).toHaveURL(/#spec=.*&base=/);
+      await page.reload();
+      await expect(availability).toContainText(differs, { timeout: 30_000 });
+      await expect(page.getByText("基準は 2 回")).toBeVisible();
+    });
+
     test("同値分割: ライセンスの一覧を開く → 画面のコードと Wasm に入るソフトウェアの名前がある", async ({
       request,
     }) => {
