@@ -43,3 +43,4 @@
 | [0037](0037-prototypes-deleted-numbers-in-tests.md) | 使い捨てプロトタイプを消し、設計の数字はテストと fixture が持つ | 採用 |
 | [0038](0038-work-limits-from-the-spec.md) | 仕事量の上限は構成から決め、届かなかった答えは「判定できない」にする | 採用 |
 | [0039](0039-remove-echo.md) | 経路の確認用の `echo` をエンジンから消す | 採用 |
+| [0040](0040-index-by-number-for-speed.md) | kernel は Item と attempt を番号で直接引き、予定表はヒープで持つ | 採用 |

@@ -1,12 +1,12 @@
-use std::collections::BTreeMap;
 use std::mem;
 
 use slo_model::{Replication, StoreNodes};
 
 use crate::action::ItemId;
+use crate::per_item::PerItem;
 
-/// Item ごとの effect 数。effect のない Item は載せない。
-type Effects = BTreeMap<ItemId, u32>;
+/// Item ごとの effect 数。effect のない Item は 0 である。
+type Effects = PerItem<u32>;
 
 /// Store の node の状態。失われた node は戻らない。
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -28,17 +28,17 @@ pub(crate) enum StoreState {
 impl StoreState {
     pub(crate) fn initial(nodes: StoreNodes) -> StoreState {
         match nodes {
-            StoreNodes::Single => StoreState::Alone(Effects::new()),
+            StoreNodes::Single => StoreState::Alone(Effects::default()),
             StoreNodes::Standby {
                 replication: Replication::Sync,
                 ..
-            } => StoreState::Mirrored(Effects::new()),
+            } => StoreState::Mirrored(Effects::default()),
             StoreNodes::Standby {
                 replication: Replication::Async { .. },
                 ..
             } => StoreState::Trailing {
-                serving: Effects::new(),
-                standby: Effects::new(),
+                serving: Effects::default(),
+                standby: Effects::default(),
             },
         }
     }
@@ -67,7 +67,7 @@ impl StoreState {
     /// 複製が、この Item について遅れているか。
     pub(crate) fn trails(&self, item: ItemId) -> bool {
         matches!(self, StoreState::Trailing { serving, standby }
-            if standby.get(&item) < serving.get(&item))
+            if standby.get(item) < serving.get(item))
     }
 
     pub(crate) fn write(&mut self, item: ItemId, idempotent: bool) {
@@ -77,18 +77,18 @@ impl StoreState {
         }
         | StoreState::Alone(effects) = self
         {
-            let count = effects.entry(item).or_default();
-            if *count == 0 || !idempotent {
-                *count += 1;
-            }
+            effects.update(item, |count| {
+                if *count == 0 || !idempotent {
+                    *count += 1;
+                }
+            });
         }
     }
 
     pub(crate) fn replicate(&mut self, item: ItemId) {
-        if let StoreState::Trailing { serving, standby } = self
-            && let Some(&count) = serving.get(&item)
-        {
-            standby.insert(item, count);
+        if let StoreState::Trailing { serving, standby } = self {
+            let count = serving.get(item);
+            standby.update(item, |copied| *copied = count);
         }
     }
 

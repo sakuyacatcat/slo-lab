@@ -9,7 +9,7 @@ pub fn no_duplicate_effect(state: &State) -> bool {
     state
         .store
         .effects()
-        .is_none_or(|effects| effects.values().all(|&count| count <= 1))
+        .is_none_or(|effects| effects.iter().all(|(_, count)| count <= 1))
 }
 
 /// 失われた Item。結末が成功なのに、応答中の node に effect がなく、まだ effect していない生きた attempt もない。
@@ -26,7 +26,7 @@ pub fn lost_acked_work(state: &State) -> impl Iterator<Item = ItemId> {
         .items
         .iter()
         .filter(|(_, item)| item.outcome == Some(Outcome::Succeeded))
-        .map(|(&item, _)| item)
+        .map(|(item, _)| item)
         .filter(move |item| state.effects(*item) == 0 && !effect_to_come.contains(item))
 }
 
