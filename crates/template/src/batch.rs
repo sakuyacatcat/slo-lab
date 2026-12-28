@@ -111,6 +111,7 @@ pub fn batch(input: BatchInput) -> Result<Spec, BatchError> {
         .map_or_else(|| (1.1 * service).max(120.0), Seconds::get);
 
     validate(&raw::Spec {
+        peak_share: None,
         faults_per_year: input.faults_per_year,
         stage: raw::Stage {
             delivery: raw::Delivery {

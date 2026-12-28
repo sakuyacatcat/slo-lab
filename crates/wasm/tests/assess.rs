@@ -370,7 +370,11 @@ mod assess {
             }
         }
 
-        /// Availability の所見の判定と、見積もりの種類と判定を、根拠に並んだ順に返す。
+        fn basis(load: &str) -> Value {
+            json!({ "kind": "load", "load": load })
+        }
+
+        /// Availability の所見の判定と、見積もりの前提と種類と判定を、根拠に並んだ順に返す。
         fn estimates(spec: Spec) -> (Value, Vec<(Value, Value, Value)>) {
             let findings = findings(spec, 1);
             let availability = &findings[4];
@@ -382,7 +386,7 @@ mod assess {
                 .filter(|evidence| evidence["kind"] == "estimated")
                 .map(|evidence| {
                     (
-                        evidence["load"].clone(),
+                        evidence["basis"].clone(),
                         evidence["estimate"]["kind"].clone(),
                         evidence["verdict"].clone(),
                     )
@@ -404,8 +408,8 @@ mod assess {
                 (
                     json!("met"),
                     vec![
-                        (json!("normal"), json!("expected"), json!("met")),
-                        (json!("peak"), json!("expected"), json!("met")),
+                        (basis("normal"), json!("expected"), json!("met")),
+                        (basis("peak"), json!("expected"), json!("met")),
                     ]
                 )
             );
@@ -419,8 +423,8 @@ mod assess {
                 (
                     json!("notMet"),
                     vec![
-                        (json!("normal"), json!("expected"), json!("met")),
-                        (json!("peak"), json!("expected"), json!("notMet")),
+                        (basis("normal"), json!("expected"), json!("met")),
+                        (basis("peak"), json!("expected"), json!("notMet")),
                     ]
                 )
             );
@@ -439,8 +443,8 @@ mod assess {
                 (
                     json!("undetermined"),
                     vec![
-                        (json!("normal"), json!("unknown"), json!("undetermined")),
-                        (json!("peak"), json!("unknown"), json!("undetermined")),
+                        (basis("normal"), json!("unknown"), json!("undetermined")),
+                        (basis("peak"), json!("unknown"), json!("undetermined")),
                     ]
                 )
             );
@@ -456,7 +460,7 @@ mod assess {
             assert_eq!(verdict, json!("notMet"));
             assert_eq!(
                 estimates.last(),
-                Some(&(json!("peak"), json!("unbounded"), json!("notMet")))
+                Some(&(basis("peak"), json!("unbounded"), json!("notMet")))
             );
         }
     }
@@ -528,7 +532,10 @@ mod assess {
                 assert_eq!(evidence[0]["verdict"], "met");
                 assert_eq!(evidence[1]["verdict"], "notJudged");
                 assert_eq!(evidence[2]["kind"], "estimated");
-                assert_eq!(evidence[2]["load"], "backlog");
+                assert_eq!(
+                    evidence[2]["basis"],
+                    json!({ "kind": "load", "load": "backlog" })
+                );
                 assert_eq!(evidence[2]["estimate"]["kind"], "onTime");
                 assert_eq!(evidence[2]["estimate"]["objective"], json!(objective));
                 assert_eq!(evidence[2]["verdict"], verdict);

@@ -17,7 +17,7 @@ pub(crate) trait Input: DeserializeOwned + Serialize {
 }
 
 impl Input for dto::Spec {
-    const OPTIONAL: &'static [&'static str] = &["faults_per_year", "slos[].on_time"];
+    const OPTIONAL: &'static [&'static str] = &["faults_per_year", "peak_share", "slos[].on_time"];
 }
 
 impl Input for dto::BatchInput {

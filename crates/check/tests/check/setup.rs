@@ -50,6 +50,7 @@ impl Setup {
             failover: 30.0,
         };
         let spec = validate(&raw::Spec {
+            peak_share: None,
             faults_per_year: None,
             stage: raw::Stage {
                 delivery: raw::Delivery {

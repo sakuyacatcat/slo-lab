@@ -103,15 +103,17 @@ mod property {
             faults,
             vec(scenario(), 0..4),
             faults_per_year,
+            proptest::option::of(any::<f64>()),
         )
             .prop_map(
-                |(stage, workload, slos, faults, scenarios, faults_per_year)| Spec {
+                |(stage, workload, slos, faults, scenarios, faults_per_year, peak_share)| Spec {
                     stage,
                     workload,
                     slos,
                     faults,
                     scenarios,
                     faults_per_year,
+                    peak_share,
                 },
             )
     }

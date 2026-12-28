@@ -647,8 +647,8 @@ mod 障害の頻度が書いてあれば_期間の失敗を見積もって_avail
     use slo_sim::{Recovery, Simulated};
 
     use crate::setup::{
-        CRASH, STORE, estimates, exact, failing, findings_in, incident, recovered, scene,
-        scene_verdicts, slo_finding, steady,
+        CRASH, NORMAL, PEAK, STORE, estimates, exact, failing, findings_in, incident, recovered,
+        scene, scene_verdicts, slo_finding, steady,
     };
 
     /// 予算は 25%。期間は 1,000 秒。通常は 2,000 件が到着し、500 件まで失敗してよい。ピークは 4,000 件と 1,000 件。
@@ -714,7 +714,7 @@ mod 障害の頻度が書いてあれば_期間の失敗を見積もって_avail
         let finding = normal((2.0, 1.0), recovered(40.0, 100), recovered(40.0, 200));
         assert_eq!(
             estimates(&finding),
-            [(Load::Normal, expected(400.0, 500.0, 0.8), Verdict::Met)]
+            [(NORMAL, expected(400.0, 500.0, 0.8), Verdict::Met)]
         );
         assert_eq!(finding.verdict, Verdict::Met);
     }
@@ -746,7 +746,7 @@ mod 障害の頻度が書いてあれば_期間の失敗を見積もって_avail
         let finding = normal((0.0, 0.5), recovered(40.0, 100), recovered(40.0, 200));
         assert_eq!(
             estimates(&finding),
-            [(Load::Normal, expected(100.0, 500.0, 0.95), Verdict::Met)]
+            [(NORMAL, expected(100.0, 500.0, 0.95), Verdict::Met)]
         );
     }
 
@@ -760,7 +760,7 @@ mod 障害の頻度が書いてあれば_期間の失敗を見積もって_avail
         );
         assert_eq!(
             estimates(&finding),
-            [(Load::Normal, expected(450.0, 500.0, 0.775), Verdict::Met)]
+            [(NORMAL, expected(450.0, 500.0, 0.775), Verdict::Met)]
         );
     }
 
@@ -774,7 +774,7 @@ mod 障害の頻度が書いてあれば_期間の失敗を見積もって_avail
         );
         assert_eq!(
             estimates(&finding),
-            [(Load::Normal, expected(500.0, 500.0, 0.75), Verdict::Met)]
+            [(NORMAL, expected(500.0, 500.0, 0.75), Verdict::Met)]
         );
     }
 
@@ -789,7 +789,7 @@ mod 障害の頻度が書いてあれば_期間の失敗を見積もって_avail
         );
         assert_eq!(
             estimates(&finding),
-            [(Load::Normal, expected(250.0, 500.0, 0.875), Verdict::Met)]
+            [(NORMAL, expected(250.0, 500.0, 0.875), Verdict::Met)]
         );
     }
 
@@ -800,7 +800,7 @@ mod 障害の頻度が書いてあれば_期間の失敗を見積もって_avail
         let unrecovered = normal((2.0, 0.0), recovered(40.0, 100), Recovery::DoesNotRecover);
         assert_eq!(
             estimates(&unrecovered),
-            [(Load::Normal, expected(200.0, 500.0, 0.9), Verdict::Met)]
+            [(NORMAL, expected(200.0, 500.0, 0.9), Verdict::Met)]
         );
         // 場面の判定は満たさないなので、所見は満たさない。
         assert_eq!(unrecovered.verdict, Verdict::NotMet);
@@ -811,7 +811,7 @@ mod 障害の頻度が書いてあれば_期間の失敗を見積もって_avail
         );
         assert_eq!(
             estimates(&missing),
-            [(Load::Normal, expected(200.0, 500.0, 0.9), Verdict::Met)]
+            [(NORMAL, expected(200.0, 500.0, 0.9), Verdict::Met)]
         );
     }
 
@@ -836,7 +836,7 @@ mod 障害の頻度が書いてあれば_期間の失敗を見積もって_avail
             let (estimate, verdict) = expected;
             assert_eq!(
                 estimates(&finding),
-                [(Load::Normal, estimate, verdict)],
+                [(NORMAL, estimate, verdict)],
                 "{store:?}"
             );
         }
@@ -848,7 +848,7 @@ mod 障害の頻度が書いてあれば_期間の失敗を見積もって_avail
         );
         assert_eq!(
             estimates(&missing),
-            [(Load::Normal, Estimate::Unknown, Verdict::Undetermined)]
+            [(NORMAL, Estimate::Unknown, Verdict::Undetermined)]
         );
         assert_eq!(missing.verdict, Verdict::Undetermined);
     }
@@ -863,7 +863,7 @@ mod 障害の頻度が書いてあれば_期間の失敗を見積もって_avail
             let finding = normal((1.0, 1.0), crash, store);
             assert_eq!(
                 estimates(&finding),
-                [(Load::Normal, Estimate::Unbounded, Verdict::NotMet)]
+                [(NORMAL, Estimate::Unbounded, Verdict::NotMet)]
             );
         }
     }
@@ -895,7 +895,7 @@ mod 障害の頻度が書いてあれば_期間の失敗を見積もって_avail
         ));
         assert_eq!(
             estimates(&finding),
-            [(Load::Normal, Estimate::Unknown, Verdict::Undetermined)]
+            [(NORMAL, Estimate::Unknown, Verdict::Undetermined)]
         );
     }
 
@@ -916,7 +916,7 @@ mod 障害の頻度が書いてあれば_期間の失敗を見積もって_avail
             );
             assert_eq!(
                 estimates(&finding),
-                [(Load::Normal, expected(300.0, 500.0, 0.85), Verdict::Met)]
+                [(NORMAL, expected(300.0, 500.0, 0.85), Verdict::Met)]
             );
         }
     }
@@ -939,8 +939,8 @@ mod 障害の頻度が書いてあれば_期間の失敗を見積もって_avail
         assert_eq!(
             estimates(&both),
             [
-                (Load::Normal, expected(200.0, 500.0, 0.9), Verdict::Met),
-                (Load::Peak, expected(1_200.0, 1_000.0, 0.7), Verdict::NotMet),
+                (NORMAL, expected(200.0, 500.0, 0.9), Verdict::Met),
+                (PEAK, expected(1_200.0, 1_000.0, 0.7), Verdict::NotMet),
             ]
         );
         assert_eq!(both.verdict, Verdict::NotMet);
@@ -951,7 +951,7 @@ mod 障害の頻度が書いてあれば_期間の失敗を見積もって_avail
         );
         assert_eq!(
             estimates(&peak),
-            [(Load::Peak, expected(200.0, 1_000.0, 0.95), Verdict::Met)]
+            [(PEAK, expected(200.0, 1_000.0, 0.95), Verdict::Met)]
         );
     }
 
@@ -961,7 +961,7 @@ mod 障害の頻度が書いてあれば_期間の失敗を見積もって_avail
         let finding = normal((30.0, 0.0), recovered(40.0, 100), recovered(40.0, 0));
         assert_eq!(
             estimates(&finding),
-            [(Load::Normal, expected(3_000.0, 500.0, 0.0), Verdict::NotMet)]
+            [(NORMAL, expected(3_000.0, 500.0, 0.0), Verdict::NotMet)]
         );
     }
 
@@ -984,6 +984,223 @@ mod 障害の頻度が書いてあれば_期間の失敗を見積もって_avail
             normal((0.5, 0.0), unlimited(), unlimited()).assumptions,
             [restored]
         );
+    }
+}
+
+mod ピークが占める時間の割合が書いてあれば_通常とピークを混ぜて_1_つの見積もりにする {
+    use slo_assess::{Basis, Estimate, Finding, Verdict};
+    use slo_model::Load;
+    use slo_model::unvalidated as raw;
+    use slo_sim::{Recovery, Simulated};
+
+    use crate::setup::{
+        CRASH, NORMAL, PEAK, estimates, exact, failing, findings_in, incident, recovered, scene,
+        slo_finding, steady,
+    };
+
+    /// 予算は 25%。期間は 1,000 秒。通常は 2,000 件、ピークは 4,000 件が到着する。
+    const SLO: raw::Slo = raw::Slo::Availability {
+        objective: 0.75,
+        window: 1_000.0,
+    };
+
+    /// 1 年に 63,072 回起きる障害は、1,000 秒に 2 回起きる。
+    const TWICE_A_WINDOW: f64 = 63_072.0;
+
+    fn finding(
+        peak_share: Option<f64>,
+        scenarios: Vec<raw::Scenario>,
+        runs: &[Simulated],
+    ) -> Finding {
+        let mut spec = exact();
+        spec.peak_share = peak_share;
+        spec.faults_per_year = Some(raw::FaultsPerYear {
+            processor_crashes: TWICE_A_WINDOW,
+            store_failures: 0.0,
+        });
+        slo_finding(findings_in(spec, SLO, scenarios, runs))
+    }
+
+    /// 通常とピークに、障害なしと、60 秒の停止の場面を 1 つずつ。停止は、通常で `normal` 件、ピークで `peak` 件を失う。
+    fn four(peak_share: Option<f64>, normal: Recovery, peak: Recovery) -> Finding {
+        finding(
+            peak_share,
+            vec![
+                scene(Load::Normal),
+                failing(Load::Normal, CRASH, 60.0),
+                scene(Load::Peak),
+                failing(Load::Peak, CRASH, 60.0),
+            ],
+            &[
+                steady(8, 8),
+                incident(8, 0, normal),
+                steady(8, 8),
+                incident(8, 0, peak),
+            ],
+        )
+    }
+
+    fn mixed(peak_share: f64) -> Basis {
+        Basis::Mixed { peak_share }
+    }
+
+    fn expected(failures: f64, budget: f64, availability: f64) -> Estimate {
+        Estimate::Expected {
+            failures,
+            budget,
+            availability,
+        }
+    }
+
+    /// 時間の 4 分の 1 がピーク。到着は 0.75 × 2,000 + 0.25 × 4,000 = 2,500 件で、予算は 625 件。
+    /// 停止は期間に 2 回。通常のあいだに 1.5 回で 100 件ずつ、ピークのあいだに 0.5 回で 600 件ずつ。150 + 300 = 450 件。
+    #[test]
+    fn 同値分割_ピークが4分の1で停止が通常100件ピーク600件_なら_混ぜた1つの見積もりが450件で_met() {
+        let finding = four(Some(0.25), recovered(40.0, 100), recovered(40.0, 600));
+        assert_eq!(
+            estimates(&finding),
+            [(
+                mixed(0.25),
+                expected(450.0, 625.0, 1.0 - 450.0 / 2_500.0),
+                Verdict::Met
+            )]
+        );
+        assert_eq!(finding.verdict, Verdict::Met);
+    }
+
+    /// 同じ構成を、割合を書かずに見積もると、ピークがずっと続くほうは予算を超える。混ぜると、収まる。
+    #[test]
+    fn 同値分割_同じ構成で割合を書かない_なら_通常とピークの2つの見積もりでピークが_not_met() {
+        let finding = four(None, recovered(40.0, 100), recovered(40.0, 600));
+        assert_eq!(
+            estimates(&finding),
+            [
+                (NORMAL, expected(200.0, 500.0, 0.9), Verdict::Met),
+                (PEAK, expected(1_200.0, 1_000.0, 0.7), Verdict::NotMet),
+            ]
+        );
+        assert_eq!(finding.verdict, Verdict::NotMet);
+    }
+
+    /// ピークの停止が 950 件なら、150 + 475 = 625 件で、予算ちょうど。951 件なら 625.5 件で、超える。
+    #[test]
+    fn 境界値_混ぜた見込みが予算ちょうどの625件と625_5件_なら_met_と_not_met() {
+        for (peak, failures, verdict) in [(950, 625.0, Verdict::Met), (951, 625.5, Verdict::NotMet)]
+        {
+            let finding = four(Some(0.25), recovered(40.0, 100), recovered(40.0, peak));
+            assert_eq!(
+                estimates(&finding),
+                [(
+                    mixed(0.25),
+                    expected(failures, 625.0, 1.0 - failures / 2_500.0),
+                    verdict
+                )],
+                "{peak}"
+            );
+            assert_eq!(finding.verdict, verdict, "{peak}");
+        }
+    }
+
+    /// 障害がなくても失敗する分も、時間の重みで混ぜる。通常は 8 件のうち 1 件、ピークは 8 件のうち 2 件。
+    /// 0.75 × 2,000 × 1/8 + 0.25 × 4,000 × 2/8 = 187.5 + 250 = 437.5 件。停止は Item を失わない。
+    #[test]
+    fn 同値分割_障害なしの失敗が通常8分の1ピーク8分の2_なら_到着の重みで混ぜた437_5件() {
+        let finding = finding(
+            Some(0.25),
+            vec![scene(Load::Normal), scene(Load::Peak)],
+            &[steady(8, 7), steady(8, 6)],
+        );
+        // 停止の頻度があるのに、停止の場面がない。損失は分からない。
+        assert_eq!(
+            estimates(&finding),
+            [(mixed(0.25), Estimate::Unknown, Verdict::Undetermined)]
+        );
+        let with_crashes = self::finding(
+            Some(0.25),
+            vec![
+                scene(Load::Normal),
+                failing(Load::Normal, CRASH, 60.0),
+                scene(Load::Peak),
+                failing(Load::Peak, CRASH, 60.0),
+            ],
+            &[
+                steady(8, 7),
+                incident(8, 1, recovered(40.0, 0)),
+                steady(8, 6),
+                incident(8, 2, recovered(40.0, 0)),
+            ],
+        );
+        assert_eq!(
+            estimates(&with_crashes),
+            [(mixed(0.25), expected(437.5, 625.0, 0.825), Verdict::Met)]
+        );
+    }
+
+    /// 割合が 0 なら、通常だけで数える。ピークの場面は要らず、回復しなくても入らない。1 なら、その逆である。
+    #[test]
+    fn 境界値_割合が0と1_なら_片方の負荷だけで数えもう片方の場面は要らない() {
+        let normal_only = finding(
+            Some(0.0),
+            vec![scene(Load::Normal), failing(Load::Normal, CRASH, 60.0)],
+            &[steady(8, 8), incident(8, 0, recovered(40.0, 100))],
+        );
+        assert_eq!(
+            estimates(&normal_only),
+            [(mixed(0.0), expected(200.0, 500.0, 0.9), Verdict::Met)]
+        );
+        let ignoring_peak = four(Some(0.0), recovered(40.0, 100), Recovery::DoesNotRecover);
+        assert_eq!(
+            estimates(&ignoring_peak),
+            [(mixed(0.0), expected(200.0, 500.0, 0.9), Verdict::Met)]
+        );
+        let peak_only = finding(
+            Some(1.0),
+            vec![scene(Load::Peak), failing(Load::Peak, CRASH, 60.0)],
+            &[steady(8, 8), incident(8, 0, recovered(40.0, 600))],
+        );
+        assert_eq!(
+            estimates(&peak_only),
+            [(mixed(1.0), expected(1_200.0, 1_000.0, 0.7), Verdict::NotMet)]
+        );
+    }
+
+    /// 重みのある負荷に場面がなければ、見積もれない。重みのある負荷の障害が回復しなければ、上限がない。
+    #[test]
+    fn デシジョンテーブル_ピークの場面がない_ピークの停止が回復しない_なら_unknown_と_unbounded() {
+        let missing = finding(
+            Some(0.25),
+            vec![scene(Load::Normal), failing(Load::Normal, CRASH, 60.0)],
+            &[steady(8, 8), incident(8, 0, recovered(40.0, 100))],
+        );
+        assert_eq!(
+            estimates(&missing),
+            [(mixed(0.25), Estimate::Unknown, Verdict::Undetermined)]
+        );
+        let unrecovered = four(Some(0.25), recovered(40.0, 100), Recovery::DoesNotRecover);
+        assert_eq!(
+            estimates(&unrecovered),
+            [(mixed(0.25), Estimate::Unbounded, Verdict::NotMet)]
+        );
+        // 測りきれない障害と、回復しない障害が両方あれば、回復しないほうを答える。
+        let both = four(Some(0.25), Recovery::CutShort, Recovery::DoesNotRecover);
+        assert_eq!(
+            estimates(&both),
+            [(mixed(0.25), Estimate::Unbounded, Verdict::NotMet)]
+        );
+    }
+
+    /// 頻度を書かなければ、割合を書いても、見積もらない。
+    #[test]
+    fn 同値分割_割合だけを書いて頻度を書かない_なら_見積もりは出ない() {
+        let mut spec = exact();
+        spec.peak_share = Some(0.25);
+        let finding = slo_finding(findings_in(
+            spec,
+            SLO,
+            vec![scene(Load::Normal), scene(Load::Peak)],
+            &[steady(8, 8), steady(8, 8)],
+        ));
+        assert_eq!(estimates(&finding), []);
     }
 }
 
@@ -1258,7 +1475,7 @@ mod 目標の割合と障害の頻度が書いてあれば_期限に間に合う
     use slo_sim::{Completion, Simulated};
 
     use crate::setup::{
-        CRASH, STORE, all_hold, backlog, counts, estimates, failing, scene, scene_verdicts,
+        CRASH, RUN, STORE, all_hold, backlog, counts, estimates, failing, scene, scene_verdicts,
         seconds, slo_finding, validated,
     };
 
@@ -1335,7 +1552,7 @@ mod 目標の割合と障害の頻度が書いてあれば_期限に間に合う
         estimates(finding)
             .into_iter()
             .map(|(load, estimate, verdict)| {
-                assert_eq!(load, Load::Backlog);
+                assert_eq!(load, RUN);
                 let Estimate::OnTime {
                     on_time,
                     objective,
@@ -1477,7 +1694,7 @@ mod 目標の割合と障害の頻度が書いてあれば_期限に間に合う
             let finding = finding(Some(0.5), Some((100.0, 0.0)), scenarios, &runs);
             assert_eq!(
                 estimates(&finding),
-                [(Load::Backlog, Estimate::Unknown, Verdict::Undetermined)],
+                [(RUN, Estimate::Unknown, Verdict::Undetermined)],
                 "{label}"
             );
             assert_eq!(finding.verdict, Verdict::Undetermined, "{label}");

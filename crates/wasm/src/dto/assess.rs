@@ -72,13 +72,22 @@ pub enum Evidence {
     Checked {
         outcome: CheckOutcome,
     },
-    /// 障害の頻度から見積もった、SLO の期間の失敗。構成に頻度が書いてあるときだけ出る。
-    /// 負荷がずっと `load` だとして数える。
+    /// 障害の頻度からの見積もり。構成に頻度が書いてあるときだけ出る。`basis` は、どの負荷のもとで数えたか。
     Estimated {
-        load: Load,
+        basis: Basis,
         estimate: Estimate,
         verdict: Verdict,
     },
+}
+
+/// 見積もりの前提にした負荷。
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Basis {
+    /// 負荷がずっとこの値だとして数える。全量が始めにある構成では、1 回の実行。
+    Load { load: Load },
+    /// 通常とピークを、時間の割合で混ぜて数える。`peak_share` は、ピークが占める時間の割合。
+    Mixed { peak_share: f64 },
 }
 
 /// 障害の頻度から見積もった、SLO の期間の失敗。

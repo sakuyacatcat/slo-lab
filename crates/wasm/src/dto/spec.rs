@@ -23,6 +23,11 @@ pub struct Spec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub faults_per_year: Option<FaultsPerYear>,
+    /// 時間のうち、ピークの負荷が占める割合。0 以上 1 以下。書けば、Availability の見積もりで、通常とピークを 1 つに混ぜる。
+    /// 書かないときは、JSON にも出さない。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub peak_share: Option<f64>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]

@@ -1,7 +1,9 @@
 use slo_model::{Fault, FaultTime, FaultsPerYear, Load, Ratio, Scenario, Seconds, Spec, Workload};
 use slo_sim::{Completion, Counts, Simulated};
 
-use crate::finding::{Estimate, Evidence, Finding, NonEmpty, Observed, Requirement, Verdict};
+use crate::finding::{
+    Basis, Estimate, Evidence, Finding, NonEmpty, Observed, Requirement, Verdict,
+};
 
 pub(crate) fn counts(simulated: &Simulated) -> &Counts {
     let (Simulated::Open { counts, .. } | Simulated::Backlog { counts, .. }) = simulated;
@@ -126,7 +128,7 @@ pub(crate) fn completion(
         Some((rates, objective)) => {
             let (estimate, estimated) = on_time_estimate(spec, deadline, rates, objective, runs());
             evidence.push(Evidence::Estimated {
-                load: Load::Backlog,
+                basis: Basis::Load(Load::Backlog),
                 estimate,
                 verdict: estimated,
             });
