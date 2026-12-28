@@ -100,7 +100,38 @@ pub fn apply(stage: &Stage, state: &mut State, action: Action) {
 
 /// `guard` が通る手を、いつも同じ順で並べる。`items` は、この実行で扱うすべての Item。
 pub fn enabled(stage: &Stage, state: &State, items: &[ItemId], timing: Timing) -> Vec<Action> {
-    let procs = || (0..stage.pool().replicas().get()).map(ProcId);
+    let procs: Vec<_> = (0..stage.pool().replicas().get()).map(ProcId).collect();
+    enabled_among(stage, state, items, timing, &procs)
+}
+
+/// `enabled` の手のうち、処理役の番号の付け替えで移り合う手から、1 つずつを選んで並べる。順は `enabled` と同じ。
+///
+/// attempt を持たず、止まってもいない処理役は、どれも同じ働きをする。その中からは、番号のいちばん小さい 1 台だけを使う。
+/// 並べる手の数は、処理役の台数によらない。
+pub fn representatives(
+    stage: &Stage,
+    state: &State,
+    items: &[ItemId],
+    timing: Timing,
+) -> Vec<Action> {
+    let mut procs = state.busy();
+    let idle = (0..stage.pool().replicas().get())
+        .map(ProcId)
+        .find(|proc| !procs.contains(proc) && !state.crashed.contains(proc));
+    procs.extend(idle);
+    let procs: Vec<_> = procs.into_iter().collect();
+    enabled_among(stage, state, items, timing, &procs)
+}
+
+/// `procs` の処理役だけを使う手のうち、`guard` が通る手。`procs` は番号の小さい順に渡す。
+fn enabled_among(
+    stage: &Stage,
+    state: &State,
+    items: &[ItemId],
+    timing: Timing,
+    procs: &[ProcId],
+) -> Vec<Action> {
+    let procs = || procs.iter().copied();
     let mut actions = Vec::new();
     for &item in items {
         actions.extend([

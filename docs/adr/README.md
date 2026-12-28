@@ -48,3 +48,4 @@
 | [0042](0042-ack-order-on-the-screen.md) | ack の順番を、画面から切り替えられるようにする | 採用 |
 | [0043](0043-service-time-distribution-on-the-screen.md) | 処理時間がばらつくかどうかを、画面から切り替えられるようにする | 採用 |
 | [0044](0044-scenes-editor.md) | 場面と、検査する障害の回数の上限を、画面で編集できるようにする | 採用 |
+| [0045](0045-check-up-to-processor-renaming.md) | 検査器は、処理役の番号の付け替えで移り合う状態を、1 つにまとめて調べる | 採用 |

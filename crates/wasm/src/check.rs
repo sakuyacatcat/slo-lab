@@ -6,13 +6,8 @@ use crate::parse_spec::parse;
 pub fn check(json: &str) -> String {
     let response = match parse(json) {
         Ok(spec) => CheckResponse::Ok {
-            value: slo_check::check(
-                &spec.stage(),
-                spec.faults(),
-                ITEMS,
-                StateLimit::browser(spec.stage().pool().replicas()),
-            )
-            .into(),
+            value: slo_check::check(&spec.stage(), spec.faults(), ITEMS, StateLimit::browser())
+                .into(),
         },
         Err(error) => CheckResponse::Err { error },
     };

@@ -304,10 +304,11 @@ mod 渡した上限と_seed_で検査器とシミュレーターを走らせる 
         validated(&spec)
     }
 
-    /// 既定の Web は 828 状態と 189 状態 (ADR-0025 の数え方で、Store の障害 1 回を含む)。
+    /// 既定の Web は 222 状態と 54 状態 (Store の障害 1 回を含む)。処理役の番号の付け替えで移り合う状態は、1 つと数える (ADR-0045)。
+    /// まとめる前は、処理役 3 台で 828 状態と 189 状態だった (ADR-0025)。
     #[test]
-    fn 境界値_状態の上限が827と828_なら_安全性は_undetermined_と_met() {
-        for (states, verdict) in [(827, Verdict::Undetermined), (828, Verdict::Met)] {
+    fn 境界値_状態の上限が221と222_なら_安全性は_undetermined_と_met() {
+        for (states, verdict) in [(221, Verdict::Undetermined), (222, Verdict::Met)] {
             let spec = spec();
             let limits = Limits {
                 states: StateLimit(states),
@@ -340,9 +341,10 @@ mod 渡した上限と_seed_で検査器とシミュレーターを走らせる 
         assert_ne!(all[0], all[2]);
     }
 
-    /// 仕事量は構成で変わる (ADR-0038)。検査器は処理役の数で、シミュレーターは届ける回数で重くなる。
+    /// 仕事量は構成で変わる (ADR-0038)。シミュレーターは、届ける回数で重くなる。
+    /// 検査器の上限は、台数によらない。処理役の番号の付け替えをまとめるからである (ADR-0045)。
     #[test]
-    fn デシジョンテーブル_処理役が5台と1000台で届ける回数が2回と10回_なら_状態は10万と2000で到着は30万件と6万件()
+    fn デシジョンテーブル_処理役が5台と1000台で届ける回数が2回と10回_なら_状態はどれも10万で到着は30万件と6万件()
      {
         let limits = |replicas: f64, max_attempts: f64| {
             let mut spec = web();
@@ -352,7 +354,7 @@ mod 渡した上限と_seed_で検査器とシミュレーターを走らせる 
             (limits.states, limits.run.seconds(), limits.run.arrivals())
         };
         assert_eq!(limits(5.0, 2.0), (StateLimit(100_000), 600, 300_000));
-        assert_eq!(limits(1_000.0, 2.0), (StateLimit(2_000), 600, 300_000));
+        assert_eq!(limits(1_000.0, 2.0), (StateLimit(100_000), 600, 300_000));
         assert_eq!(limits(5.0, 10.0), (StateLimit(100_000), 600, 60_000));
     }
 }

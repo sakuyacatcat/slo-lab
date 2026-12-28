@@ -1,5 +1,4 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::rc::Rc;
 
 use slo_kernel::all_done;
 
@@ -45,7 +44,7 @@ impl Completion {
         system: &System,
         visited: &mut Visited,
     ) -> Option<bool> {
-        let mut pending = vec![(start.id, Rc::clone(&start.state))];
+        let mut pending = vec![(start.id, start.state.clone())];
         let mut before: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
         let mut newly_possible = Vec::new();
         while let Some((id, state)) = pending.pop() {
@@ -65,7 +64,9 @@ impl Completion {
                     newly_possible.push(id);
                 }
                 before.entry(next_id).or_default().push(id);
-                pending.push((next_id, next));
+                if !self.decided.contains(&next_id) {
+                    pending.push((next_id, next));
+                }
             }
         }
         // 完了できる状態から、手を逆向きにたどる。

@@ -67,17 +67,21 @@ mod assess {
             response["error"]["errors"].clone()
         }
 
-        /// 検査器は、状態の数と処理役の数の積が 200 万までを調べる。100 万台なら 2 状態で打ち切る。
+        /// 検査器は、処理役の番号の付け替えで移り合う状態を 1 つにまとめる (ADR-0045)。調べる状態の数は、台数で増えない。
+        /// 100 万台でも、既定の 5 台と同じ 222 状態を調べて、判定する。まとめる前は、2 状態で打ち切っていた (ADR-0038)。
         #[test]
-        fn 境界値_処理役が受理範囲の上限の100万台_なら_2状態で打ち切って判定しない() {
+        fn 境界値_処理役が受理範囲の上限の100万台_なら_5台と同じ222状態をすべて調べて満たすと答える()
+         {
             let mut spec = spec("default-web");
             spec.stage.pool.replicas = Number::Integer(1_000_000);
             let findings = findings(spec, 1);
             for safety in &findings[..2] {
-                assert_eq!(safety["verdict"], "undetermined");
-                assert_eq!(safety["evidence"][0]["outcome"]["kind"], "limitReached");
-                assert_eq!(safety["evidence"][0]["outcome"]["states"], 2);
+                assert_eq!(safety["verdict"], "met");
+                assert_eq!(safety["evidence"][0]["outcome"]["kind"], "holds");
+                assert_eq!(safety["evidence"][0]["outcome"]["states"], 222);
             }
+            assert_eq!(findings[2]["verdict"], "met");
+            assert_eq!(findings[2]["evidence"][0]["outcome"]["states"], 54);
         }
 
         /// 毎秒 2,000 件を 2 回まで届ける。到着は 30 万件までなので、150 秒で止まる。

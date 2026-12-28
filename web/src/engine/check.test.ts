@@ -74,32 +74,31 @@ describe("check", () => {
     });
   });
 
-  describe("状態が多すぎる構成を、成り立つと言わずに打ち切る。状態の数と処理役の数の積は 200 万まで", () => {
-    it("同値分割: 冪等あり、処理役 100 台 → どの性質も 2 万状態で limitReached", async () => {
+  describe("処理役が多い構成も、最後まで調べる。処理役の番号だけが違う状態は 1 つと数える", () => {
+    it("デシジョンテーブル: 冪等あり、処理役 4 台、100 台、100 万台 → どれも同じ状態の数で holds", async () => {
       const { stage } = retryWithoutIdempotency;
-      const limitReached = {
-        kind: "limitReached",
-        bounds: { processor_crashes: 1, store_failures: 1 },
-        states: 20_000,
-      };
-      expect(
-        await check({
+      const bounds = { processor_crashes: 1, store_failures: 1 };
+      const checked = (replicas: number) =>
+        check({
           ...retryWithoutIdempotency,
           stage: {
             ...stage,
-            pool: { ...stage.pool, replicas: 100 },
+            pool: { ...stage.pool, replicas },
             store: { ...stage.store, idempotent_effect: true },
           },
-          faults: limitReached.bounds,
-        }),
-      ).toEqual({
+          faults: bounds,
+        });
+      const four = await checked(4);
+      expect(four).toEqual({
         kind: "ok",
         value: {
-          no_duplicate_effect: limitReached,
-          no_lost_acked_work: limitReached,
-          always_completable: limitReached,
+          no_duplicate_effect: { kind: "holds", bounds, states: 222 },
+          no_lost_acked_work: { kind: "holds", bounds, states: 222 },
+          always_completable: { kind: "holds", bounds, states: 54 },
         },
       });
+      expect(await checked(100)).toEqual(four);
+      expect(await checked(1_000_000)).toEqual(four);
     });
   });
 });

@@ -257,17 +257,23 @@ export function computedPair(
   }
 }
 
+/**
+ * 検査の結果の文。
+ *
+ * 検査器は、処理役の番号の付け替えで移り合う状態を、1 つと数える (ADR-0045)。状態の数を書く文には、そのことを添える。
+ */
 export function checkedText(outcome: CheckOutcome, words: Words): string {
   const { processor_crashes: crashes, store_failures: failures } =
     outcome.bounds;
   const bounds = `停止 ${count(crashes)} 回、${words.store} の障害 ${count(failures)} 回までの範囲で`;
+  const merged = `${words.processor} の番号だけが違う状態は、1 つと数える。`;
   switch (outcome.kind) {
     case "holds":
-      return `${bounds} ${count(outcome.states)} 状態をすべて調べた。違反はない。`;
+      return `${bounds} ${count(outcome.states)} 状態をすべて調べた。違反はない。${merged}`;
     case "violated":
       return `${bounds}、${count(outcome.trace.length)} 手の反例がある。`;
     case "limitReached":
-      return `${bounds} ${count(outcome.states)} 状態まで調べて打ち切った。違反は見つかっていない。`;
+      return `${bounds} ${count(outcome.states)} 状態まで調べて打ち切った。違反は見つかっていない。${merged}`;
   }
 }
 

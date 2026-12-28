@@ -23,4 +23,6 @@ mod replay;
 #[cfg(test)]
 mod run;
 #[cfg(test)]
+mod symmetry;
+#[cfg(test)]
 mod walk;

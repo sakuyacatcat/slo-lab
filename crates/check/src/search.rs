@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::iter;
 use std::rc::Rc;
 
-use slo_kernel::{Action, ItemId, State, Timing, apply, enabled};
+use slo_kernel::{Action, ItemId, Key, State, Timing, apply, representatives};
 use slo_model::{FaultBounds, Stage};
 
 use crate::outcome::{CheckOutcome, StateLimit};
@@ -17,20 +17,25 @@ pub(crate) struct System<'a> {
 }
 
 impl System<'_> {
+    /// この状態から調べる手。処理役の番号の付け替えで移り合う手からは、1 つだけを調べる (ADR-0045)。
     pub(crate) fn enabled(&self, state: &State) -> Vec<Action> {
-        enabled(self.stage, state, self.items, self.timing)
+        representatives(self.stage, state, self.items, self.timing)
     }
 
-    pub(crate) fn after(&self, state: &State, action: Action) -> Rc<State> {
+    pub(crate) fn after(&self, state: &State, action: Action) -> State {
         let mut next = state.clone();
         apply(self.stage, &mut next, action);
-        Rc::new(next)
+        next
     }
 }
 
 /// 訪れた状態と、その番号。
+///
+/// 処理役の番号の付け替えで移り合う状態は、1 つの状態として数える (ADR-0045)。
+/// どの規則も性質も処理役の番号を読まないので、移り合う状態からは同じことが起き、同じ判定になる。
 pub(crate) struct Visited {
-    ids: BTreeMap<Rc<State>, u32>,
+    /// 状態の代表の鍵と、その番号。
+    ids: BTreeMap<Key, u32>,
     count: u32,
     limit: StateLimit,
     /// 上限のために、番号を付けなかった状態がある。
@@ -39,8 +44,8 @@ pub(crate) struct Visited {
 
 impl Visited {
     /// 上限に届いたあとは、新しい状態に `None` を返す。
-    pub(crate) fn visit(&mut self, state: &Rc<State>) -> Option<u32> {
-        match self.ids.entry(Rc::clone(state)) {
+    pub(crate) fn visit(&mut self, state: &State) -> Option<u32> {
+        match self.ids.entry(state.key()) {
             Entry::Occupied(entry) => Some(*entry.get()),
             Entry::Vacant(_) if self.count == self.limit.0 => {
                 self.refused = true;
@@ -57,10 +62,11 @@ impl Visited {
 
 /// 初期状態から 1 つの状態までの手順。
 ///
-/// 等しい状態でも attempt の番号は違いうるので、`state` は `path` のとおりに進めた状態そのものにする。
+/// 等しい状態でも attempt の番号は違いうる。まとめて数える状態は、処理役の番号も違いうる。
+/// そのため、`state` は `path` のとおりに進めた状態そのものにする。代表には置き換えない。
 pub(crate) struct Node {
     pub(crate) id: u32,
-    pub(crate) state: Rc<State>,
+    pub(crate) state: State,
     path: Option<Rc<Step>>,
 }
 
@@ -102,7 +108,7 @@ impl<'a> Search<'a> {
             queue: VecDeque::new(),
         };
         let initial = State::initial(system.stage, system.bounds);
-        search.reach(Rc::new(initial), None);
+        search.reach(initial, None);
         search
     }
 
@@ -124,7 +130,7 @@ impl<'a> Search<'a> {
         }
     }
 
-    fn reach(&mut self, state: Rc<State>, path: Option<Rc<Step>>) {
+    fn reach(&mut self, state: State, path: Option<Rc<Step>>) {
         if let Some(id) = self.visited.visit(&state)
             && self.queued.insert(id)
         {

@@ -89,6 +89,151 @@ impl State {
             item.outcome.get_or_insert(outcome);
         });
     }
+
+    /// 処理役の番号を `to` で付け替えた状態。
+    ///
+    /// どの規則も、処理役の番号を、等しいかどうかでしか読まない。
+    /// `to` が処理役の並べ替えなら、付け替えた状態からは、付け替えた手で、付け替えた状態へ進む。
+    #[must_use]
+    pub fn renamed(&self, to: impl Fn(ProcId) -> ProcId) -> State {
+        State {
+            crashed: self.crashed.iter().map(|&proc| to(proc)).collect(),
+            live: self.live.renamed(&to),
+            ..self.clone()
+        }
+    }
+
+    /// 処理役の番号の付け替えで移り合う状態の、代表。移り合う 2 つの状態は、同じ代表を持つ。
+    ///
+    /// attempt を持つ処理役を、持っている attempt の並びの順に 0 から並べ、止まった処理役をその次に並べる。
+    /// attempt を持たず、止まってもいない処理役は、状態に現れない。
+    #[must_use]
+    pub fn canonical(&self) -> State {
+        let names = self.canonical_names();
+        self.renamed(|proc| new_name(&names, proc))
+    }
+
+    /// 代表を、比べるだけの形にした鍵。2 つの状態の鍵が等しいのは、代表が等しいときで、そのときに限る。
+    ///
+    /// 検査器は、訪れた状態を鍵で覚える。状態どうしを比べると、比べるたびに attempt を並べ直す。鍵は、作るときに 1 度だけ並べる。
+    #[must_use]
+    pub fn key(&self) -> Key {
+        let names = self.canonical_names();
+        let mut live: Vec<Attempt> = self
+            .live
+            .iter()
+            .map(|(_, attempt)| Attempt {
+                phase: attempt.phase.renamed(|proc| new_name(&names, proc)),
+                ..attempt
+            })
+            .collect();
+        live.sort_unstable();
+        Key {
+            crashes_left: self.crashes_left,
+            store_failures_left: self.store_failures_left,
+            crashed: self.crashed.len(),
+            live,
+            items: self.items.clone(),
+            store: self.store.clone(),
+        }
+    }
+
+    /// 代表での番号の順に並べた、いまの番号。attempt を持つ処理役、止まった処理役の順。
+    fn canonical_names(&self) -> Vec<ProcId> {
+        // 処理役ごとの、持っている attempt。処理役、Item、進み具合の順に並べる。
+        let mut held: Vec<Held> = self
+            .live
+            .iter()
+            .filter_map(|(_, attempt)| {
+                let (step, proc) = attempt.phase.held()?;
+                Some(Held(proc, attempt.item, step))
+            })
+            .collect();
+        held.sort_unstable();
+        let mut busy: Vec<&[Held]> = held.chunk_by(|one, other| one.0 == other.0).collect();
+        // 同じ並びを持つ 2 台は、入れ替えても同じ状態になる。どちらを先にしてもよい。
+        busy.sort_unstable_by(|one, other| {
+            one.iter()
+                .map(Held::attempt)
+                .cmp(other.iter().map(Held::attempt))
+        });
+        busy.iter()
+            .filter_map(|held| held.first().map(|held| held.0))
+            .chain(self.crashed.iter().copied())
+            .collect()
+    }
+
+    /// attempt を持つ処理役。番号の小さい順。
+    pub(crate) fn busy(&self) -> BTreeSet<ProcId> {
+        self.live
+            .iter()
+            .filter_map(|(_, attempt)| attempt.phase.held())
+            .map(|(_, proc)| proc)
+            .collect()
+    }
+}
+
+/// 代表での番号。`names` にない処理役は、状態に現れないので、そのまま返す。
+fn new_name(names: &[ProcId], proc: ProcId) -> ProcId {
+    (0..)
+        .map(ProcId)
+        .zip(names)
+        .find(|&(_, &old)| old == proc)
+        .map_or(proc, |(new, _)| new)
+}
+
+/// 状態の代表を、比べるだけの形にしたもの。`State::key` が作る。
+///
+/// 代表では、止まった処理役の番号は、attempt を持つ処理役の次から続く。台数だけを持てば足りる。
+/// 生きている attempt は、並べてある。attempt の番号は持たない。
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Key {
+    crashes_left: u32,
+    store_failures_left: u32,
+    crashed: usize,
+    live: Vec<Attempt>,
+    items: PerItem<Item>,
+    store: StoreState,
+}
+
+/// 処理役が持つ attempt の 1 つ。処理役、Item、進み具合の順に並ぶ。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Held(ProcId, ItemId, Step);
+
+impl Held {
+    /// 処理役の番号を除いたもの。
+    fn attempt(&self) -> (ItemId, Step) {
+        (self.1, self.2)
+    }
+}
+
+/// 処理役が attempt をどこまで進めたか。`Phase` から処理役の番号を除いたもの。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Step {
+    Started,
+    Effected,
+    Acked,
+}
+
+impl Phase {
+    /// attempt を持つ処理役と、どこまで進めたか。処理役を待っている attempt は `None`。
+    fn held(self) -> Option<(Step, ProcId)> {
+        match self {
+            Phase::Waiting => None,
+            Phase::Started(proc) => Some((Step::Started, proc)),
+            Phase::Effected(proc) => Some((Step::Effected, proc)),
+            Phase::Acked(proc) => Some((Step::Acked, proc)),
+        }
+    }
+
+    fn renamed(self, to: impl Fn(ProcId) -> ProcId) -> Phase {
+        match self {
+            Phase::Waiting => Phase::Waiting,
+            Phase::Started(proc) => Phase::Started(to(proc)),
+            Phase::Effected(proc) => Phase::Effected(to(proc)),
+            Phase::Acked(proc) => Phase::Acked(to(proc)),
+        }
+    }
 }
 
 /// 生きている attempt の集まり。
@@ -144,17 +289,31 @@ impl Live {
 
     pub(crate) fn crash(&mut self, crashed: ProcId) {
         for slot in &mut self.attempts {
-            let on_crashed = slot.is_some_and(|attempt| match attempt.phase {
-                Phase::Waiting => false,
-                Phase::Started(proc) | Phase::Effected(proc) | Phase::Acked(proc) => {
-                    proc == crashed
-                }
-            });
+            let on_crashed = slot
+                .and_then(|attempt| attempt.phase.held())
+                .is_some_and(|(_, proc)| proc == crashed);
             if on_crashed {
                 *slot = None;
             }
         }
         self.drop_dead_front();
+    }
+
+    /// 処理役の番号だけを付け替える。attempt の番号は変えない。
+    fn renamed(&self, to: &impl Fn(ProcId) -> ProcId) -> Live {
+        Live {
+            attempts: self
+                .attempts
+                .iter()
+                .map(|slot| {
+                    slot.map(|attempt| Attempt {
+                        phase: attempt.phase.renamed(to),
+                        ..attempt
+                    })
+                })
+                .collect(),
+            first: self.first,
+        }
     }
 
     /// 並びの中の位置。まだ振っていない番号と、先頭より古い番号には `None` を返す。
