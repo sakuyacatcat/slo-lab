@@ -168,9 +168,9 @@ mod 構造の検査が通っても時間の設定で失う構成を仮定の破�
     }
 
     /// `docs/design.md` の batch の表。1,000 Item を 3 台で処理し、06:00 が期限。
-    /// 停止の時刻を 8 通り試した最悪は 5 時間 02 分で、期限に間に合う。
+    /// 停止の時刻を 8 通り試した最悪は、始めに止まる 5 時間 07 分で、期限に間に合う (ADR-0054)。
     #[test]
-    fn 同値分割_既定の_batch_で停止の_sweep_なら_最悪でも5時間02分で_completion_は_met() {
+    fn 同値分割_既定の_batch_で停止の_sweep_なら_最悪でも5時間07分で_completion_は_met() {
         let mut spec = backlog(1_000);
         spec.workload = raw::Workload::Backlog {
             items: 1_000.0,
@@ -226,15 +226,14 @@ mod 構造の検査が通っても時間の設定で失う構成を仮定の破�
             ((minutes / 60.0).floor(), (minutes % 60.0).floor())
         };
         assert_eq!(hours_minutes(healthy), (3.0, 35.0));
-        assert_eq!(hours_minutes(worst), (5.0, 2.0));
-        // 障害のない場面に `Sweep` はない。8 通りはどれも同じだけ遅れるので、先に試した 1 つ目の時刻が残る。
-        // 1 つ目は、障害なしの実行時間を 8 等分した最初の区間の真ん中である。
+        assert_eq!(hours_minutes(worst), (5.0, 7.0));
+        // 障害のない場面に `Sweep` はない。checkpoint があるので、早く止まるほど遅くなる。
+        // いちばん遅いのは、1 つ目に試す、実行の始めの時刻である。
         assert_eq!(no_sweep, &[]);
         let [worst_at] = worst_at[..] else {
             panic!("Sweep は 1 つ: {worst_at:?}");
         };
-        let first = 1_800.0 + (healthy.get() - 1_800.0) / 16.0;
-        assert!((worst_at.get() - first).abs() < 1e-6, "{worst_at:?}");
+        assert!((worst_at.get() - 1_800.0).abs() < 1e-6, "{worst_at:?}");
     }
 }
 

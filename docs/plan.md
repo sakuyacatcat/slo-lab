@@ -39,6 +39,7 @@
 | P19 | `feat(assess): estimate on-time runs for batch` | P18 | 運用者が、判定の使い方を選ぶ |
 | P20 | `feat(assess): mix normal and peak in the estimate` | P18 | |
 | P21 | `fix(assess): overload the observation cannot see` | P20 | |
+| P22 | `fix(sim): batch answers found by the adversarial review` | P21 | |
 | H1 | `chore(issue): forms, draft check, interview skill` | P4 | skill のコピーは運用者がする |
 
 H1 は製品の段階の外にある。P4 のあとなら、いつ入れてもよい。P5 以降とは触るファイルが重ならない。
@@ -76,6 +77,7 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 | P19 | `crates/model/`、`crates/sim/`、`crates/assess/`、`crates/template/`、`crates/wasm/`、`fixtures/`、`web/`、`README.md`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
 | P20 | `crates/model/`、`crates/assess/`、`crates/wasm/`、`crates/*/tests/`、`fixtures/`、`web/`、`README.md`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
 | P21 | `crates/sim/`、`crates/assess/`、`crates/wasm/`、`crates/*/tests/`、`fixtures/`、`web/`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
+| P22 | `crates/sim/`、`crates/assess/`、`crates/template/`、`crates/*/tests/`、`fixtures/`、`web/`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
 | H1 | `issue/`、`.github/ISSUE_TEMPLATE/`、`.claude/skills/issue/`、`Makefile`、`.github/workflows/ci.yml` の issue job、`docs/adr/`、`docs/plan.md` |
 
 ## 検証の約束
@@ -435,5 +437,18 @@ Completion は、最悪の場合に間に合うかだけを答えていた。目
 - [x] 実物 3: 担当が再現した構成を、直したエンジンで走らせる。誤った「満たす」が残らなければ合格。11 の構成のどれも、「満たさない」か「判定できない」になった。合格した
 - [x] 実物 4: 既定の構成と、設計の表の構成の所見が、変える前と同じなら合格。`fixtures/` の出力は、1 つも書き直していない。合格した
 - [x] 変異テストと、1 か所ずつ壊す確認: 見逃しが 0 なら合格。変異テストは 341 個のうち 8 個を見逃した。テストを足し、式の 1 か所を書き直して、0 にした。壊す確認は 8 通りで見逃しが 0 だった
+
+## P22 `fix(sim): batch answers found by the adversarial review`
+
+敵対レビューが batch とシミュレーターで再現した、誤った答えを直す。判断は ADR-0054 から ADR-0058 にある。
+
+- [x] 待つ相手: P21
+- [x] 作るもの: `Sweep` の試す時刻、遅れる時刻の割合の数え方、完了の時刻、引き継ぎの最中の Store の障害、期限までに 2 回以上起きる障害の数え方、テンプレートの Item の分け方
+- [x] 見える結果: 既定の batch で、いちばん遅くなる停止の時刻が、00:41 から、実行の始めの 00:30 になる。最悪の完了は 05:02 から 05:08 になる。期限を 05:05 にすると、これまでは「満たす」で、いまは「満たさない」である
+- [x] 単体: P9 と同じ規則。Rust は 617 件、Vitest は 291 件、ブラウザのテストは 70 件
+- [x] 実物 1: 担当が再現した構成を、直したエンジンで走らせる。誤った「満たす」が残らなければ合格。期限 05:05 の既定の batch、書き込みの前に ack を返す batch、引き継ぎの最中の 2 回目の障害、期限に間に合う確率の 3 つの構成は、どれも「満たさない」になった。**障害を 2 つ重ねた場面の 1 つは、「満たす」のまま残った。** `Sweep` が、やり直しの最中の時刻を試さないからである (ADR-0054)。合格としない
+- [x] 実物 2: 手で計算できる構成で、確率の見積もりが目標ちょうどなら「満たす」、少し上なら「満たさない」なら合格。合格した
+- [x] 実物 3: 間隔が担当分を割り切らない batch の仕事の量が、全量と等しければ合格。性質テストで確かめた。合格した
+- [x] 変異テスト: 見逃しが 0 なら合格。変えた 4 つのファイルの 182 個のうち、1 個を見逃した。`Sweep` の終わりの時刻を特別に扱う分岐である。分岐のない計算に書き直して、0 にした
 
 ---

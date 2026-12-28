@@ -202,6 +202,37 @@ mod assess {
             );
         }
 
+        /// 2 回目の敵対レビューで見つかった、batch の誤った「満たす」。どちらも、いまは満たさない。
+        /// 既定の batch で、期限を 05:05 にする。checkpoint があるので、始めに止まるといちばん遅く、05:08 に終わる (ADR-0054)。
+        /// 実行の真ん中あたりだけを試していたときは、最悪が 05:02 で、「満たす」だった。
+        #[test]
+        fn 同値分割_既定の_batch_で期限が_05_05_なら_同じバイト列() {
+            use slo_wasm::dto::Slo;
+
+            let mut spec = spec("default-batch");
+            spec.slos = vec![Slo::Completion {
+                deadline: 18_300.0,
+                on_time: None,
+            }];
+            assert_pinned("batch-deadline-between-samples", spec);
+        }
+
+        /// checkpoint のない batch で、書き込みの前に ack を返し、期限を 01:00 にする。書き込みが揃うのは 03:35 である (ADR-0055)。
+        /// 最後の ack の時刻を完了としていたときは、始めた 00:30 に完了したことになり、「満たす」だった。
+        #[test]
+        fn 同値分割_書き込みの前に_ack_を返す_batch_で期限が_01_00_なら_同じバイト列() {
+            use slo_wasm::dto::{AckOrder, Slo};
+
+            let mut spec = spec("batch-with-frequencies");
+            spec.faults_per_year = None;
+            spec.stage.delivery.ack = AckOrder::BeforeEffect;
+            spec.slos = vec![Slo::Completion {
+                deadline: 3_600.0,
+                on_time: None,
+            }];
+            assert_pinned("batch-ack-first-early-deadline", spec);
+        }
+
         /// 同じ表の、ピーク 500 req/s の行。処理能力の 450 req/s を超えている。
         #[test]
         fn 同値分割_構想メモの_web_でピークが毎秒500件_なら_同じバイト列() {

@@ -33,7 +33,7 @@
     },
     "workload": {
       "kind": "backlog",
-      "items": 1000,
+      "items": 999,
       "start": 1800.0
     },
     "slos": [

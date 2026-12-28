@@ -45,14 +45,15 @@ export const batchSpec: Spec = {
     pool: {
       replicas: 3,
       concurrency: 1,
-      service: { kind: "fixed", time: 100 / 3 },
+      // 1 台の担当分の 333,333.3 件を 333 個の Item に分け、毎秒 30 件で処理する。
+      service: { kind: "fixed", time: 33.3667000333667 },
     },
     store: {
       nodes: { kind: "standby", replication: { kind: "sync" }, failover: 0 },
       idempotent_effect: true,
     },
   },
-  workload: { kind: "backlog", items: 1000, start: 1800 },
+  workload: { kind: "backlog", items: 999, start: 1800 },
   slos: [{ kind: "completion", deadline: 21_600 }],
   faults: { processor_crashes: 1, store_failures: 0 },
   scenarios: [

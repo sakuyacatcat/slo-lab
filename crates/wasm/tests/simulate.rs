@@ -246,16 +246,17 @@ mod simulate {
         use crate::setup::{crashed_web, only_scenario, simulated, single_store};
 
         /// 3 時間 35 分は `docs/concept.md` の「推定処理時間」。30 分の固定の時間を含む。
-        /// 1,000 Item を 3 台で処理すると 334 周かかり、1 周は 1,000 / 30 秒。1,800 秒に始まり、12,933.33 秒に終わる。
+        /// 1 台の担当分は 333,333 件で、333 個の Item に分ける。3 台で 999 個。333 周で終わり、全量を毎秒 30 件 × 3 台で処理した長さになる。
+        /// 1,800 秒に始まり、11,111.11 秒かかって、12,911.11 秒に終わる (ADR-0058)。
         #[test]
         fn 同値分割_既定の_batch_で障害なし_なら_3時間35分に全itemが成功() {
             let batch = only_scenario(spec("default-batch"), 0);
             let results = simulated(batch, 1);
-            assert_eq!(results[0]["counts"]["succeeded"], 1_000);
+            assert_eq!(results[0]["counts"]["succeeded"], 999);
             let completion = &results[0]["completion"];
             assert_eq!(completion["kind"], "at");
             let time = completion["time"].as_f64().expect("time is a number");
-            assert!((time - 12_933.333).abs() < 0.001, "{time}");
+            assert!((time - 12_911.111).abs() < 0.001, "{time}");
         }
 
         /// `docs/design.md` の「Availability SLO の答え方」の、App 1 台停止の行。損失は 0。

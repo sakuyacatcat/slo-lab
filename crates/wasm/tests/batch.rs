@@ -329,6 +329,8 @@ mod batch_spec {
                 "without-new-fields",
                 "with-scenes",
                 "with-frequencies",
+                // 間隔が、Worker 1 台の担当分 (333,333.3 件) を割り切らない。担当分が 1 つの Item になり、仕事の量は全量のまま (ADR-0058)。
+                "uneven-checkpoint",
             ] {
                 let input = read(&format!("batch/{name}/input.json"));
                 let output = slo_wasm::batch_spec(&input);
@@ -391,7 +393,7 @@ mod batch_spec {
         #[test]
         fn 同値分割_item_が100万個を超える_なら_spec_の中の場所() {
             let mut too_many = input();
-            too_many["records"] = json!(1_000_001);
+            too_many["records"] = json!(3_000_003);
             too_many["checkpoint_interval"] = json!(1);
             assert_eq!(
                 response(&too_many)["error"]["errors"],

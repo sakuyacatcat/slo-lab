@@ -411,6 +411,44 @@ mod 最後の障害のあと失敗の差が_30_秒続けて_0_なら回復とす
     }
 }
 
+mod 引き継ぎの最中に来た_store_の障害は_引き継ぎが終わった時点で起こす {
+    use slo_model::Load;
+    use slo_sim::Recovery;
+
+    use crate::setup::{ROOMY, STORE, at, run_open, seconds, web};
+
+    /// DB は同期複製で、引き継ぎに 30 秒かかる。60 秒の障害のあと、90 秒に引き継ぎが終わる。
+    /// 2 回目の障害が 70 秒 (引き継ぎの最中) でも、100 秒 (引き継ぎのあと) でも、引き継いだ node が失われる。
+    /// 成功した書き込みが失われ、失敗は収まらない。最中の障害を黙って捨てると、70 秒の場面だけが「回復した」になる (ADR-0056)。
+    #[test]
+    fn デシジョンテーブル_2回目の障害が引き継ぎの最中とあと_なら_どちらも書き込みが失われて回復しない()
+     {
+        let mut spec = web();
+        spec.faults.store_failures = 2.0;
+        for second in [70.0, 100.0] {
+            let faults = [at(STORE, 60.0), at(STORE, second)];
+            let run = run_open(&spec, Load::Normal, &faults, 1, seconds(ROOMY));
+            assert!(run.counts.lost > 0, "{second}");
+            assert_eq!(
+                run.incident.expect("障害のある場面").recovery,
+                Recovery::DoesNotRecover,
+                "{second}"
+            );
+        }
+    }
+
+    /// 1 回だけなら、引き継ぎのあとに回復する。書き込みは失われない。
+    #[test]
+    fn 同値分割_障害が1回_なら_書き込みは失われず回復する() {
+        let run = run_open(&web(), Load::Normal, &[at(STORE, 60.0)], 1, seconds(ROOMY));
+        assert_eq!(run.counts.lost, 0);
+        assert!(matches!(
+            run.incident.expect("障害のある場面").recovery,
+            Recovery::Recovered { .. }
+        ));
+    }
+}
+
 mod 上限に届いたら到着を止め打ち切ったことが分かる結果を返す {
     use slo_model::Load;
     use slo_sim::{Recovery, RunLimit};

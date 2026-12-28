@@ -161,7 +161,7 @@ test.describe("main", () => {
       await swept.getByLabel("障害の時刻 (秒)").fill("600");
       await expand(page, COMPLETION);
       await expect(requirement(page, COMPLETION)).toContainText(
-        "全量 1,000 件、600 秒に Worker 1 台停止",
+        "全量 999 件、600 秒に Worker 1 台停止",
         { timeout: 20_000 },
       );
       await expect(page).toHaveURL(
@@ -251,7 +251,7 @@ test.describe("main", () => {
       await expect(page.getByText(OVER)).toHaveCount(0, { timeout: 20_000 });
       await expand(page, COMPLETION);
       await expect(requirement(page, COMPLETION)).toContainText(
-        "全量 1,000 件、60 秒に Storage の障害",
+        "全量 999 件、60 秒に Storage の障害",
         { timeout: 20_000 },
       );
     });

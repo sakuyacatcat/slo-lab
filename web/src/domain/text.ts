@@ -191,7 +191,7 @@ export function estimateText(estimate: Estimate): string {
     }
     case "onTime": {
       const { on_time: onTime, objective, faults } = estimate;
-      return `期限に間に合う確率は ${decimal(onTime * 100, 2)}% 以上 (目標 ${decimal(objective * 100, 4)}%)。実行のあいだに障害が起きる見込みは ${decimal(faults, 4)} 回。2 回以上起きる実行は、間に合わないものとして数える`;
+      return `期限に間に合う確率は ${decimal(onTime * 100, 2)}% 以上 (目標 ${decimal(objective * 100, 4)}%)。期限までに障害が起きる見込みは ${decimal(faults, 4)} 回。その間に 2 回以上起きる実行は、間に合わないものとして数える`;
     }
     case "unbounded":
       return "障害のない場面か、頻度を入れた障害のあとで、失敗が収まらない。見込みの失敗に上限がない";

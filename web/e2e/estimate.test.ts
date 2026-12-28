@@ -307,7 +307,7 @@ test.describe("main", () => {
       return completion;
     }
 
-    test("状態遷移: checkpoint のない batch で見積もるを入れ、目標を 99.9% にし、開き直す → 99.58% で「満たす」に変わり、99.9% では「満たさない」。開き直しても同じ", async ({
+    test("状態遷移: checkpoint のない batch で見積もるを入れ、目標を 99.9% にし、開き直す → 99.57% で「満たす」に変わり、99.9% では「満たさない」。開き直しても同じ", async ({
       page,
     }) => {
       const completion = await withoutCheckpoint(page);
@@ -341,7 +341,7 @@ test.describe("main", () => {
       ).toContainText("満たす");
       await expect(estimates(page)).toContainText("全量 3 件の実行 1 回");
       await expect(estimates(page)).toContainText(
-        "期限に間に合う確率は 99.58% 以上 (目標 99%)。実行のあいだに障害が起きる見込みは 0.0042 回。2 回以上起きる実行は、間に合わないものとして数える",
+        "期限に間に合う確率は 99.57% 以上 (目標 99%)。期限までに障害が起きる見込みは 0.0075 回。その間に 2 回以上起きる実行は、間に合わないものとして数える",
       );
       await rate(page, "間に合う実行の目標 (%)").fill("99.9");
       await expect(completion).toContainText("見積もりは目標に届かない", {

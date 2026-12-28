@@ -16,7 +16,7 @@
       "concurrency": 1,
       "service": {
         "kind": "fixed",
-        "time": 33.333333333333336
+        "time": 33.3667000333667
       }
     },
     "store": {
@@ -32,7 +32,7 @@
   },
   "workload": {
     "kind": "backlog",
-    "items": 1000,
+    "items": 999,
     "start": 1800.0
   },
   "slos": [

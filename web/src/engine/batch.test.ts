@@ -32,12 +32,12 @@ describe("batchSpec", () => {
         expect(`${batchSpecInWasm(files[path] ?? "")}\n`).toBe(output);
       },
     );
-    it("同値分割: fixtures/batch の入力の数 → 9 つ", () => {
-      expect(inputs).toHaveLength(9);
+    it("同値分割: fixtures/batch の入力の数 → 10", () => {
+      expect(inputs).toHaveLength(10);
     });
   });
   describe("client.ts から worker.ts を通して、読んだ入力と作った構成を返す", () => {
-    it("同値分割: 見本の入力の JSON → 同じ入力と、Item が 1,000 個の構成", async () => {
+    it("同値分割: 見本の入力の JSON → 同じ入力と、Item が 999 個の構成", async () => {
       const response = await batchSpec(JSON.stringify(batchInput));
       expect(response).toEqual({
         kind: "ok",

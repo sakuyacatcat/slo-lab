@@ -57,3 +57,8 @@
 | [0051](0051-wasm-size-limit.md) | Wasm の大きさの上限は gzip 後 500 kB とし、検査で守る | 採用 |
 | [0052](0052-steady-state-by-queueing-formula.md) | 観測では見えない過負荷を、待ち行列の式で「満たさない」と答える | 採用 |
 | [0053](0053-unwitnessed-recovery-is-cut-short.md) | 障害のあと 240 秒を見届けていない実行は、回復したとも、回復しないとも答えない | 採用 |
+| [0054](0054-sweep-includes-both-ends.md) | `Sweep` は、実行の始めと終わりを含む時刻を試し、遅れる時刻の割合は、区間で数える | 採用 |
+| [0055](0055-completion-when-writes-land.md) | 完了は、書き込みが揃った時刻とし、書き込みが失われた実行は、完了としない | 採用 |
+| [0056](0056-store-failure-during-takeover.md) | 引き継ぎの最中に来た Store の障害は、引き継ぎが終わった時点で起こす | 採用 |
+| [0057](0057-two-faults-before-the-deadline.md) | 期限に間に合う確率の見積もりは、期限までに 2 回以上起きる障害を数える | 採用 |
+| [0058](0058-batch-items-per-worker.md) | batch のテンプレートは、Worker 1 台の担当分を、同じ大きさの Item に分ける | 採用 |

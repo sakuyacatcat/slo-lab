@@ -60,10 +60,12 @@ mod 構想メモと設計の_batch_の表を再現する {
         assert_completes_at(without, 12_911.111_111_111_11);
     }
 
+    /// checkpoint があると、始めの停止がいちばん遅くなる。残りの全量を、2 台で処理するからである。
+    /// 1,000 件を 2 台で処理すると、500 回 × 33.33 秒で 16,667 秒。00:30 に足して 05:07:47 (ADR-0054)。
     #[test]
-    fn 同値分割_checkpointありで8つの時刻の停止_なら_最悪5時間02分で重複も欠損もない() {
+    fn 同値分割_checkpointありで8つの時刻の停止_なら_最悪5時間07分で重複も欠損もない() {
         let (counts, completion) = run_backlog(&batch(), &[sweep(CRASH, 8)]);
-        assert_completes_at(completion, 18_133.333_333_333_39);
+        assert_completes_at(completion, 18_466.666_666_666_71);
         assert_eq!((counts.duplicates, counts.lost), (0, 0));
         assert_eq!((counts.succeeded, counts.live_timeouts), (1_000, 0));
     }
@@ -80,16 +82,19 @@ mod 構想メモと設計の_batch_の表を再現する {
         let mut spec = batch();
         spec.stage.store.idempotent_effect = false;
         let (counts, completion) = run_backlog(&spec, &[sweep(CRASH, 8)]);
-        assert_completes_at(completion, 18_133.333_333_333_39);
+        assert_completes_at(completion, 18_466.666_666_666_71);
         assert_eq!((counts.duplicates, counts.lost), (1, 0));
     }
 
+    /// ack は処理を始めた 00:30 に返るが、完了は、書き込みが揃う 03:35:11 である。
+    /// 処理の途中で止まると、ack を返した 1 件の書き込みが届かない。再送もされないので、出力は揃わない (ADR-0055)。
     #[test]
-    fn 同値分割_checkpointなしでackが先_なら_停止で1件が失われる() {
+    fn 同値分割_checkpointなしでackが先_なら_障害なしは3時間35分で_停止で1件が失われて完了しない() {
         let mut spec = batch_without_checkpoint();
         spec.stage.delivery.ack = raw::AckOrder::BeforeEffect;
+        assert_completes_at(run_backlog(&spec, &[]).1, 12_911.111_111_111_11);
         let (counts, completion) = run_backlog(&spec, &[at(CRASH, 5_000.0)]);
-        assert_completes_at(completion, 1_800.0);
+        assert_eq!(completion, Completion::Never);
         assert_eq!((counts.duplicates, counts.lost), (0, 1));
     }
 
@@ -326,13 +331,15 @@ mod store_が応答しないあいだ_effect_は枠を持ったまま待つ {
         assert_eq!((counts.duplicates, completion), (0, done_at(1_250.0)));
     }
 
+    /// 完了は、書き込みが揃う時刻である。3 件目は 1,100 に始まり、1,200 に書き込む。ack は始めた時刻に返っている (ADR-0055)。
+    /// Store が 1,090 から 30 秒止まると、1,100 の書き込みが 1,120 に遅れ、3 件目は 1,120 に始まって 1,220 に書き込む。
     #[test]
     fn 同値分割_ackが先でstoreが止まる_なら_effectが残るまで枠を空けない() {
         let mut spec = backlog(3);
         spec.stage.delivery.ack = AckOrder::BeforeEffect;
-        assert_eq!(run_backlog(&spec, &[]).1, done_at(1_100.0));
+        assert_eq!(run_backlog(&spec, &[]).1, done_at(1_200.0));
         let (counts, completion) = run_backlog(&spec, &[at(STORE, 1_090.0)]);
-        assert_eq!((counts.lost, completion), (0, done_at(1_120.0)));
+        assert_eq!((counts.lost, completion), (0, done_at(1_220.0)));
     }
 
     /// 応答が戻らないので、2 件が枠をふさぐ。`ClientRetry` なら、待っている 1 件もあきらめる。
@@ -377,11 +384,14 @@ mod 残った_node_にない_effect_は失われる {
         assert_eq!(run_backlog(&backlog(2), &faults).0.lost, 2);
     }
 
-    /// 引き継ぎの途中の障害は起きない。応答している node がないからである。
+    /// 引き継ぎの途中に来た障害は、引き継ぎが終わった時点で起こす。引き継いだ node が失われるので、全部が失われる。
+    /// 引き継ぎのあとに起きた 2 回目の障害より、軽くはならない (ADR-0056)。
     #[test]
-    fn 状態遷移_引き継ぎの途中で2回目の障害の時刻が来る_なら_何も失われない() {
+    fn 状態遷移_引き継ぎの途中で2回目の障害の時刻が来る_なら_引き継ぎのあとの2回目と同じく全部失われる()
+     {
         let faults = [at(STORE, 1_110.0), at(STORE, 1_120.0)];
-        assert_eq!(run_backlog(&backlog(2), &faults).0.lost, 0);
+        assert_eq!(run_backlog(&backlog(2), &faults).0.lost, 2);
+        // 1 回だけなら、何も失われない。
         assert_eq!(run_backlog(&backlog(2), &[sweep(STORE, 1)]).0.lost, 0);
     }
 }
@@ -425,13 +435,20 @@ mod sweep_は障害なしの実行時間を等分した時刻をすべて試し�
         worst_fault_times,
     };
 
-    /// 障害なしなら 1,000 から 1,200。4 点は 1,025、1,075、1,125、1,175 で、完了は 1,400、1,400、1,350、1,350。
-    /// effect の時刻は各周の 50 秒なので、2 点目と 4 点目だけ重複する。
+    /// 障害なしなら 1,000 から 1,200。4 点は、両端を含めて等分した 1,000、1,066.67、1,133.33、1,200 である (ADR-0054)。
+    /// 完了は 1,400、1,400、1,350、1,350。effect の時刻は各周の 50 秒なので、effect のあとに止まる 2 点目と 4 点目だけ重複する。
+    /// 終わりの 1,200 の停止は、同じ時刻の完了より先に起きる。
     #[test]
     fn 同値分割_4件を4つの時刻_なら_最も遅い完了と重複の最大() {
         let (counts, completion) = run_backlog(&backlog(4), &[sweep(CRASH, 4)]);
         assert_eq!((counts.duplicates, completion), (1, done_at(1_400.0)));
-        let each = [1_025.0, 1_075.0, 1_125.0, 1_175.0].map(|time| {
+        let times = [
+            1_000.0,
+            1_000.0 + 200.0 / 3.0,
+            1_000.0 + 400.0 / 3.0,
+            1_200.0,
+        ];
+        let each = times.map(|time| {
             let (counts, completion) = run_backlog(&backlog(4), &[at(CRASH, time)]);
             (counts.duplicates, completion)
         });
@@ -449,15 +466,32 @@ mod sweep_は障害なしの実行時間を等分した時刻をすべて試し�
         );
     }
 
-    /// `backlog(2)` は 1,000 に始まり 1,100 に終わる。1 点だけ試すなら 1,050 で、そのときの完了を 1 つ返す。
+    /// 2 点なら、始めと終わりを試す。`backlog(2)` は 1,000 に始まり、障害がなければ 1,100 に終わる。
+    /// 始めの 1,000 に止まると、始めたばかりの 1 件が消える。終わりの 1,100 に止まると、終わる直前の 1 件が消える。
+    /// どちらも、処理開始の 150 秒後に再送されて、1,250 に終わる。
+    /// 終わりの停止が、同じ時刻の完了より後に起きるなら、何も遅れず 1,100 になる。そうはならない (ADR-0054)。
+    #[test]
+    fn 境界値_2点の_sweep_なら_始めと終わりを試し_終わりの停止は完了より先に起きる() {
+        let spec = backlog(2);
+        assert_eq!(run_backlog(&spec, &[]).1, done_at(1_100.0));
+        assert_eq!(
+            swept(&spec, &[sweep(CRASH, 2)]),
+            [done_at(1_250.0), done_at(1_250.0)]
+        );
+        let ends = [1_000.0, 1_100.0].map(|time| run_backlog(&spec, &[at(CRASH, time)]).1);
+        assert_eq!(ends, [done_at(1_250.0), done_at(1_250.0)]);
+        // 同じ遅さなら、先に試した始めの時刻が残る。
+        assert_eq!(worst_fault_times(&spec, &[sweep(CRASH, 2)]), [1_000.0]);
+    }
+
+    /// `backlog(2)` は 1,000 に始まり 1,100 に終わる。1 点だけ試すなら、始めの 1,000 で、そのときの完了を 1 つ返す。
     #[test]
     fn デシジョンテーブル_sweep_なしと固定の障害と1点の_sweep_と障害なしでも終わらない構成_なら_時刻ごとの完了は空と空と1つと空()
      {
         let mut spec = backlog(2);
         assert_eq!(swept(&spec, &[]), []);
         assert_eq!(swept(&spec, &[at(CRASH, 1_050.0)]), []);
-        let (_, crashed) = run_backlog(&spec, &[at(CRASH, 1_050.0)]);
-        assert_eq!(swept(&spec, &[sweep(CRASH, 1)]), [crashed]);
+        assert_eq!(swept(&spec, &[sweep(CRASH, 1)]), [done_at(1_250.0)]);
         spec.stage.delivery.max_attempts = 1.0;
         spec.stage.delivery.redelivery = Redelivery::Visibility { timeout: 50.0 };
         assert_eq!(swept(&spec, &[sweep(CRASH, 3)]), []);
@@ -473,7 +507,7 @@ mod sweep_は障害なしの実行時間を等分した時刻をすべて試し�
         assert_eq!(run_backlog(&spec, &[sweep(CRASH, 3)]), fault_free);
     }
 
-    /// `backlog(2)` は 1,000 に始まり 1,100 に終わる。1 点だけ試すなら、その真ん中の 1,050 である。
+    /// `backlog(2)` は 1,000 に始まり 1,100 に終わる。1 点だけ試すなら、始めの 1,000 である。
     #[test]
     fn デシジョンテーブル_sweep_なしと1点の_sweep_と障害なしでも終わらない構成_なら_空とその1点の時刻と空()
      {
@@ -483,7 +517,7 @@ mod sweep_は障害なしの実行時間を等分した時刻をすべて試し�
             worst_fault_times(&spec, &[at(CRASH, 1_050.0)]),
             Vec::<f64>::new()
         );
-        assert_eq!(worst_fault_times(&spec, &[sweep(CRASH, 1)]), [1_050.0]);
+        assert_eq!(worst_fault_times(&spec, &[sweep(CRASH, 1)]), [1_000.0]);
         spec.stage.delivery.max_attempts = 1.0;
         spec.stage.delivery.redelivery = Redelivery::Visibility { timeout: 50.0 };
         assert_eq!(
@@ -550,9 +584,11 @@ mod sweep_は障害なしの実行時間を等分した時刻をすべて試し�
             let Completion::At(end) = run_backlog(&spec, &[]).1 else {
                 return Ok(());
             };
+            // 始めから終わりまでを等分した点で、両端を含む。1 点なら、始めだけ。
             let times = |points: u32| {
                 (0..points).map(move |point| {
-                    1_000.0 + (end.get() - 1_000.0) * ((f64::from(point) + 0.5) / f64::from(points))
+                    let share = f64::from(point) / f64::from((points - 1).max(1));
+                    1_000.0 * (1.0 - share) + end.get() * share
                 })
             };
             let pairs: Vec<_> = times(crash_points)
