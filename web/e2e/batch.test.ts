@@ -126,6 +126,82 @@ test.describe("main", () => {
     });
   });
 
+  test.describe("ack の順番を変えると、データ消失なしが破れる", () => {
+    test("同値分割: 「書き込んでから ack を返す」を外す → 「データ消失なし」が「満たさない」に変わり、開くと 4 手の反例と、1 件以上の欠損が出る", async ({
+      page,
+    }) => {
+      await openBatch(page);
+      await page.getByText("書き込んでから ack を返す").click();
+      const lost = requirement(page, "データ消失なし");
+      await expect(lost).toContainText(CHANGED, { timeout: 20_000 });
+      await expect(diagram(page)).toContainText("ack は書き込みの前");
+      await expand(page, "データ消失なし");
+      await expect(lost).toContainText("3. 配信 0 が ack を返す");
+      await expect(lost).toContainText("4. Worker 0 が止まる");
+      const rows = lost.getByRole("row");
+      await expect(rows.filter({ hasText: "障害なし" })).toContainText(
+        "欠損 0 件",
+      );
+      await expect(
+        rows.filter({ hasText: "Worker 1 台停止を 8 通りの時刻で" }),
+      ).toContainText(/欠損 [1-9][\d,]* 件/);
+      // 返事のあとで止まると、その仕事は完了できない。構造の要求も破れる (設計の判定表)。
+      await expect(
+        requirement(page, "受理した仕事を障害で失わない構造"),
+      ).toContainText(CHANGED);
+      // 二重書き込みと Completion は変わらない。
+      await expect(page.getByText(/判定が変わった/)).toHaveCount(2);
+      await expect(page).toHaveURL(/%22ack_before_write%22%3Atrue/);
+    });
+
+    test("同値分割: ack の順番の項目がない、前に渡された URL を開く → 読めて、「書き込んでから ack を返す」は入", async ({
+      page,
+    }) => {
+      const old = {
+        records: 1_000_000,
+        workers: 3,
+        records_per_second: 30,
+        checkpoint_interval: 1000,
+        start: 1800,
+        deadline: 21_600,
+        visibility_timeout: null,
+        max_attempts: 5,
+        idempotent_write: true,
+      };
+      await page.goto(`/#batch=${encodeURIComponent(JSON.stringify(old))}`);
+      await expect(requirement(page, COMPLETION)).toBeVisible({
+        timeout: 20_000,
+      });
+      await expect(
+        page.getByRole("switch", { name: "書き込んでから ack を返す" }),
+      ).toBeChecked();
+      await expect(page.getByText("URL の構成を読めなかった")).toHaveCount(0);
+    });
+  });
+
+  test.describe("処理時間をばらつかせると、長引いた Item に再配信が起きる", () => {
+    test("同値分割: 「ばらつく」を入れる → 構成図が平均の時間になり、構造の要求を開くと、timeout の仮定が破れた回数が出る", async ({
+      page,
+    }) => {
+      await openBatch(page);
+      await expect(diagram(page)).toContainText("1 Item 33.3 秒");
+      await page.getByText("ばらつく (指数分布)").click();
+      await expect(diagram(page)).toContainText("平均 33.3 秒", {
+        timeout: 20_000,
+      });
+      await settled(page);
+      const structure = requirement(page, "受理した仕事を障害で失わない構造");
+      await expand(page, "受理した仕事を障害で失わない構造");
+      // 再配信までの時間は 120 秒。処理が平均 33.3 秒でばらつくと、120 秒を超える Item が出る。
+      await expect(structure).toContainText(
+        /timeout は、配信が失われたときだけ起きる。「全量 1,000 件、障害なし」で \d+ 回破れた。/,
+      );
+      await expect(page).toHaveURL(/%22varying_service%22%3Atrue/);
+      // 判定は変わらない。検査器は、時間を読まない。
+      await expect(page.getByText(/判定が変わった/)).toHaveCount(0);
+    });
+  });
+
   test.describe("画面の URL を渡すと、同じ入力と同じ所見を開ける", () => {
     test("同値分割: Worker を 4 台にして checkpoint を外した画面の URL を、別のページで開く → 同じ入力欄と、同じ判定", async ({
       page,

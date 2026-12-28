@@ -345,6 +345,18 @@ describe("assumptionStatus", () => {
         },
       ]);
     });
+    it("同値分割: 全量が始めにある構成で、timeout の仮定が 24 回破れた → 「配信」と書き、場面も Worker の言葉で書く", () => {
+      expect(
+        assumptionStatus(batchSpec, {
+          kind: "timelyTimeouts",
+          tested: { kind: "broken", times: 24, scenario: 1 },
+        }),
+      ).toEqual({
+        status: "warning",
+        label:
+          "timeout は、配信が失われたときだけ起きる。「全量 1,000 件、Worker 1 台停止を 8 通りの時刻で」で 24 回破れた。",
+      });
+    });
   });
 });
 

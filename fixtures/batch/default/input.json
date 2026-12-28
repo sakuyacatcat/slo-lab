@@ -7,5 +7,7 @@
   "deadline": 21600.0,
   "visibility_timeout": null,
   "max_attempts": 5,
-  "idempotent_write": true
+  "idempotent_write": true,
+  "ack_before_write": false,
+  "varying_service": false
 }

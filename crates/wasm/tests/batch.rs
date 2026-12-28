@@ -67,6 +67,8 @@ mod batch_spec {
             "visibility_timeout": null,
             "max_attempts": 3,
             "idempotent_write": true,
+            "ack_before_write": false,
+            "varying_service": false,
         })
     }
 
@@ -106,6 +108,51 @@ mod batch_spec {
             assert_eq!(response(&with("workers", json!(2.0)))["kind"], "ok");
         }
 
+        /// 返事を先にすると、返したあとで Worker が止まったときに、書き込みが失われる。
+        #[test]
+        fn デシジョンテーブル_ack_を書き込みの前にする_あとにする_なら_before_effect_と処理の始めに書き込む_after_effect()
+         {
+            let before = response(&with("ack_before_write", json!(true)));
+            assert_eq!(
+                before["value"]["spec"]["stage"]["delivery"]["ack"],
+                json!({ "kind": "beforeEffect" })
+            );
+            let after = response(&with("ack_before_write", json!(false)));
+            assert_eq!(
+                after["value"]["spec"]["stage"]["delivery"]["ack"],
+                json!({ "kind": "afterEffect", "effect_at": 0.0 })
+            );
+        }
+
+        /// 項目を足す前に渡された URL には、この項目がない。そのまま開けるようにする。
+        #[test]
+        fn デシジョンテーブル_ack_の順番か処理時間のばらつきの項目がない入力_なら_既定の値として読み応答の入力には項目を書く()
+         {
+            for field in ["ack_before_write", "varying_service"] {
+                let mut old = input();
+                old.as_object_mut().expect("入力は object").remove(field);
+                let response = response(&old);
+                assert_eq!(response["kind"], "ok", "{field}");
+                assert_eq!(response["value"]["input"][field], false, "{field}");
+                assert_eq!(response["value"]["input"], input(), "{field}");
+            }
+        }
+
+        /// 10 件を 2 台で 5 件ごと、毎秒 1 件。Item 1 つは 5 秒である。
+        #[test]
+        fn デシジョンテーブル_処理時間がばらつく_一定_なら_平均5秒の_exponential_と5秒の_fixed() {
+            let varying = response(&with("varying_service", json!(true)));
+            assert_eq!(
+                varying["value"]["spec"]["stage"]["pool"]["service"],
+                json!({ "kind": "exponential", "mean": 5.0 })
+            );
+            let steady = response(&with("varying_service", json!(false)));
+            assert_eq!(
+                steady["value"]["spec"]["stage"]["pool"]["service"],
+                json!({ "kind": "fixed", "time": 5.0 })
+            );
+        }
+
         #[test]
         fn デシジョンテーブル_json_でない文字列と形の違う_json_なら_parse_spec_と同じ誤り() {
             for name in ["invalid-json", "wrong-shape"] {
@@ -121,8 +168,15 @@ mod batch_spec {
 
         /// `make fixtures-write` は、環境変数 `WRITE_FIXTURES` を付けてこのテストを走らせる。
         #[test]
-        fn デシジョンテーブル_fixtures_batch_の誤りの入力_なら_期待する出力とバイト列が一致() {
-            for name in ["all-errors", "exceeds-share", "too-many-items"] {
+        fn デシジョンテーブル_fixtures_batch_の既定でない入力_なら_期待する出力とバイト列が一致() {
+            for name in [
+                "all-errors",
+                "exceeds-share",
+                "too-many-items",
+                "ack-before-write",
+                "varying-service",
+                "without-new-fields",
+            ] {
                 let input = read(&format!("batch/{name}/input.json"));
                 let output = slo_wasm::batch_spec(&input);
                 assert_fixture(&format!("batch/{name}/output.json"), &output);
@@ -227,7 +281,7 @@ mod batch_spec {
                 checkpoint_interval in option::of(number()),
                 (records_per_second, start, deadline) in (finite(), finite(), finite()),
                 visibility_timeout in option::of(finite()),
-                idempotent_write in any::<bool>(),
+                (idempotent_write, ack_before_write, varying_service) in any::<(bool, bool, bool)>(),
             ) {
                 let input = BatchInput {
                     records,
@@ -239,6 +293,8 @@ mod batch_spec {
                     visibility_timeout,
                     max_attempts,
                     idempotent_write,
+                    ack_before_write,
+                    varying_service,
                 };
                 let json = serde_json::to_string(&input).expect("input is JSON");
                 prop_assert_eq!(serde_json::from_str::<BatchInput>(&json).ok(), Some(input));

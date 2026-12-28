@@ -58,8 +58,14 @@ export function BatchInputs({
       : usedBefore.includes(field)
         ? baseline[field]
         : undefined;
-  const toggled = (field: "checkpoint" | "idempotent" | "ownTimeout") =>
-    baseline !== undefined && toggleHint(baseline[field], draft[field]);
+  const toggled = (
+    field:
+      | "checkpoint"
+      | "idempotent"
+      | "ownTimeout"
+      | "ackAfterWrite"
+      | "serviceVaries",
+  ) => baseline !== undefined && toggleHint(baseline[field], draft[field]);
   const text = (field: BatchTextField) =>
     used.includes(field) && (
       <FormField
@@ -82,6 +88,19 @@ export function BatchInputs({
       {text("records")}
       {text("workers")}
       {text("recordsPerSecond")}
+      <FormField
+        label="処理時間のばらつき"
+        constraintText={toggled("serviceVaries")}
+      >
+        <Toggle
+          checked={draft.serviceVaries}
+          onChange={({ detail }) => {
+            onChange({ ...draft, serviceVaries: detail.checked });
+          }}
+        >
+          ばらつく (指数分布)
+        </Toggle>
+      </FormField>
       <FormField
         label="障害のあとの再開"
         constraintText={toggled("checkpoint")}
@@ -132,6 +151,16 @@ export function BatchInputs({
           }}
         >
           冪等にする
+        </Toggle>
+      </FormField>
+      <FormField label="ack の順番" constraintText={toggled("ackAfterWrite")}>
+        <Toggle
+          checked={draft.ackAfterWrite}
+          onChange={({ detail }) => {
+            onChange({ ...draft, ackAfterWrite: detail.checked });
+          }}
+        >
+          書き込んでから ack を返す
         </Toggle>
       </FormField>
       <FormField

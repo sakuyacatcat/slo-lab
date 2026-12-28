@@ -1,3 +1,5 @@
+import type { AckOrder } from "../generated/AckOrder";
+import type { ServiceTime } from "../generated/ServiceTime";
 import type { Spec } from "../generated/Spec";
 import type { StoreNodes } from "../generated/StoreNodes";
 import type { Violation } from "../generated/Violation";
@@ -31,9 +33,16 @@ export type WebDraft = Readonly<Record<NumberField, string>> & {
   readonly maxAttempts: number;
   readonly db: Db;
   readonly idempotent: boolean;
+  /** DB に書き込んでから、response を返す。外すと、response を先に返す。 */
+  readonly ackAfterWrite: boolean;
+  /** 処理時間が、指数分布でばらつく。外すと、どの request も同じ時間で終わる。 */
+  readonly serviceVaries: boolean;
 };
 
 const DAY = 86_400;
+
+/** App が DB に書き込むのは、処理時間のうちこの割合が過ぎたとき。Web テンプレートの値である。 */
+const DB_WRITE_AT = 0.8;
 
 /** 入力欄に出す数。単位を変えたときの端数を落とす。 */
 function text(value: number): string {
@@ -51,7 +60,6 @@ export function draftOf(spec: Spec): Result<WebDraft, "notWebTemplate"> {
   if (
     spec.workload.kind !== "open" ||
     delivery.redelivery.kind !== "clientRetry" ||
-    pool.service.kind !== "exponential" ||
     availability?.kind !== "availability" ||
     latency?.kind !== "latency" ||
     rest.length > 0
@@ -69,7 +77,7 @@ export function draftOf(spec: Spec): Result<WebDraft, "notWebTemplate"> {
       peak: text(spec.workload.peak),
       replicas: text(pool.replicas),
       concurrency: text(pool.concurrency),
-      processingMs: text(pool.service.mean * 1000),
+      processingMs: text(serviceSeconds(pool.service) * 1000),
       timeoutSeconds: text(delivery.redelivery.timeout),
       failoverSeconds: text(standby?.failover ?? 30),
       lagSeconds: text(lag),
@@ -80,8 +88,26 @@ export function draftOf(spec: Spec): Result<WebDraft, "notWebTemplate"> {
       maxAttempts: delivery.max_attempts,
       db: dbOf(nodes),
       idempotent: store.idempotent_effect,
+      ackAfterWrite: delivery.ack.kind === "afterEffect",
+      serviceVaries: pool.service.kind === "exponential",
     },
   };
+}
+
+/** 処理時間。ばらつくなら平均、一定ならその時間。 */
+function serviceSeconds(service: ServiceTime): number {
+  switch (service.kind) {
+    case "exponential":
+      return service.mean;
+    case "fixed":
+      return service.time;
+  }
+}
+
+function serviceOf(varies: boolean, seconds: number): ServiceTime {
+  return varies
+    ? { kind: "exponential", mean: seconds }
+    : { kind: "fixed", time: seconds };
 }
 
 function dbOf(nodes: StoreNodes): Db {
@@ -139,11 +165,15 @@ export function specOf(
             kind: "clientRetry",
             timeout: number("timeoutSeconds"),
           },
+          ack: ackOf(draft.ackAfterWrite, base),
         },
         pool: {
           replicas: number("replicas"),
           concurrency: number("concurrency"),
-          service: { kind: "exponential", mean: number("processingMs") / 1000 },
+          service: serviceOf(
+            draft.serviceVaries,
+            number("processingMs") / 1000,
+          ),
         },
         store: {
           nodes: nodesOf(
@@ -181,6 +211,20 @@ function parse(written: string): number | undefined {
   return written.trim() === "" || !Number.isFinite(value) ? undefined : value;
 }
 
+/**
+ * response を返す順番。書き込みのあとに返すなら、書き込む時点は `base` のものを使う。
+ * `base` が先に返す構成なら、テンプレートの値にする。
+ */
+function ackOf(afterWrite: boolean, base: Spec): AckOrder {
+  if (!afterWrite) {
+    return { kind: "beforeEffect" };
+  }
+  const { ack } = base.stage.delivery;
+  return ack.kind === "afterEffect"
+    ? ack
+    : { kind: "afterEffect", effect_at: DB_WRITE_AT };
+}
+
 function nodesOf(db: Db, failover: number, lag: number): StoreNodes {
   switch (db) {
     case "single":
@@ -198,6 +242,7 @@ const PATHS: Readonly<Record<string, Field>> = {
   "stage.pool.replicas": "replicas",
   "stage.pool.concurrency": "concurrency",
   "stage.pool.service.mean": "processingMs",
+  "stage.pool.service.time": "processingMs",
   "stage.delivery.redelivery.timeout": "timeoutSeconds",
   "stage.delivery.max_attempts": "maxAttempts",
   "stage.store.nodes.failover": "failoverSeconds",

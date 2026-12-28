@@ -28,6 +28,8 @@ const draft: WebDraft = {
   maxAttempts: 2,
   db: "sync",
   idempotent: true,
+  ackAfterWrite: true,
+  serviceVaries: true,
 };
 
 const specFrom = (changed: Partial<WebDraft>): Spec | undefined => {
@@ -39,6 +41,37 @@ describe("draftOf", () => {
   describe("Web テンプレートの Spec を、利用者の単位の入力欄にする", () => {
     it("同値分割: 見本の Spec → ミリ秒、パーセント、日に直した欄", () => {
       expect(draftOf(webSpec)).toEqual({ kind: "ok", value: draft });
+    });
+    it("同値分割: 処理時間が 25 ms で一定の Spec → 欄は 25 で、「ばらつく」が切", () => {
+      const result = draftOf({
+        ...webSpec,
+        stage: {
+          ...webSpec.stage,
+          pool: {
+            ...webSpec.stage.pool,
+            service: { kind: "fixed", time: 0.025 },
+          },
+        },
+      });
+      expect(
+        result.kind === "ok" && [
+          result.value.processingMs,
+          result.value.serviceVaries,
+        ],
+      ).toEqual(["25", false]);
+    });
+    it("同値分割: response を先に返す Spec → 「書き込んでから返す」が切", () => {
+      const result = draftOf({
+        ...webSpec,
+        stage: {
+          ...webSpec.stage,
+          delivery: {
+            ...webSpec.stage.delivery,
+            ack: { kind: "beforeEffect" },
+          },
+        },
+      });
+      expect(result.kind === "ok" && result.value.ackAfterWrite).toBe(false);
     });
     it("デシジョンテーブル: DB が 1 台と、遅れ 2.5 秒の非同期複製 → 組み方と、使わない欄の既定の値", () => {
       const store = webSpec.stage.store;
@@ -74,7 +107,7 @@ describe("draftOf", () => {
     });
   });
   describe("Web テンプレートが作らない形の Spec を断る", () => {
-    it("デシジョンテーブル: 負荷、再送、処理時間、SLO の並びのどれかが違う 6 通り → notWebTemplate", () => {
+    it("デシジョンテーブル: 負荷、再送、SLO の並びのどれかが違う 5 通り → notWebTemplate", () => {
       const { stage, slos } = webSpec;
       const [availability, latency] = slos;
       const others: Spec[] = [
@@ -87,13 +120,6 @@ describe("draftOf", () => {
               ...stage.delivery,
               redelivery: { kind: "visibility", timeout: 1 },
             },
-          },
-        },
-        {
-          ...webSpec,
-          stage: {
-            ...stage,
-            pool: { ...stage.pool, service: { kind: "fixed", time: 0.02 } },
           },
         },
         { ...webSpec, slos: [] },
@@ -118,7 +144,14 @@ describe("fieldsInUse", () => {
       const without = (...unused: string[]) =>
         Object.keys(draft).filter(
           (field) =>
-            !["maxAttempts", "db", "idempotent", ...unused].includes(field),
+            ![
+              "maxAttempts",
+              "db",
+              "idempotent",
+              "ackAfterWrite",
+              "serviceVaries",
+              ...unused,
+            ].includes(field),
         );
       expect([
         fieldsInUse("single"),
@@ -174,12 +207,50 @@ describe("specOf", () => {
         },
       ]);
     });
-    it("同値分割: 場面と障害の回数の上限と ack の順 → 元の Spec のまま", () => {
+    it("同値分割: 場面と障害の回数の上限と、書き込む時点 → 元の Spec のまま", () => {
       const spec = specFrom({ normal: "10", peak: "20" });
       expect(spec?.scenarios).toBe(webSpec.scenarios);
       expect(spec?.faults).toBe(webSpec.faults);
       expect(spec?.stage.delivery.ack).toBe(webSpec.stage.delivery.ack);
       expect(spec?.workload).toEqual({ kind: "open", normal: 10, peak: 20 });
+    });
+    it("デシジョンテーブル: 処理時間 25 ms で、ばらつく、一定 → 平均 0.025 秒の exponential、0.025 秒の fixed", () => {
+      const service = (serviceVaries: boolean) =>
+        specFrom({ processingMs: "25", serviceVaries })?.stage.pool.service;
+      expect(service(true)).toEqual({ kind: "exponential", mean: 0.025 });
+      expect(service(false)).toEqual({ kind: "fixed", time: 0.025 });
+    });
+    it("デシジョンテーブル: response を先に返す、あとに返す → beforeEffect、元の Spec の書き込む時点の afterEffect", () => {
+      expect(specFrom({ ackAfterWrite: false })?.stage.delivery.ack).toEqual({
+        kind: "beforeEffect",
+      });
+      expect(specFrom({ ackAfterWrite: true })?.stage.delivery.ack).toEqual({
+        kind: "afterEffect",
+        effect_at: 0.8,
+      });
+    });
+    it("デシジョンテーブル: 元の Spec が先に返す構成で、あとに返すに切り替える → テンプレートの時点 0.8 で書き込む。元の時点が 0.5 なら 0.5 のまま", () => {
+      const withAck = (ack: Spec["stage"]["delivery"]["ack"]): Spec => ({
+        ...webSpec,
+        stage: {
+          ...webSpec.stage,
+          delivery: { ...webSpec.stage.delivery, ack },
+        },
+      });
+      const from = (base: Spec) => {
+        const result = specOf({ ...draft, ackAfterWrite: true }, base);
+        return result.kind === "ok"
+          ? result.value.stage.delivery.ack
+          : undefined;
+      };
+      expect(from(withAck({ kind: "beforeEffect" }))).toEqual({
+        kind: "afterEffect",
+        effect_at: 0.8,
+      });
+      expect(from(withAck({ kind: "afterEffect", effect_at: 0.5 }))).toEqual({
+        kind: "afterEffect",
+        effect_at: 0.5,
+      });
     });
     test.prop([
       fc.integer({ min: 0, max: 99_999_999 }),
@@ -243,6 +314,9 @@ describe("specOf", () => {
 
 describe("fieldAt", () => {
   describe("エンジンが返す誤りの場所を、入力欄に結び付ける", () => {
+    it("同値分割: 一定の処理時間の場所 → 処理時間の欄", () => {
+      expect(fieldAt("stage.pool.service.time")).toBe("processingMs");
+    });
     it("デシジョンテーブル: 入力欄のある 13 の場所 → それぞれの欄", () => {
       expect(
         [

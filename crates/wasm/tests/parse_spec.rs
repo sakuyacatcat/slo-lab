@@ -36,6 +36,8 @@ mod defaults {
             visibility_timeout: None,
             max_attempts: Attempts::try_new(5).unwrap(),
             idempotent_write: true,
+            ack_before_write: false,
+            varying_service: false,
         });
         Spec::from(&spec.expect("規則を満たす"))
     }

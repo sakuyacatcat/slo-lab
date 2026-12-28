@@ -112,6 +112,56 @@ test.describe("main", () => {
     });
   });
 
+  test.describe("response の順番を変えると、データ消失なしが破れる", () => {
+    test("同値分割: 「書き込んでから返す」を外す → 「データ消失なし」が「満たさない」に変わり、開くと 4 手の反例が出る", async ({
+      page,
+    }) => {
+      await open(page);
+      await page.getByText("書き込んでから返す").click();
+      const lost = requirement(page, "データ消失なし");
+      await expect(lost).toContainText(CHANGED, { timeout: 20_000 });
+      await expect(diagram(page)).toContainText("response は書き込みの前");
+      await expand(page, "データ消失なし");
+      await expect(lost).toContainText("3. 送信 0 が response を返す");
+      await expect(lost).toContainText("4. App 0 が止まる");
+      // 戻すと、元の時点 (処理時間の 8 割) で書き込む構成に戻る。
+      await page.getByText("書き込んでから返す").click();
+      await expect(lost).toContainText("判定が変わった: 満たさない → 満たす", {
+        timeout: 20_000,
+      });
+      await expect(page).toHaveURL(/%22effect_at%22%3A0\.8/);
+    });
+  });
+
+  test.describe("処理時間を一定にできる", () => {
+    test("同値分割: 「ばらつく」を外して、開き直す → 構成図が 1 件の時間になり、URL の処理時間が fixed になる。開き直しても切のままで、6 つの要求は満たす", async ({
+      page,
+    }) => {
+      await open(page);
+      await expect(diagram(page)).toContainText("平均 20 ms");
+      await page.getByText("ばらつく (指数分布)").click();
+      await expect(diagram(page)).toContainText("1 件 20 ms");
+      await expect(page).toHaveURL(
+        /%22kind%22%3A%22fixed%22%2C%22time%22%3A0\.02/,
+        {
+          timeout: 20_000,
+        },
+      );
+      await page.reload();
+      await expect(requirement(page, CAPACITY)).toBeVisible({
+        timeout: 20_000,
+      });
+      await settled(page);
+      await expect(
+        page.getByRole("switch", { name: "ばらつく (指数分布)" }),
+      ).not.toBeChecked();
+      await expect(page.getByLabel("平均の処理時間 (ms)")).toHaveValue("20");
+      await expect(
+        page.getByRole("article").getByText("満たさない", { exact: true }),
+      ).toHaveCount(0);
+    });
+  });
+
   test.describe("画面の URL を渡すと、同じ構成と同じ所見を開ける", () => {
     test("同値分割: App を 3 台、DB を非同期複製にした画面の URL を、別のページで開く → 同じ入力欄と同じ所見", async ({
       page,

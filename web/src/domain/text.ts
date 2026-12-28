@@ -295,10 +295,10 @@ export function actionText(action: Action, words: Words): string {
   }
 }
 
-function assumptionLabel(kind: Assumption["kind"]): string {
+function assumptionLabel(kind: Assumption["kind"], words: Words): string {
   switch (kind) {
     case "timelyTimeouts":
-      return "timeout は、送信が失われたときだけ起きる";
+      return `timeout は、${words.attempt}が失われたときだけ起きる`;
     case "restoredBetweenIncidents":
       return "障害と障害のあいだに、構成が元に戻る";
   }
@@ -306,7 +306,7 @@ function assumptionLabel(kind: Assumption["kind"]): string {
 
 /** 仮定と、それを試した結果。 */
 export function assumptionStatus(spec: Spec, assumption: Assumption): Status {
-  const label = assumptionLabel(assumption.kind);
+  const label = assumptionLabel(assumption.kind, wordsOf(spec));
   const { tested } = assumption;
   switch (tested.kind) {
     case "held":

@@ -94,6 +94,22 @@ export function Inputs({
       {number("replicas")}
       {number("concurrency")}
       {number("processingMs")}
+      <FormField
+        label="処理時間のばらつき"
+        constraintText={
+          baseline !== undefined &&
+          toggleHint(baseline.serviceVaries, draft.serviceVaries)
+        }
+      >
+        <Toggle
+          checked={draft.serviceVaries}
+          onChange={({ detail }) => {
+            onChange({ ...draft, serviceVaries: detail.checked });
+          }}
+        >
+          ばらつく (指数分布)
+        </Toggle>
+      </FormField>
       {number("timeoutSeconds")}
       <FormField
         label="送信回数の上限"
@@ -132,6 +148,22 @@ export function Inputs({
           }}
         >
           冪等にする
+        </Toggle>
+      </FormField>
+      <FormField
+        label="response の順番"
+        constraintText={
+          baseline !== undefined &&
+          toggleHint(baseline.ackAfterWrite, draft.ackAfterWrite)
+        }
+      >
+        <Toggle
+          checked={draft.ackAfterWrite}
+          onChange={({ detail }) => {
+            onChange({ ...draft, ackAfterWrite: detail.checked });
+          }}
+        >
+          書き込んでから返す
         </Toggle>
       </FormField>
       <FormField

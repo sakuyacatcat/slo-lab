@@ -33,6 +33,7 @@
 | P13 | `chore(deploy): GitHub Pages` | P11 | 公開するので開始前に確認 |
 | P14 | `chore: delete throwaway prototypes` | P9、P11 | |
 | P15 | `feat(ui): compare with a pinned baseline` | P12 | 運用者が比べ方を選ぶ |
+| P16 | `feat(ui): more countermeasures on the screen` | P12 | |
 | H1 | `chore(issue): forms, draft check, interview skill` | P4 | skill のコピーは運用者がする |
 
 H1 は製品の段階の外にある。P4 のあとなら、いつ入れてもよい。P5 以降とは触るファイルが重ならない。
@@ -64,6 +65,7 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 | P13 | `.github/workflows/pages.yml`、`Makefile`、`web/licenses.py`、`web/vite.config.ts`、`web/playwright.config.ts`、`web/e2e/`、`web/src/ui/Screen.tsx`、`README.md`、`docs/adr/`、`docs/plan.md` |
 | P14 | `prototype/` |
 | P15 | `web/`、`README.md`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
+| P16 | `web/`、`crates/template/`、`crates/wasm/`、`fixtures/`、`README.md`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
 | H1 | `issue/`、`.github/ISSUE_TEMPLATE/`、`.claude/skills/issue/`、`Makefile`、`.github/workflows/ci.yml` の issue job、`docs/adr/`、`docs/plan.md` |
 
 ## 検証の約束
@@ -332,8 +334,25 @@ MVP の計画 (P0 から P14) のあとに足した段階である。構想メ�
 - [x] 単体: P11 と同じ規則。Vitest は 189 件。`domain` と store を 1 か所ずつ壊した 17 通りは、どれも落ちた
 - [x] 実物 1: 基準のあと送信回数を 3 回にし、2 回に戻す。Availability だけに基準との違いが出て、戻すと消えれば合格。合格した
 - [x] 実物 2: 基準と違う構成の URL を、別のページで開く。同じ違いの印と、同じ基準の値が出れば合格。合格した
-- [ ] 実物 3: axe の違反が 0。スクリーンショットが基準と一致する。手元では、どちらも通った。見出しにボタンが増えたので、スクリーンショットの基準を 2 枚作り直した。CI の機械で一致することは、プルリクエストの CI で確かめる
+- [x] 実物 3: axe の違反が 0。スクリーンショットが基準と一致する。手元では、どちらも通った。見出しにボタンが増えたので、スクリーンショットの基準を 2 枚作り直した。CI の機械で一致することは、プルリクエストの CI で確かめる。commit `72e8b65` の CI で、2 枚とも一致した
 - [x] 性能: P11 と同じ指標と値。比べているあいだの描き直しは、中央値 0.88 秒、最大 0.89 秒。基準のある URL を開いてから、基準との違いが出るまで 1.5 秒
+- [x] レビュー待ち: 操作を変えるので、merge の前に運用者が見る。運用者が merge を認めた
+- [ ] 公開の URL で比較が動くことを確かめる。配信のあとの確認 (`verify`) に、比較のテストを足した。公開の URL では、それを main に入れたあとの配信で確かめる
+
+## P16 `feat(ui): more countermeasures on the screen`
+
+エンジンは扱えるのに、画面に入力欄がなかった項目を足す。3 つに分けて進める。
+
+- [x] 待つ相手: P12
+- [x] 作るもの 1: ack の順番。Web の「response の順番」と、batch の「ack の順番」の切り替え (ADR-0042)
+- [ ] 作るもの 2: 障害の場面。障害の時刻と、同時に起きる障害
+- [x] 作るもの 3: 処理時間の分布。Web と batch の「処理時間のばらつき」の切り替え (ADR-0043)
+- [x] 見える結果 1: 返事を先に返すと、「データ消失なし」が「満たさない」に変わり、4 手の反例が出る。batch では、1 件以上の欠損も出る
+- [x] 見える結果 3: batch で処理時間をばらつかせると、処理中の Item が配り直され、timeout の仮定が 24 回破れたと出る
+- [x] 単体: P11 と同じ規則。Vitest は 203 件、Rust は 460 件。1 か所ずつ壊した 15 通りは、どれも落ちた
+- [x] 実物 1: batch で「書き込んでから ack を返す」を外す。「データ消失なし」が NotMet になり、欠損が 1 件以上で表示されれば合格。合格した
+- [x] 実物 2: 項目を足す前の batch の URL を開く。読めて、切り替えが入なら合格。合格した
+- [ ] 実物 3: axe の違反が 0。スクリーンショットが基準と一致する。入力欄が 2 つ増えたので、基準を 2 枚作り直した。CI の機械で一致することは、プルリクエストの CI で確かめる
 - [ ] レビュー待ち: 操作を変えるので、merge の前に運用者が見る
 
 ---

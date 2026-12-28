@@ -24,6 +24,10 @@ export type BatchDraft = Readonly<Record<BatchTextField, string>> & {
   /** 再配信までの時間を自分で決める。外すと、テンプレートが決める。 */
   readonly ownTimeout: boolean;
   readonly idempotent: boolean;
+  /** Storage に書き込んでから、ack を返す。外すと、ack を先に返す。 */
+  readonly ackAfterWrite: boolean;
+  /** Item の処理時間が、指数分布でばらつく。外すと、どの Item も同じ時間で終わる。 */
+  readonly serviceVaries: boolean;
 };
 
 /** 使わない欄に入れておく値。checkpoint の間隔と、再配信までの秒数。 */
@@ -51,6 +55,8 @@ export function batchDraftOf(input: BatchInput): BatchDraft {
     checkpoint: input.checkpoint_interval !== null,
     ownTimeout: input.visibility_timeout !== null,
     idempotent: input.idempotent_write,
+    ackAfterWrite: !input.ack_before_write,
+    serviceVaries: input.varying_service,
   };
 }
 
@@ -109,6 +115,8 @@ export function batchInputOf(
       visibility_timeout: draft.ownTimeout ? number("visibilityTimeout") : null,
       max_attempts: draft.maxAttempts,
       idempotent_write: draft.idempotent,
+      ack_before_write: !draft.ackAfterWrite,
+      varying_service: draft.serviceVaries,
     },
   };
 }

@@ -25,7 +25,19 @@ describe("batchDraftOf", () => {
         checkpoint: true,
         ownTimeout: false,
         idempotent: true,
+        ackAfterWrite: true,
+        serviceVaries: false,
       });
+    });
+    it("同値分割: 処理時間がばらつく入力 → 「ばらつく」が入", () => {
+      expect(
+        batchDraftOf({ ...batchInput, varying_service: true }).serviceVaries,
+      ).toBe(true);
+    });
+    it("同値分割: ack を先に返す入力 → 「書き込んでから ack を返す」が切", () => {
+      expect(
+        batchDraftOf({ ...batchInput, ack_before_write: true }).ackAfterWrite,
+      ).toBe(false);
     });
     it("デシジョンテーブル: 間隔が null で再配信が 300 秒、間隔が 500 で再配信が null → 切り替えと、使わない欄の既定の値", () => {
       const without = batchDraftOf({
@@ -95,6 +107,18 @@ describe("batchInputOf", () => {
       ).toEqual({
         kind: "ok",
         value: { ...batchInput, visibility_timeout: 300.5 },
+      });
+    });
+    it("同値分割: 「ばらつく」を入れる → 処理時間がばらつく入力", () => {
+      expect(batchInputOf({ ...defaults, serviceVaries: true })).toEqual({
+        kind: "ok",
+        value: { ...batchInput, varying_service: true },
+      });
+    });
+    it("同値分割: 「書き込んでから ack を返す」を外す → ack を先に返す入力", () => {
+      expect(batchInputOf({ ...defaults, ackAfterWrite: false })).toEqual({
+        kind: "ok",
+        value: { ...batchInput, ack_before_write: true },
       });
     });
     it("同値分割: 時刻を 01:15:30 と 30:00 に書く → 4530 秒と 108000 秒", () => {
