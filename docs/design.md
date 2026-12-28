@@ -257,7 +257,7 @@ Web では、あきらめた request は Availability が数える。batch で�
 
 構想メモは「推定可用性 99.97%」を出す想定だった。これには障害の頻度が要る。利用者はその値を知らないので、当て推量を入力することになる。MVP は向きを逆にし、障害 1 回の損失でエラーバジェットを割る。
 
-頻度を知っている利用者は、あとから足した入力欄に、年あたりの回数を書ける。そのときは、期間に失敗する見込みの件数を見積もり、エラーバジェットと比べて、判定に入れる。「何回まで」の答えは、そのまま残る ([ADR-0046](adr/0046-estimate-availability-from-fault-frequencies.md))。
+頻度を知っている利用者は、あとから足した入力欄に、年あたりの回数を書ける。そのときは、期間に失敗する見込みの件数を見積もり、エラーバジェットと比べて、判定に入れる。「何回まで」の答えは、そのまま残る ([ADR-0046](adr/0046-estimate-availability-from-fault-frequencies.md))。batch では、間に合う実行の割合の目標と頻度を書くと、1 回の実行が期限に間に合う確率を見積もって、Completion を判定する ([ADR-0048](adr/0048-estimate-on-time-runs-for-batch.md))。
 
 答えは次の型である。割り算の結果をそのまま返さない。
 
@@ -318,7 +318,7 @@ retry は損失を 4 倍以上にする。failover のあいだ、timeout した
 MVP に入れないものと理由は次のとおり。
 
 - コスト推定、3 つ以上の構成の比較表、自動最適化。まず 1 つの構成を正しく評価する。2 つの構成の比較は、基準を固定する形で入れた ([ADR-0041](adr/0041-compare-with-a-pinned-baseline.md))。
-- 「99% の日で完了」のような確率の SLO。障害頻度からの推定可用性は、頻度を入力した構成にだけ出す形で、あとから入れた ([ADR-0046](adr/0046-estimate-availability-from-fault-frequencies.md))。
+- 障害頻度からの推定可用性と、「99% の実行が期限に間に合う」という確率の SLO は、頻度を入力した構成にだけ出す形で、あとから入れた ([ADR-0046](adr/0046-estimate-availability-from-fault-frequencies.md)、[ADR-0048](adr/0048-estimate-on-time-runs-for-batch.md))。
 - 時間付きモデル検査、確率的モデル検査、公平性つきの Liveness。
 - 止まった node の復帰、load shedding、timeout した処理の取り消し。
 - 複数 stage の構成、AZ、network partition、autoscaling。`Stage` は 1 つに固定する。

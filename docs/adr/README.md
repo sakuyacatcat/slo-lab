@@ -51,3 +51,4 @@
 | [0045](0045-check-up-to-processor-renaming.md) | 検査器は、処理役の番号の付け替えで移り合う状態を、1 つにまとめて調べる | 採用 |
 | [0046](0046-estimate-availability-from-fault-frequencies.md) | 障害の頻度を入れたら、期間の失敗を見積もって、Availability の判定に入れる | 採用 |
 | [0047](0047-reject-unknown-fields.md) | 知らない項目は、黙って捨てずに、場所つきで断る | 採用 |
+| [0048](0048-estimate-on-time-runs-for-batch.md) | batch は、目標の割合と障害の頻度を入れたら、期限に間に合う確率を見積もって判定する | 採用 |
