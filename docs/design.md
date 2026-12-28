@@ -237,7 +237,7 @@ enum Tested {
 
 要求と根拠の対応は次のとおり。1 つの `Finding` が、根拠の示す範囲を超えた主張をしない。
 
-checker は、訪れる状態の数に上限を持つ。上限は、処理役が 20 台までは 100,000 状態で、それより多いと台数に反比例して減る ([ADR-0038](adr/0038-work-limits-from-the-spec.md))。探索の進め方は [ADR-0025](adr/0025-checker-soundness-and-limit.md) にある。違反を見つけないまま上限に届いたら `LimitReached` を返す。その `Finding` は `Undetermined` にする。境界の整数を `u32` までにすることと合わせて、[ADR-0022](adr/0022-boundary-integers-and-state-limit.md) で決めた。プロトタイプには上限がない。
+checker は、訪れる状態の数に上限を持つ。上限は 100,000 状態で、処理役の台数によらない。checker は、処理役の番号の付け替えで移り合う状態を 1 つにまとめて調べるので、調べる状態の数は台数で増えない ([ADR-0045](adr/0045-check-up-to-processor-renaming.md))。探索の進め方は [ADR-0025](adr/0025-checker-soundness-and-limit.md) にある。違反を見つけないまま上限に届いたら `LimitReached` を返す。その `Finding` は `Undetermined` にする。境界の整数を `u32` までにすることと合わせて、[ADR-0022](adr/0022-boundary-integers-and-state-limit.md) で決めた。プロトタイプには上限がない。
 
 | 要求 | 根拠 | Met の条件 |
 | --- | --- | --- |
@@ -406,7 +406,7 @@ MVP に入れないものと理由は次のとおり。
 - 第 2 版には敵対レビューをかけていない。
 - Rust と Wasm での速度は測っていない。
 - Item 1 個の検査で十分だという主張は、証明していない。第 2 版の kernel では、432 の構成で Item 2 個と判定が一致した。
-- checker の状態数は `max_attempts` と処理役の数で増える。敵対者の報告では、第 1 版で Item 2 個、処理役 3 台、`max_attempts` 5 が 200 万状態を超えた。第 2 版では測っていない。処理役の対称性を使う削減は入れていない。
+- checker の状態数は `max_attempts` と処理役の数で増える。敵対者の報告では、第 1 版で Item 2 個、処理役 3 台、`max_attempts` 5 が 200 万状態を超えた。第 2 版では測っていない。処理役の対称性を使う削減は、[ADR-0045](adr/0045-check-up-to-processor-renaming.md) で入れた。状態の数は、処理役の数では増えなくなった。
 - p99 レイテンシは処理時間の分布の仮定に強く依存する。
 - LB は「全 replica で共有する 1 本の待ち行列」として近似している。
 - 「回復しない」という判定は、処理役が期限切れの仕事を捨てないという仮定に依存する。

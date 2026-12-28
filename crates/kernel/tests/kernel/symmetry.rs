@@ -267,6 +267,76 @@ mod canonical {
     }
 }
 
+mod key {
+    mod 代表が等しい状態にだけ_等しい鍵を返す {
+        use std::collections::BTreeMap;
+
+        use slo_kernel::AttemptId;
+
+        use crate::reachable_states::reachable_states;
+        use crate::run::{DISPATCH, Run, WEB, crash, start};
+        use crate::symmetry::{PERMUTATIONS, SETUPS, TIMINGS, each_reachable, rename};
+
+        /// 検査器は、訪れた状態を鍵で覚える。鍵の分け方が代表の分け方と違うと、別の状態をまとめるか、同じ状態を 2 度数える。
+        #[test]
+        fn 性質_到達できるすべての状態_なら_鍵の分け方は代表の分け方と同じ() {
+            for setup in SETUPS {
+                let run = Run::new(setup);
+                for timing in TIMINGS {
+                    let mut key_of = BTreeMap::new();
+                    let mut canonical_of = BTreeMap::new();
+                    for state in reachable_states(&run, timing, |_| true) {
+                        let (canonical, key) = (state.canonical(), state.key());
+                        // 同じ代表には同じ鍵、同じ鍵には同じ代表。
+                        assert_eq!(key_of.entry(canonical.clone()).or_insert(key.clone()), &key);
+                        assert_eq!(
+                            canonical_of.entry(key).or_insert(canonical.clone()),
+                            &canonical
+                        );
+                    }
+                    assert_eq!(key_of.len(), canonical_of.len());
+                }
+            }
+        }
+
+        #[test]
+        fn 性質_到達できるすべての状態とすべての並べ替え_なら_付け替えた状態の鍵は元の状態の鍵と等しい()
+         {
+            each_reachable(|_, _, state| {
+                let key = state.key();
+                for to in PERMUTATIONS {
+                    assert_eq!(state.renamed(rename(to)).key(), key, "{to:?} {state:?}");
+                }
+            });
+        }
+
+        /// 鍵は attempt の番号を持たない。状態の比較も、番号を見ない (ADR-0024)。
+        #[test]
+        fn 同値分割_2つ届けて片方を処理役に渡す_渡したattemptの番号だけが違う_なら_鍵は等しい() {
+            let first = Run::after(WEB, &[DISPATCH, DISPATCH, start(0, 0)]);
+            let second = Run::after(WEB, &[DISPATCH, DISPATCH, start(1, 0)]);
+            assert!(first.state.attempt(AttemptId(0)) != second.state.attempt(AttemptId(0)));
+            assert_eq!(first.state.key(), second.state.key());
+        }
+
+        /// 鍵が持つのは、止まった処理役の台数である。止まった台数が違えば、鍵も違う。
+        #[test]
+        fn デシジョンテーブル_止まった処理役が0台_1台_別の1台_なら_0台と1台の鍵は違い1台どうしの鍵は等しい()
+         {
+            use crate::run::Setup;
+
+            let two = Setup { crashes: 2, ..WEB };
+            let none = Run::after(two, &[DISPATCH]);
+            let one = Run::after(two, &[DISPATCH, crash(0)]);
+            let other = Run::after(two, &[DISPATCH, crash(2)]);
+            let both = Run::after(two, &[DISPATCH, crash(0), crash(2)]);
+            assert_eq!(one.state.key(), other.state.key());
+            assert_ne!(none.state.key(), one.state.key());
+            assert_ne!(one.state.key(), both.state.key());
+        }
+    }
+}
+
 mod representatives {
     mod 番号の付け替えで移り合う手から_1つずつを選ぶ {
         use std::collections::BTreeSet;

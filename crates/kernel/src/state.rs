@@ -1,5 +1,5 @@
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeSet, VecDeque};
 
 use slo_model::{FaultBounds, Stage};
 
@@ -109,28 +109,58 @@ impl State {
     /// attempt を持たず、止まってもいない処理役は、状態に現れない。
     #[must_use]
     pub fn canonical(&self) -> State {
-        let mut held: BTreeMap<ProcId, Vec<(ItemId, Step)>> = BTreeMap::new();
-        for (_, attempt) in self.live.iter() {
-            if let Some((step, proc)) = attempt.phase.held() {
-                held.entry(proc).or_default().push((attempt.item, step));
-            }
-        }
-        let mut busy: Vec<_> = held
-            .into_iter()
-            .map(|(proc, mut attempts)| {
-                attempts.sort_unstable();
-                (attempts, proc)
+        let names = self.canonical_names();
+        self.renamed(|proc| new_name(&names, proc))
+    }
+
+    /// 代表を、比べるだけの形にした鍵。2 つの状態の鍵が等しいのは、代表が等しいときで、そのときに限る。
+    ///
+    /// 検査器は、訪れた状態を鍵で覚える。状態どうしを比べると、比べるたびに attempt を並べ直す。鍵は、作るときに 1 度だけ並べる。
+    #[must_use]
+    pub fn key(&self) -> Key {
+        let names = self.canonical_names();
+        let mut live: Vec<Attempt> = self
+            .live
+            .iter()
+            .map(|(_, attempt)| Attempt {
+                phase: attempt.phase.renamed(|proc| new_name(&names, proc)),
+                ..attempt
             })
             .collect();
-        // 同じ並びを持つ 2 台は、入れ替えても同じ状態になる。どちらを先にしてもよい。
-        busy.sort_unstable();
-        let names: BTreeMap<ProcId, ProcId> = busy
-            .into_iter()
-            .map(|(_, proc)| proc)
-            .chain(self.crashed.iter().copied())
-            .zip((0..).map(ProcId))
+        live.sort_unstable();
+        Key {
+            crashes_left: self.crashes_left,
+            store_failures_left: self.store_failures_left,
+            crashed: self.crashed.len(),
+            live,
+            items: self.items.clone(),
+            store: self.store.clone(),
+        }
+    }
+
+    /// 代表での番号の順に並べた、いまの番号。attempt を持つ処理役、止まった処理役の順。
+    fn canonical_names(&self) -> Vec<ProcId> {
+        // 処理役ごとの、持っている attempt。処理役、Item、進み具合の順に並べる。
+        let mut held: Vec<Held> = self
+            .live
+            .iter()
+            .filter_map(|(_, attempt)| {
+                let (step, proc) = attempt.phase.held()?;
+                Some(Held(proc, attempt.item, step))
+            })
             .collect();
-        self.renamed(|proc| names.get(&proc).copied().unwrap_or(proc))
+        held.sort_unstable();
+        let mut busy: Vec<&[Held]> = held.chunk_by(|one, other| one.0 == other.0).collect();
+        // 同じ並びを持つ 2 台は、入れ替えても同じ状態になる。どちらを先にしてもよい。
+        busy.sort_unstable_by(|one, other| {
+            one.iter()
+                .map(Held::attempt)
+                .cmp(other.iter().map(Held::attempt))
+        });
+        busy.iter()
+            .filter_map(|held| held.first().map(|held| held.0))
+            .chain(self.crashed.iter().copied())
+            .collect()
     }
 
     /// attempt を持つ処理役。番号の小さい順。
@@ -140,6 +170,40 @@ impl State {
             .filter_map(|(_, attempt)| attempt.phase.held())
             .map(|(_, proc)| proc)
             .collect()
+    }
+}
+
+/// 代表での番号。`names` にない処理役は、状態に現れないので、そのまま返す。
+fn new_name(names: &[ProcId], proc: ProcId) -> ProcId {
+    (0..)
+        .map(ProcId)
+        .zip(names)
+        .find(|&(_, &old)| old == proc)
+        .map_or(proc, |(new, _)| new)
+}
+
+/// 状態の代表を、比べるだけの形にしたもの。`State::key` が作る。
+///
+/// 代表では、止まった処理役の番号は、attempt を持つ処理役の次から続く。台数だけを持てば足りる。
+/// 生きている attempt は、並べてある。attempt の番号は持たない。
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Key {
+    crashes_left: u32,
+    store_failures_left: u32,
+    crashed: usize,
+    live: Vec<Attempt>,
+    items: PerItem<Item>,
+    store: StoreState,
+}
+
+/// 処理役が持つ attempt の 1 つ。処理役、Item、進み具合の順に並ぶ。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Held(ProcId, ItemId, Step);
+
+impl Held {
+    /// 処理役の番号を除いたもの。
+    fn attempt(&self) -> (ItemId, Step) {
+        (self.1, self.2)
     }
 }
 

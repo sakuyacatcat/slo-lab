@@ -133,6 +133,29 @@ test.describe("main", () => {
     });
   });
 
+  test.describe("App が多い構成も、検査を最後まで終える", () => {
+    test("デシジョンテーブル: App を 5 台、100 台にする → どちらも安全性は 222 状態を調べて「満たす」で、開くと数え方が書いてある", async ({
+      page,
+    }) => {
+      await open(page);
+      const duplicate = requirement(page, DUPLICATE);
+      await expect(duplicate).toContainText("検査、シミュレーション: 222 状態");
+      await page.getByLabel("App の台数").fill("100");
+      await expect(diagram(page)).toContainText("App × 100");
+      await settled(page);
+      // 台数を増やしても、調べる状態の数は変わらない。打ち切らない。
+      await expect(duplicate).toContainText("検査、シミュレーション: 222 状態");
+      await expect(
+        duplicate.getByText("満たす", { exact: true }),
+      ).toBeVisible();
+      await expect(page.getByText("判定できない")).toHaveCount(0);
+      await expand(page, DUPLICATE);
+      await expect(duplicate).toContainText(
+        "停止 1 回、DB の障害 1 回までの範囲で 222 状態をすべて調べた。違反はない。App の番号だけが違う状態は、1 つと数える。",
+      );
+    });
+  });
+
   test.describe("処理時間を一定にできる", () => {
     test("同値分割: 「ばらつく」を外して、開き直す → 構成図が 1 件の時間になり、URL の処理時間が fixed になる。開き直しても切のままで、6 つの要求は満たす", async ({
       page,

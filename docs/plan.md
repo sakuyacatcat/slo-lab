@@ -34,6 +34,7 @@
 | P14 | `chore: delete throwaway prototypes` | P9、P11 | |
 | P15 | `feat(ui): compare with a pinned baseline` | P12 | 運用者が比べ方を選ぶ |
 | P16 | `feat(ui): more countermeasures on the screen` | P12 | |
+| P17 | `feat(check): states up to processor renaming` | P7 | |
 | H1 | `chore(issue): forms, draft check, interview skill` | P4 | skill のコピーは運用者がする |
 
 H1 は製品の段階の外にある。P4 のあとなら、いつ入れてもよい。P5 以降とは触るファイルが重ならない。
@@ -66,6 +67,7 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 | P14 | `prototype/` |
 | P15 | `web/`、`README.md`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
 | P16 | `web/`、`crates/template/`、`crates/wasm/`、`fixtures/`、`README.md`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
+| P17 | `crates/kernel/`、`crates/check/`、`crates/assess/`、`crates/wasm/`、`fixtures/`、`web/`、`README.md`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
 | H1 | `issue/`、`.github/ISSUE_TEMPLATE/`、`.claude/skills/issue/`、`Makefile`、`.github/workflows/ci.yml` の issue job、`docs/adr/`、`docs/plan.md` |
 
 ## 検証の約束
@@ -358,11 +360,18 @@ MVP の計画 (P0 から P14) のあとに足した段階である。構想メ�
 - [x] 実物 4: Web の場面に停止をもう 1 つ足す。その場面の下に誤りが出て、上限を上げると所見が出れば合格。合格した
 - [x] 公開の URL で場面の編集が動くことを確かめる。配信のあとの確認に、場面を 1 つ消すテストを足した。main の `b37b281` の配信で、6 件とも通った
 
+## P17 `feat(check): states up to processor renaming`
+
+処理役が多い構成は、検査器が打ち切って「判定できない」と答えていた。処理役の番号の付け替えで移り合う状態を、1 つにまとめて調べる (ADR-0045)。
+
+- [x] 待つ相手: P7
+- [x] 作るもの: kernel の `State::renamed`、`State::canonical`、`State::key`、`representatives`。検査器は、鍵で訪れた状態を覚え、代表の手だけを調べる。上限は、台数によらない 100,000 状態
+- [x] 見える結果: 既定の Web で App を 20 台以上にしても、安全性の判定が出る。100 万台でも、5 台と同じ 222 状態を調べる
+- [x] 単体: P7 と同じ規則。Rust は 485 件。答えが変わらない根拠 (規則は付け替えと交換する、性質は番号を読まない、代表、代表の手) を、処理役 3 台の 3 構成の到達できるすべての状態と、すべての並べ替えで確かめた
+- [x] 実物 1: 素朴な全探索と、判定、反例の手数、まとめた状態の数を突き合わせる。726 構成で一致すれば合格。合格した
+- [x] 実物 2: fixture の差分が、状態の数だけなら合格。反例の手順は変わらない。合格した
+- [x] 実物 3: 画面で App を 100 台にする。安全性が 222 状態を調べて「満たす」なら合格。合格した
+- [x] 性能: 指標は、実物の Wasm での検査器の時間。基準値は main の `b37b281`。既定の Web は 15.9 ms から 2.0 ms。上限まで調べる構成 (5 台、停止 5 回、10 回まで届ける) は 1,941 ms から 1,911 ms。変える前より遅い構成があれば失敗。なかった
+- [x] 変異テスト: 変えた 5 つのファイルで、見逃しが 0 なら合格。125 個のうち 94 個で落ち、31 個はコンパイルできなかった。見逃しは 0 だった
+
 ---
-
-## 証明できていないこと
-
-- 設計の第 2 版には敵対レビューをかけていない。P5 に入る前にかけるかどうかは運用者が決める。
-- Rust 側の道具は 1 つも走らせていない。P1 と P3 の「未確認だった点を確かめる」が最初の検証になる。そこで覆れば、該当する ADR を置き換える。
-- 性能の失敗とする値はすべて推測である。
-- 変異テストの「生き残り 0」が実用的かは、P5 で分かる。無理なら ADR-0008 を置き換える。
