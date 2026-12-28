@@ -181,8 +181,8 @@ fn observe(run: &Simulated, budget: Budget) -> (Observed, Verdict) {
     }
 }
 
-/// 障害 1 回が失う Item の数。
-#[derive(Clone, Copy, PartialEq, PartialOrd)]
+/// 障害 1 回が失う Item の数。悪い順に大きい。
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Loss {
     Items(u32),
     /// 測りきれなかった。
@@ -211,11 +211,9 @@ fn estimate<'a>(
     for fault in [Fault::ProcessorCrash, Fault::StoreFailure] {
         let times = rates.of(fault).within(window);
         if times > 0.0 {
-            let loss = loss_of(runs.clone(), fault);
-            if let Loss::Items(items) = loss {
-                failures += times * f64::from(items);
-            } else if loss > worst {
-                worst = loss;
+            match loss_of(runs.clone(), fault) {
+                Loss::Items(items) => failures += times * f64::from(items),
+                unmeasured => worst = worst.max(unmeasured),
             }
         }
     }
@@ -270,10 +268,7 @@ fn loss_of<'a>(runs: impl Iterator<Item = (&'a Scenario, &'a Simulated)>, fault:
             },
             _ => Loss::Unknown,
         })
-        .fold(None, |worst: Option<Loss>, loss| match worst {
-            Some(worst) if worst >= loss => Some(worst),
-            _ => Some(loss),
-        })
+        .max()
         .unwrap_or(Loss::Unknown)
 }
 

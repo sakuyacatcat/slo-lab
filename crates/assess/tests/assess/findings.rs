@@ -775,6 +775,21 @@ mod 障害の頻度が書いてあれば_期間の失敗を見積もって_avail
         );
     }
 
+    /// 何も到着しなかった実行からは、割合を読めない。0 で割らない。
+    #[test]
+    fn 境界値_到着が0件で障害なしの失敗が3件の場面と_8件のうち1件が失敗の場面_なら_8件のうち1件で数える()
+     {
+        let finding = finding(
+            (0.0, 0.0),
+            vec![failing(Load::Normal, CRASH, 60.0), scene(Load::Normal)],
+            &[incident(0, 3, recovered(40.0, 0)), steady(8, 7)],
+        );
+        assert_eq!(
+            estimates(&finding),
+            [(Load::Normal, expected(250.0, 500.0, 0.875), Verdict::Met)]
+        );
+    }
+
     /// 頻度が 0 の障害は、数えない。その障害の場面が回復しなくても、見積もりには入らない。
     #[test]
     fn デシジョンテーブル_頻度が0の障害の場面が回復しない_場面がない_なら_もう片方の障害だけで見積もる()
