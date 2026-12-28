@@ -2,6 +2,7 @@ import { fc, test } from "@fast-check/vitest";
 import { describe, expect, it } from "vitest";
 import type { Spec } from "../generated/Spec";
 import { webSpec } from "./sample";
+import { scenesDraftOf } from "./scenes";
 import {
   type WebDraft,
   draftOf,
@@ -30,6 +31,7 @@ const draft: WebDraft = {
   idempotent: true,
   ackAfterWrite: true,
   serviceVaries: true,
+  scenes: scenesDraftOf(webSpec),
 };
 
 const specFrom = (changed: Partial<WebDraft>): Spec | undefined => {
@@ -150,6 +152,7 @@ describe("fieldsInUse", () => {
               "idempotent",
               "ackAfterWrite",
               "serviceVaries",
+              "scenes",
               ...unused,
             ].includes(field),
         );
@@ -170,6 +173,12 @@ describe("specOf", () => {
   describe("入力欄の中身を Spec の単位に直し、入力欄にない項目を元の Spec から写す", () => {
     it("同値分割: 見本の入力欄 → 見本の Spec", () => {
       expect(specOf(draft, webSpec)).toEqual({ kind: "ok", value: webSpec });
+    });
+    it("同値分割: 見本の入力欄 → 項目の並びも見本の Spec と同じ。URL に書く JSON が変わらない", () => {
+      const result = specOf(draft, webSpec);
+      expect(result.kind === "ok" && JSON.stringify(result.value)).toBe(
+        JSON.stringify(webSpec),
+      );
     });
     it("同値分割: 処理 25 ms、目標 99.5%、期間 7 日、閾値 250 ms、送信 3 回、冪等なし → 秒、割合、秒、秒、3、false", () => {
       const spec = specFrom({
@@ -207,12 +216,57 @@ describe("specOf", () => {
         },
       ]);
     });
-    it("同値分割: 場面と障害の回数の上限と、書き込む時点 → 元の Spec のまま", () => {
+    it("同値分割: 書き込む時点 → 元の Spec のまま。場面と障害の回数の上限は、入力欄のまま", () => {
       const spec = specFrom({ normal: "10", peak: "20" });
-      expect(spec?.scenarios).toBe(webSpec.scenarios);
-      expect(spec?.faults).toBe(webSpec.faults);
+      expect(spec?.scenarios).toEqual(webSpec.scenarios);
+      expect(spec?.faults).toEqual(webSpec.faults);
       expect(spec?.stage.delivery.ack).toBe(webSpec.stage.delivery.ack);
       expect(spec?.workload).toEqual({ kind: "open", normal: 10, peak: 20 });
+    });
+    it("同値分割: 場面を 1 つにして、上限を停止 2 回、DB の障害 0 回にする → その場面と上限の Spec", () => {
+      const spec = specFrom({
+        scenes: {
+          scenes: [
+            {
+              load: "peak",
+              faults: [
+                {
+                  fault: "processorCrash",
+                  when: "at",
+                  time: "45",
+                  points: "8",
+                },
+              ],
+            },
+          ],
+          crashes: "2",
+          storeFailures: "0",
+        },
+      });
+      expect(spec?.scenarios).toEqual([
+        {
+          load: "peak",
+          faults: [{ fault: "processorCrash", at: { kind: "at", time: 45 } }],
+        },
+      ]);
+      expect(spec?.faults).toEqual({ processor_crashes: 2, store_failures: 0 });
+    });
+    it("同値分割: 到着率の欄と、場面の上限の欄が読めない → 欄の名前と、場面の中の場所を並べる", () => {
+      expect(
+        specOf(
+          {
+            ...draft,
+            normal: "",
+            scenes: { ...draft.scenes, storeFailures: "" },
+          },
+          webSpec,
+        ),
+      ).toEqual({ kind: "err", error: ["normal", "faults.store_failures"] });
+    });
+    it("同値分割: 場面の上限の欄だけが読めない → 場面の中の場所だけを並べる", () => {
+      expect(
+        specOf({ ...draft, scenes: { ...draft.scenes, crashes: "" } }, webSpec),
+      ).toEqual({ kind: "err", error: ["faults.processor_crashes"] });
     });
     it("デシジョンテーブル: 処理時間 25 ms で、ばらつく、一定 → 平均 0.025 秒の exponential、0.025 秒の fixed", () => {
       const service = (serviceVaries: boolean) =>

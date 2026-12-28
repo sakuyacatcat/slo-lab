@@ -5,6 +5,7 @@ import type { StoreNodes } from "../generated/StoreNodes";
 import type { Violation } from "../generated/Violation";
 import { decimal } from "./number";
 import type { Result } from "./result";
+import { type ScenesDraft, scenesDraftOf, scenesOf } from "./scenes";
 
 /** 数を書く入力欄。画面は、書きかけの文字列のまま持つ (ADR-0004)。 */
 export const NUMBER_FIELDS = [
@@ -37,6 +38,8 @@ export type WebDraft = Readonly<Record<NumberField, string>> & {
   readonly ackAfterWrite: boolean;
   /** 処理時間が、指数分布でばらつく。外すと、どの request も同じ時間で終わる。 */
   readonly serviceVaries: boolean;
+  /** 走らせる場面と、検査する障害の回数の上限。 */
+  readonly scenes: ScenesDraft;
 };
 
 const DAY = 86_400;
@@ -90,6 +93,7 @@ export function draftOf(spec: Spec): Result<WebDraft, "notWebTemplate"> {
       idempotent: store.idempotent_effect,
       ackAfterWrite: delivery.ack.kind === "afterEffect",
       serviceVaries: pool.service.kind === "exponential",
+      scenes: scenesDraftOf(spec),
     },
   };
 }
@@ -135,28 +139,35 @@ export function fieldsInUse(db: Db): readonly NumberField[] {
 }
 
 /**
- * 入力欄の中身を `Spec` にする。入力欄にない項目 (場面、障害の回数の上限など) は `base` から写す。
+ * 入力欄の中身を `Spec` にする。入力欄にない項目 (書き込む時点) は `base` から写す。
  *
- * 数として読めない欄があれば、その欄を並べて断る。値の範囲は見ない。範囲はエンジンが答える。
+ * 数として読めない欄があれば、その欄を並べて断る。場面の中の欄は、エンジンの誤りと同じ書き方の場所で並べる。
+ * 値の範囲は見ない。範囲はエンジンが答える。
  */
 export function specOf(
   draft: WebDraft,
   base: Spec,
-): Result<Spec, readonly NumberField[]> {
+): Result<Spec, readonly string[]> {
   const numbers = new Map(
     fieldsInUse(draft.db).map((field) => [field, parse(draft[field])]),
   );
-  const unreadable = [...numbers]
-    .filter(([, value]) => value === undefined)
-    .map(([field]) => field);
-  if (unreadable.length > 0) {
+  const scenes = scenesOf(draft.scenes);
+  const unreadable = [
+    ...[...numbers]
+      .filter(([, value]) => value === undefined)
+      .map(([field]) => field),
+    ...(scenes.kind === "err" ? scenes.error : []),
+  ];
+  if (scenes.kind === "err" || unreadable.length > 0) {
     return { kind: "err", error: unreadable };
   }
   const number = (field: NumberField) => numbers.get(field) ?? 0;
   return {
     kind: "ok",
     value: {
+      // 項目の並びは `base` のままにする。同じ構成は、どこから開いても同じ URL になる。
       ...base,
+      ...scenes.value,
       stage: {
         delivery: {
           ...base.stage.delivery,

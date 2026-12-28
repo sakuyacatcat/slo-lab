@@ -25,7 +25,7 @@ impl Records {
 }
 
 /// Queue から Worker が取り出し、Storage に書き込む構成。
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct BatchInput {
     pub records: Records,
     pub workers: Count,
@@ -45,6 +45,11 @@ pub struct BatchInput {
     pub ack_before_write: bool,
     /// Item の処理時間が、指数分布でばらつく。`false` は、どの Item も同じ時間で終わる。
     pub varying_service: bool,
+    /// 走らせる場面。`None` は、障害なしと、Worker の停止を 8 通りの時刻で試す場面の 2 つ。
+    /// 中身は `Spec` の検証が確かめる。
+    pub scenarios: Option<Vec<raw::Scenario>>,
+    /// 検査器が調べる障害の回数の上限。`None` は、Worker の停止 1 回、Storage の障害 0 回。
+    pub faults: Option<raw::FaultBounds>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -54,6 +59,29 @@ pub enum BatchError {
     CheckpointExceedsShare,
     InvalidSpec(Vec<SpecError>),
 }
+
+/// 場面を書かなかったときの場面。障害なしと、Worker の停止を 8 通りの時刻で試す場面。
+fn default_scenarios() -> Vec<raw::Scenario> {
+    vec![
+        raw::Scenario {
+            load: Load::Backlog,
+            faults: Vec::new(),
+        },
+        raw::Scenario {
+            load: Load::Backlog,
+            faults: vec![raw::TimedFault {
+                fault: Fault::ProcessorCrash,
+                at: raw::FaultTime::Sweep { points: 8.0 },
+            }],
+        },
+    ]
+}
+
+/// 上限を書かなかったときの上限。Worker の停止 1 回、Storage の障害 0 回。
+const DEFAULT_FAULTS: raw::FaultBounds = raw::FaultBounds {
+    processor_crashes: 1.0,
+    store_failures: 0.0,
+};
 
 pub fn batch(input: BatchInput) -> Result<Spec, BatchError> {
     if input.workers.get() == 0 {
@@ -116,29 +144,14 @@ pub fn batch(input: BatchInput) -> Result<Spec, BatchError> {
         slos: vec![raw::Slo::Completion {
             deadline: input.deadline.get(),
         }],
-        faults: raw::FaultBounds {
-            processor_crashes: 1.0,
-            store_failures: 0.0,
-        },
-        scenarios: vec![
-            raw::Scenario {
-                load: Load::Backlog,
-                faults: Vec::new(),
-            },
-            raw::Scenario {
-                load: Load::Backlog,
-                faults: vec![raw::TimedFault {
-                    fault: Fault::ProcessorCrash,
-                    at: raw::FaultTime::Sweep { points: 8.0 },
-                }],
-            },
-        ],
+        faults: input.faults.unwrap_or(DEFAULT_FAULTS),
+        scenarios: input.scenarios.unwrap_or_else(default_scenarios),
     })
     .map_err(BatchError::InvalidSpec)
 }
 
 /// `BatchInput` と同じ項目を、読んだままの数で持つ。画面から来た入力は、この形で渡す。
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct BatchWords {
     pub records: f64,
     pub workers: f64,
@@ -153,6 +166,10 @@ pub struct BatchWords {
     pub idempotent_write: bool,
     pub ack_before_write: bool,
     pub varying_service: bool,
+    /// `None` は、テンプレートの場面。
+    pub scenarios: Option<Vec<raw::Scenario>>,
+    /// `None` は、テンプレートの上限。
+    pub faults: Option<raw::FaultBounds>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -202,6 +219,8 @@ pub fn default_batch() -> BatchWords {
         idempotent_write: true,
         ack_before_write: false,
         varying_service: false,
+        scenarios: None,
+        faults: None,
     }
 }
 
@@ -270,6 +289,8 @@ pub fn batch_from_words(words: &BatchWords) -> Result<Spec, BatchWordsError> {
         idempotent_write: words.idempotent_write,
         ack_before_write: words.ack_before_write,
         varying_service: words.varying_service,
+        scenarios: words.scenarios.clone(),
+        faults: words.faults,
     };
     batch(input).map_err(|error| match error {
         BatchError::NoWorkers => {

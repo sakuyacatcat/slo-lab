@@ -1,0 +1,260 @@
+import { fc, test } from "@fast-check/vitest";
+import { describe, expect, it } from "vitest";
+import { batchSpec, webSpec } from "./sample";
+import {
+  type FaultDraft,
+  NEW_FAULT,
+  type ScenesDraft,
+  isScenePath,
+  sameScenes,
+  scenePath,
+  scenesDraftOf,
+  scenesOf,
+} from "./scenes";
+
+/** 停止を 8 通りの時刻で試す障害。使わない時刻の欄は 60。 */
+const sweep: FaultDraft = {
+  fault: "processorCrash",
+  when: "sweep",
+  time: "60",
+  points: "8",
+};
+
+/** 見本の batch の構成の場面。障害なしと、停止を 8 通りで試す場面。 */
+const batchDraft: ScenesDraft = {
+  scenes: [
+    { load: "backlog", faults: [] },
+    { load: "backlog", faults: [sweep] },
+  ],
+  crashes: "1",
+  storeFailures: "0",
+};
+
+describe("scenesDraftOf", () => {
+  describe("場面と上限を、入力欄の文字列にする", () => {
+    it("同値分割: 見本の batch の構成 → 2 場面。試す数は 8、使わない時刻の欄は 60", () => {
+      expect(scenesDraftOf(batchSpec)).toEqual(batchDraft);
+    });
+    it("同値分割: 12.5 秒に Storage の障害、上限 2 回と 1,000 回 → 時刻は 12.5、使わない試す数の欄は 8、上限はコンマなしの 1000", () => {
+      expect(
+        scenesDraftOf({
+          scenarios: [
+            {
+              load: "peak",
+              faults: [
+                { fault: "storeFailure", at: { kind: "at", time: 12.5 } },
+              ],
+            },
+          ],
+          faults: { processor_crashes: 2, store_failures: 1000 },
+        }),
+      ).toEqual({
+        scenes: [
+          {
+            load: "peak",
+            faults: [
+              { fault: "storeFailure", when: "at", time: "12.5", points: "8" },
+            ],
+          },
+        ],
+        crashes: "2",
+        storeFailures: "1000",
+      });
+    });
+  });
+});
+
+describe("scenesOf", () => {
+  describe("入力欄の中身を、場面と上限にする", () => {
+    it("同値分割: 見本の batch の入力欄 → 見本の構成の場面と上限", () => {
+      expect(scenesOf(batchDraft)).toEqual({
+        kind: "ok",
+        value: { scenarios: batchSpec.scenarios, faults: batchSpec.faults },
+      });
+    });
+    it("デシジョンテーブル: 決めた時刻、時刻を変えて試す → 時刻の欄だけ、試す数の欄だけを読む", () => {
+      const fault: FaultDraft = {
+        fault: "storeFailure",
+        when: "at",
+        time: "30",
+        points: "4",
+      };
+      const at = (when: FaultDraft["when"]) => {
+        const result = scenesOf({
+          ...batchDraft,
+          scenes: [{ load: "backlog", faults: [{ ...fault, when }] }],
+        });
+        return result.kind === "ok"
+          ? result.value.scenarios[0]?.faults[0]?.at
+          : undefined;
+      };
+      expect(at("at")).toEqual({ kind: "at", time: 30 });
+      expect(at("sweep")).toEqual({ kind: "sweep", points: 4 });
+    });
+    it("同値分割: 足したばかりの障害 → 60 秒に処理役の停止", () => {
+      expect(
+        scenesOf({
+          ...batchDraft,
+          scenes: [{ load: "peak", faults: [NEW_FAULT] }],
+        }),
+      ).toEqual({
+        kind: "ok",
+        value: {
+          scenarios: [
+            {
+              load: "peak",
+              faults: [
+                { fault: "processorCrash", at: { kind: "at", time: 60 } },
+              ],
+            },
+          ],
+          faults: batchSpec.faults,
+        },
+      });
+    });
+    test.prop([fc.constantFrom(webSpec, batchSpec)])(
+      "性質: 見本の構成の場面 → 入力欄にして戻すと、同じ場面と上限",
+      (spec) => {
+        expect(scenesOf(scenesDraftOf(spec))).toEqual({
+          kind: "ok",
+          value: { scenarios: spec.scenarios, faults: spec.faults },
+        });
+      },
+    );
+  });
+  describe("数として読めない欄を、エンジンの誤りと同じ書き方の場所で並べる", () => {
+    it("デシジョンテーブル: 上限 2 つ、2 つ目の場面の 1 つ目の時刻、3 つ目の場面の 2 つ目の試す数が空 → 4 つの場所。使わない欄が空でも並べない", () => {
+      expect(
+        scenesOf({
+          scenes: [
+            { load: "backlog", faults: [] },
+            { load: "backlog", faults: [{ ...sweep, when: "at", time: "" }] },
+            {
+              load: "backlog",
+              faults: [
+                { ...sweep, time: "" },
+                { ...sweep, points: "いくつか" },
+              ],
+            },
+          ],
+          crashes: " ",
+          storeFailures: "",
+        }),
+      ).toEqual({
+        kind: "err",
+        error: [
+          "faults.processor_crashes",
+          "faults.store_failures",
+          "scenarios[1].faults[0].at",
+          "scenarios[2].faults[1].at.points",
+        ],
+      });
+    });
+  });
+});
+
+describe("scenePath", () => {
+  describe("場面の中の場所を、エンジンの誤りと同じ書き方で作る", () => {
+    it("同値分割: 3 つ目の場面、その 2 つ目の障害 → 添字は 0 から数える", () => {
+      expect([
+        scenePath.load(2),
+        scenePath.faults(2),
+        scenePath.at(2, 1),
+        scenePath.points(2, 1),
+        scenePath.crashes,
+        scenePath.storeFailures,
+      ]).toEqual([
+        "scenarios[2].load",
+        "scenarios[2].faults",
+        "scenarios[2].faults[1].at",
+        "scenarios[2].faults[1].at.points",
+        "faults.processor_crashes",
+        "faults.store_failures",
+      ]);
+    });
+  });
+});
+
+describe("isScenePath", () => {
+  describe("場面の編集欄が、下に誤りを出せる場所だけを認める", () => {
+    it("デシジョンテーブル: 場面の負荷、障害の並び、時刻、試す数、上限 2 つ → true", () => {
+      expect(
+        [
+          "scenarios[0].load",
+          "scenarios[10].faults",
+          "scenarios[0].faults[3].at",
+          "scenarios[0].faults[3].at.points",
+          "faults.processor_crashes",
+          "faults.store_failures",
+        ].map(isScenePath),
+      ).toEqual([true, true, true, true, true, true]);
+    });
+    it("デシジョンテーブル: 場面の並び全体、ほかの項目、前後に余分のある場所 → false", () => {
+      expect(
+        [
+          "scenarios",
+          "scenarios[0]",
+          "faults",
+          "workload.peak",
+          "scenarios[0].faults[0]",
+          "scenarios[0].faults[0].at.time",
+          "x.scenarios[0].load",
+          "scenarios[0].loads",
+          "scenarios[a].load",
+          "faults.processor_crashes.x",
+        ].map(isScenePath),
+      ).toEqual(Array.from({ length: 10 }, () => false));
+    });
+  });
+});
+
+describe("sameScenes", () => {
+  describe("同じ場面と上限を表す入力欄どうしを、同じとみなす", () => {
+    it("デシジョンテーブル: 同じ中身、使わない欄だけが違う、数の書き方だけが違う → true", () => {
+      expect(sameScenes(batchDraft, batchDraft)).toBe(true);
+      expect(
+        sameScenes(batchDraft, {
+          ...batchDraft,
+          scenes: [
+            { load: "backlog", faults: [] },
+            { load: "backlog", faults: [{ ...sweep, time: "999" }] },
+          ],
+        }),
+      ).toBe(true);
+      expect(sameScenes(batchDraft, { ...batchDraft, crashes: "1.0" })).toBe(
+        true,
+      );
+    });
+    it("デシジョンテーブル: 場面が 1 つ少ない、試す数が違う、上限が違う、障害の種類が違う → false", () => {
+      const others: ScenesDraft[] = [
+        { ...batchDraft, scenes: batchDraft.scenes.slice(0, 1) },
+        {
+          ...batchDraft,
+          scenes: [
+            { load: "backlog", faults: [] },
+            { load: "backlog", faults: [{ ...sweep, points: "4" }] },
+          ],
+        },
+        { ...batchDraft, storeFailures: "1" },
+        {
+          ...batchDraft,
+          scenes: [
+            { load: "backlog", faults: [] },
+            { load: "backlog", faults: [{ ...sweep, fault: "storeFailure" }] },
+          ],
+        },
+      ];
+      expect(others.map((other) => sameScenes(batchDraft, other))).toEqual([
+        false,
+        false,
+        false,
+        false,
+      ]);
+    });
+    it("デシジョンテーブル: 読めない欄があり、書かれた文字が同じ、違う → true、false", () => {
+      const unreadable = { ...batchDraft, crashes: "" };
+      expect(sameScenes(unreadable, { ...unreadable })).toBe(true);
+      expect(sameScenes(unreadable, batchDraft)).toBe(false);
+    });
+  });
+});

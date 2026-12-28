@@ -1,6 +1,5 @@
 import {
   type BatchDraft,
-  type BatchTextField,
   batchDraftOf,
   batchInputOf,
 } from "../domain/batchForm";
@@ -15,12 +14,7 @@ import {
   hashOf,
   specTextIn,
 } from "../domain/url";
-import {
-  type NumberField,
-  type WebDraft,
-  draftOf,
-  specOf,
-} from "../domain/webForm";
+import { type WebDraft, draftOf, specOf } from "../domain/webForm";
 import type { AssessRequest } from "../generated/AssessRequest";
 import type { AssessResponse } from "../generated/AssessResponse";
 import type { Batch } from "../generated/Batch";
@@ -83,12 +77,14 @@ export type View = {
   readonly batch:
     | {
         readonly draft: BatchDraft;
-        readonly unreadable: readonly BatchTextField[];
+        /** 数や時刻として読めなかった欄。欄の名前か、場面の中の場所。 */
+        readonly unreadable: readonly string[];
       }
     | undefined;
   /** いまの入力欄から作った構成。読めない欄があるあいだは、最後に作れた構成。 */
   readonly spec: Spec | undefined;
-  readonly unreadable: readonly NumberField[];
+  /** 数として読めなかった欄。欄の名前か、場面の中の場所。 */
+  readonly unreadable: readonly string[];
   /** いまの構成を、エンジンが検証で断った誤り。 */
   readonly errors: readonly SpecError[];
   readonly assessed:

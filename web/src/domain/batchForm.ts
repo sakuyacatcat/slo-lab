@@ -1,6 +1,7 @@
 import type { BatchInput } from "../generated/BatchInput";
 import { clock, decimal, secondsOfClock } from "./number";
 import type { Result } from "./result";
+import { type ScenesDraft, scenesDraftOf, scenesOf } from "./scenes";
 
 /** 文字を書く入力欄。画面は、書きかけの文字列のまま持つ (ADR-0004)。 */
 export const BATCH_TEXT_FIELDS = [
@@ -28,6 +29,8 @@ export type BatchDraft = Readonly<Record<BatchTextField, string>> & {
   readonly ackAfterWrite: boolean;
   /** Item の処理時間が、指数分布でばらつく。外すと、どの Item も同じ時間で終わる。 */
   readonly serviceVaries: boolean;
+  /** 走らせる場面と、検査する障害の回数の上限。 */
+  readonly scenes: ScenesDraft;
 };
 
 /** 使わない欄に入れておく値。checkpoint の間隔と、再配信までの秒数。 */
@@ -37,7 +40,11 @@ function text(value: number): string {
   return decimal(value, 9);
 }
 
-/** 入力を、入力欄の中身にする。 */
+/**
+ * 入力を、入力欄の中身にする。
+ *
+ * エンジンの応答の入力は、場面と上限をいつも持つ。持たない入力は、場面なし、上限 0 回として出す。
+ */
 export function batchDraftOf(input: BatchInput): BatchDraft {
   return {
     records: text(input.records),
@@ -57,6 +64,10 @@ export function batchDraftOf(input: BatchInput): BatchDraft {
     idempotent: input.idempotent_write,
     ackAfterWrite: !input.ack_before_write,
     serviceVaries: input.varying_service,
+    scenes: scenesDraftOf({
+      scenarios: input.scenarios ?? [],
+      faults: input.faults ?? { processor_crashes: 0, store_failures: 0 },
+    }),
   };
 }
 
@@ -86,18 +97,23 @@ function read(field: BatchTextField, written: string): number | undefined {
 /**
  * 入力欄の中身を、テンプレートの入力にする。
  *
- * 数や時刻として読めない欄があれば、その欄を並べて断る。値の範囲は見ない。範囲はエンジンが答える。
+ * 数や時刻として読めない欄があれば、その欄を並べて断る。場面の中の欄は、エンジンの誤りと同じ書き方の場所で並べる。
+ * 値の範囲は見ない。範囲はエンジンが答える。
  */
 export function batchInputOf(
   draft: BatchDraft,
-): Result<BatchInput, readonly BatchTextField[]> {
+): Result<BatchInput, readonly string[]> {
   const numbers = new Map(
     batchFieldsInUse(draft).map((field) => [field, read(field, draft[field])]),
   );
-  const unreadable = [...numbers]
-    .filter(([, value]) => value === undefined)
-    .map(([field]) => field);
-  if (unreadable.length > 0) {
+  const scenes = scenesOf(draft.scenes);
+  const unreadable = [
+    ...[...numbers]
+      .filter(([, value]) => value === undefined)
+      .map(([field]) => field),
+    ...(scenes.kind === "err" ? scenes.error : []),
+  ];
+  if (scenes.kind === "err" || unreadable.length > 0) {
     return { kind: "err", error: unreadable };
   }
   const number = (field: BatchTextField) => numbers.get(field) ?? 0;
@@ -117,6 +133,7 @@ export function batchInputOf(
       idempotent_write: draft.idempotent,
       ack_before_write: !draft.ackAfterWrite,
       varying_service: draft.serviceVaries,
+      ...scenes.value,
     },
   };
 }

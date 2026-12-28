@@ -19,6 +19,7 @@ import { type BatchFieldErrors, BatchInputs } from "./BatchInputs";
 import { Diagram } from "./Diagram";
 import { type Assessed, Findings } from "./Findings";
 import { type FieldErrors, Inputs } from "./Inputs";
+import { Scenes } from "./Scenes";
 
 /** 入力欄を持つ構成の種類。 */
 export type Template = "web" | "batch";
@@ -34,12 +35,16 @@ export type Form =
       readonly kind: "web";
       readonly draft: WebDraft;
       readonly errors: FieldErrors;
+      /** 場面の中の場所ごとの誤り。 */
+      readonly sceneErrors: ReadonlyMap<string, string>;
       readonly onChange: (draft: WebDraft) => void;
     }
   | {
       readonly kind: "batch";
       readonly draft: BatchDraft;
       readonly errors: BatchFieldErrors;
+      /** 場面の中の場所ごとの誤り。 */
+      readonly sceneErrors: ReadonlyMap<string, string>;
       readonly onChange: (draft: BatchDraft) => void;
     };
 
@@ -91,20 +96,50 @@ function Fields({
   readonly before: Baseline["form"];
 }) {
   switch (form.kind) {
-    case "web":
+    case "web": {
+      const baseline = before?.kind === "web" ? before.draft : undefined;
       return (
-        <Inputs
-          {...form}
-          baseline={before?.kind === "web" ? before.draft : undefined}
-        />
+        <SpaceBetween size="l">
+          <Inputs
+            draft={form.draft}
+            errors={form.errors}
+            baseline={baseline}
+            onChange={form.onChange}
+          />
+          <Scenes
+            template="web"
+            draft={form.draft.scenes}
+            errors={form.sceneErrors}
+            baseline={baseline?.scenes}
+            onChange={(scenes) => {
+              form.onChange({ ...form.draft, scenes });
+            }}
+          />
+        </SpaceBetween>
       );
-    case "batch":
+    }
+    case "batch": {
+      const baseline = before?.kind === "batch" ? before.draft : undefined;
       return (
-        <BatchInputs
-          {...form}
-          baseline={before?.kind === "batch" ? before.draft : undefined}
-        />
+        <SpaceBetween size="l">
+          <BatchInputs
+            draft={form.draft}
+            errors={form.errors}
+            baseline={baseline}
+            onChange={form.onChange}
+          />
+          <Scenes
+            template="batch"
+            draft={form.draft.scenes}
+            errors={form.sceneErrors}
+            baseline={baseline?.scenes}
+            onChange={(scenes) => {
+              form.onChange({ ...form.draft, scenes });
+            }}
+          />
+        </SpaceBetween>
       );
+    }
   }
 }
 
@@ -176,7 +211,9 @@ function Requirements({
 export function Screen(props: ScreenProps) {
   const { spec, form, problems, notice, warning, baseline } = props;
   const stale =
-    problems.length > 0 || Object.keys(form?.errors ?? {}).length > 0;
+    problems.length > 0 ||
+    Object.keys(form?.errors ?? {}).length > 0 ||
+    (form?.sceneErrors.size ?? 0) > 0;
   return (
     <AppLayout
       toolsHide

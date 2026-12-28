@@ -39,6 +39,8 @@ mod batch {
             idempotent_write: true,
             ack_before_write: false,
             varying_service: false,
+            scenarios: None,
+            faults: None,
         }
     }
 
@@ -120,6 +122,61 @@ mod batch {
         fn 同値分割_1000件ごとのcheckpoint_なら_1000個のitemと2場面を持つ() {
             let spec = batch(input()).expect("規則を満たす");
             assert_eq!(Ok(spec), validate(&expected(1_000.0, 40.0, 120.0)));
+        }
+
+        /// 場面と上限を書いた入力は、書いたものを `Spec` に写す。Storage の障害を 300 秒に起こす 1 場面と、停止 2 回、Storage の障害 1 回の上限。
+        #[test]
+        fn 同値分割_場面と障害の回数の上限を書く_なら_書いた場面と上限の_spec() {
+            let scenarios = vec![raw::Scenario {
+                load: Load::Backlog,
+                faults: vec![raw::TimedFault {
+                    fault: Fault::StoreFailure,
+                    at: raw::FaultTime::At(300.0),
+                }],
+            }];
+            let faults = raw::FaultBounds {
+                processor_crashes: 2.0,
+                store_failures: 1.0,
+            };
+            let spec = batch(BatchInput {
+                scenarios: Some(scenarios.clone()),
+                faults: Some(faults),
+                ..input()
+            })
+            .expect("規則を満たす");
+            assert_eq!(
+                Ok(spec),
+                validate(&raw::Spec {
+                    scenarios,
+                    faults,
+                    ..expected(1_000.0, 40.0, 120.0)
+                })
+            );
+        }
+
+        /// 場面の中身は、ほかの `Spec` と同じ検証が確かめる。到着する負荷の場面は、全量が始めにある構成では意味を持たない。
+        #[test]
+        fn 同値分割_通常の負荷の場面を書く_なら_場面の場所つきの_workload_mismatch() {
+            let result = batch(BatchInput {
+                scenarios: Some(vec![raw::Scenario {
+                    load: Load::Normal,
+                    faults: Vec::new(),
+                }]),
+                ..input()
+            });
+            let Err(slo_template::BatchError::InvalidSpec(errors)) = result else {
+                panic!("検証が断る: {result:?}");
+            };
+            assert_eq!(
+                errors
+                    .iter()
+                    .map(|error| (error.path.to_string(), error.violation))
+                    .collect::<Vec<_>>(),
+                [(
+                    "scenarios[0].load".to_owned(),
+                    slo_model::Violation::WorkloadMismatch
+                )]
+            );
         }
 
         #[test]
@@ -353,6 +410,8 @@ mod default_batch {
                 idempotent_write: true,
                 ack_before_write: false,
                 varying_service: false,
+                scenarios: None,
+                faults: None,
             });
             assert_eq!(batch_from_words(&default_batch()).ok(), typed.ok());
             assert!(batch_from_words(&default_batch()).is_ok());
@@ -395,6 +454,8 @@ mod batch_from_words {
                 idempotent_write: false,
                 ack_before_write: false,
                 varying_service: false,
+                scenarios: None,
+                faults: None,
             };
             assert_eq!(
                 batch_from_words(&all_wrong),

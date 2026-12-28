@@ -34,21 +34,6 @@ export const webSpec: Spec = {
   ],
 };
 
-/** テストで使う見本。画面で batch を選んだ直後に出す入力と同じ値。 */
-export const batchInput: BatchInput = {
-  records: 1_000_000,
-  workers: 3,
-  records_per_second: 30,
-  checkpoint_interval: 1000,
-  start: 1800,
-  deadline: 21_600,
-  visibility_timeout: null,
-  max_attempts: 5,
-  idempotent_write: true,
-  ack_before_write: false,
-  varying_service: false,
-};
-
 /** テストで使う見本。`batchInput` から batch テンプレートが作る構成と同じ形。 */
 export const batchSpec: Spec = {
   stage: {
@@ -77,4 +62,21 @@ export const batchSpec: Spec = {
       faults: [{ fault: "processorCrash", at: { kind: "sweep", points: 8 } }],
     },
   ],
+};
+
+/** テストで使う見本。画面で batch を選んだ直後に出す入力と同じ値。 */
+export const batchInput: BatchInput = {
+  records: 1_000_000,
+  workers: 3,
+  records_per_second: 30,
+  checkpoint_interval: 1000,
+  start: 1800,
+  deadline: 21_600,
+  visibility_timeout: null,
+  max_attempts: 5,
+  idempotent_write: true,
+  ack_before_write: false,
+  varying_service: false,
+  scenarios: batchSpec.scenarios,
+  faults: batchSpec.faults,
 };

@@ -82,6 +82,25 @@ test.describe("main", () => {
       await expect(page.getByText("基準は 2 回")).toBeVisible();
     });
 
+    test("同値分割: 場面の編集欄を開いて、場面を 1 つ消す → まとめが 5 場面になり、Availability の根拠も 5 場面になる", async ({
+      page,
+    }) => {
+      await page.goto("./");
+      const availability = page.getByRole("article", {
+        name: "Availability 99.95% (30 日)",
+        exact: true,
+      });
+      await expect(availability).toContainText("6 場面のうち", {
+        timeout: 30_000,
+      });
+      await page.getByRole("button", { name: /場面と障害/ }).click();
+      await page.getByRole("button", { name: "場面を消す (場面 6)" }).click();
+      await expect(page.getByText(/5 場面を走らせる。/)).toBeVisible();
+      await expect(availability).toContainText("5 場面のうち", {
+        timeout: 30_000,
+      });
+    });
+
     test("同値分割: ライセンスの一覧を開く → 画面のコードと Wasm に入るソフトウェアの名前がある", async ({
       request,
     }) => {

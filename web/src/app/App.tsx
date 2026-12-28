@@ -1,12 +1,13 @@
 import { useSyncExternalStore } from "react";
 import {
+  BATCH_TEXT_FIELDS,
   type BatchField,
-  type BatchTextField,
   batchFieldAt,
 } from "../domain/batchForm";
+import { isScenePath } from "../domain/scenes";
 import {
   type Field,
-  type NumberField,
+  NUMBER_FIELDS,
   fieldAt,
   violationText,
 } from "../domain/webForm";
@@ -17,11 +18,13 @@ import type { Store, View } from "./store";
 /**
  * 入力欄に結び付く誤りを、欄ごとの文にする。同じ欄の 2 つ目からは捨てる。
  *
- * `fieldAt` は、誤りの場所に当たる欄を返す。`unreadable` は、数として読めなかった欄。
+ * `fieldAt` は、誤りの場所に当たる欄を返す。`unreadable` は、数として読めなかった欄と、場面の中の場所。
+ * `fields` にある名前だけを、欄として扱う。
  */
 function fieldErrors<F extends string>(
   fieldAt: (path: string) => F | undefined,
-  unreadable: readonly F[],
+  fields: readonly F[],
+  unreadable: readonly string[],
   errors: readonly SpecError[],
   unreadableText: string,
 ): Readonly<Partial<Record<F, string>>> {
@@ -32,8 +35,27 @@ function fieldErrors<F extends string>(
       texts[field] = violationText(violation);
     }
   }
-  for (const field of unreadable) {
-    texts[field] = unreadableText;
+  for (const field of fields) {
+    if (unreadable.includes(field)) {
+      texts[field] = unreadableText;
+    }
+  }
+  return texts;
+}
+
+/** 場面の編集欄に出す誤り。場面の中の場所ごとの文。同じ場所の 2 つ目からは捨てる。 */
+function sceneErrors(
+  unreadable: readonly string[],
+  errors: readonly SpecError[],
+): ReadonlyMap<string, string> {
+  const texts = new Map<string, string>();
+  for (const { path, violation } of errors) {
+    if (isScenePath(path) && !texts.has(path)) {
+      texts.set(path, violationText(violation));
+    }
+  }
+  for (const path of unreadable.filter(isScenePath)) {
+    texts.set(path, "数を書く。");
   }
   return texts;
 }
@@ -45,10 +67,12 @@ function form(view: View, store: Store): Form | undefined {
       draft: view.batch.draft,
       errors: fieldErrors<BatchField>(
         batchFieldAt,
-        view.batch.unreadable satisfies readonly BatchTextField[],
+        BATCH_TEXT_FIELDS,
+        view.batch.unreadable,
         view.errors,
         "数か、05:30 の形の時刻を書く。",
       ),
+      sceneErrors: sceneErrors(view.batch.unreadable, view.errors),
       onChange: store.editBatch,
     };
   }
@@ -58,10 +82,12 @@ function form(view: View, store: Store): Form | undefined {
       draft: view.draft,
       errors: fieldErrors<Field>(
         fieldAt,
-        view.unreadable satisfies readonly NumberField[],
+        NUMBER_FIELDS,
+        view.unreadable,
         view.errors,
         "数を書く。",
       ),
+      sceneErrors: sceneErrors(view.unreadable, view.errors),
       onChange: store.edit,
     };
   }
@@ -73,12 +99,22 @@ function problem({ path, violation }: SpecError): Problem {
 }
 
 /** 入力欄の下に出せない誤り。URL の構成の誤りは、入力欄がないので、すべてここに出す。 */
-function problems({ batch, errors, unreadableUrl }: View): readonly Problem[] {
+function problems({
+  batch,
+  draft,
+  errors,
+  unreadableUrl,
+}: View): readonly Problem[] {
   const inUrl = unreadableUrl?.kind === "invalid" ? unreadableUrl.errors : [];
   const at = batch === undefined ? fieldAt : batchFieldAt;
-  return [...inUrl, ...errors.filter(({ path }) => at(path) === undefined)].map(
-    problem,
-  );
+  // 場面の編集欄は、入力欄があるときだけ出る。
+  const editable = batch !== undefined || draft !== undefined;
+  return [
+    ...inUrl,
+    ...errors.filter(
+      ({ path }) => at(path) === undefined && !(editable && isScenePath(path)),
+    ),
+  ].map(problem);
 }
 
 function notice({ crashed, unreadableUrl }: View): string | undefined {
