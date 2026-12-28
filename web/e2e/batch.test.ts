@@ -94,7 +94,7 @@ test.describe("main", () => {
       const worst = completion.getByRole("row").filter({ hasText: SWEEP });
       await expect(worst).toContainText("満たさない");
       await expect(worst).toContainText(
-        "06:58:53 に完了。いちばん遅くなる障害の時刻は 00:41:34",
+        "06:58:53 に完了。いちばん遅くなる障害の時刻は 00:30 (同じ遅さなら早いほう)",
       );
       // 表が列の幅に収まり、観測の文が端で切れない。
       await expect(worst.getByText(/06:58:53 に完了/)).toBeInViewport({
@@ -149,8 +149,17 @@ test.describe("main", () => {
       await expect(
         requirement(page, "受理した仕事を障害で失わない構造"),
       ).toContainText(CHANGED);
-      // 二重書き込みと Completion は変わらない。
-      await expect(page.getByText(/判定が変わった/)).toHaveCount(2);
+      // ack を返した仕事の書き込みが届かないので、出力は揃わない。Completion も「完了しない」で、満たさない。
+      const completion = requirement(page, "Completion 06:00 までに完了");
+      await expect(completion).toContainText(CHANGED);
+      await expand(page, "Completion 06:00 までに完了");
+      await expect(
+        completion
+          .getByRole("row")
+          .filter({ hasText: "Worker 1 台停止を 8 通りの時刻で" }),
+      ).toContainText("完了しない");
+      // 二重書き込みは変わらない。
+      await expect(page.getByText(/判定が変わった/)).toHaveCount(3);
       await expect(page).toHaveURL(/%22ack_before_write%22%3Atrue/);
     });
 
@@ -184,17 +193,17 @@ test.describe("main", () => {
       page,
     }) => {
       await openBatch(page);
-      await expect(diagram(page)).toContainText("1 Item 33.3 秒");
+      await expect(diagram(page)).toContainText("1 Item 33.4 秒");
       await page.getByText("ばらつく (指数分布)").click();
-      await expect(diagram(page)).toContainText("平均 33.3 秒", {
+      await expect(diagram(page)).toContainText("平均 33.4 秒", {
         timeout: 20_000,
       });
       await settled(page);
       const structure = requirement(page, "受理した仕事を障害で失わない構造");
       await expand(page, "受理した仕事を障害で失わない構造");
-      // 再配信までの時間は 120 秒。処理が平均 33.3 秒でばらつくと、120 秒を超える Item が出る。
+      // 再配信までの時間は 120 秒。処理が平均 33.4 秒でばらつくと、120 秒を超える Item が出る。
       await expect(structure).toContainText(
-        /timeout は、配信が失われたときだけ起きる。「全量 1,000 件、障害なし」で \d+ 回破れた。/,
+        /timeout は、配信が失われたときだけ起きる。「全量 999 件、障害なし」で \d+ 回破れた。/,
       );
       await expect(page).toHaveURL(/%22varying_service%22%3Atrue/);
       // 判定は変わらない。検査器は、時間を読まない。

@@ -25,10 +25,10 @@ mod batch {
     use slo_model::{Attempts, Count, Rate, Seconds, Spec, Workload};
     use slo_template::{BatchInput, Records};
 
-    /// 100 万件を Worker 3 台が処理する。00:30 に始まり、期限は 06:00。
+    /// 120 万件を Worker 3 台が処理する。1 台の担当分は 40 万件。00:30 に始まり、期限は 06:00。
     fn input() -> BatchInput {
         BatchInput {
-            records: records(1_000_000),
+            records: records(1_200_000),
             workers: count(3),
             records_per_second: Rate::try_new(25.0).unwrap(),
             checkpoint_interval: Some(records(1_000)),
@@ -125,10 +125,32 @@ mod batch {
             }
         }
 
+        /// 1 台の担当分の 40 万件を、1,000 件ずつ 400 個に分ける。3 台で 1,200 個。毎秒 25 件なので、Item 1 つは 40 秒である。
         #[test]
-        fn 同値分割_1000件ごとのcheckpoint_なら_1000個のitemと2場面を持つ() {
+        fn 同値分割_1000件ごとのcheckpoint_なら_1200個のitemと2場面を持つ() {
             let spec = batch(input()).expect("規則を満たす");
-            assert_eq!(Ok(spec), validate(&expected(1_000.0, 40.0, 120.0)));
+            assert_eq!(Ok(spec), validate(&expected(1_200.0, 40.0, 120.0)));
+        }
+
+        /// 間隔が担当分を割り切らなければ、端数を Item に均して入れる。仕事の量は、全量のままである (ADR-0058)。
+        /// 担当分は 40 万件。間隔が 30 万件なら、1 台に 1 個で、40 万件ずつ。16,000 秒である。
+        /// 間隔が 15 万件なら、1 台に 2 個で、20 万件ずつ。8,000 秒である。3 個には分けない。13 万 3 千件は、間隔より小さい。
+        #[test]
+        fn デシジョンテーブル_担当分を割り切らない間隔が30万件と15万件_なら_3個で16000秒と6個で8000秒()
+         {
+            for (interval, items, service) in [(300_000, 3.0, 16_000.0), (150_000, 6.0, 8_000.0)] {
+                let spec = batch(BatchInput {
+                    checkpoint_interval: Some(records(interval)),
+                    ..input()
+                })
+                .expect("規則を満たす");
+                let visibility = 1.1 * service;
+                assert_eq!(
+                    Ok(spec),
+                    validate(&expected(items, service, visibility)),
+                    "{interval}"
+                );
+            }
         }
 
         /// 場面と上限を書いた入力は、書いたものを `Spec` に写す。Storage の障害を 300 秒に起こす 1 場面と、停止 2 回、Storage の障害 1 回の上限。
@@ -156,7 +178,7 @@ mod batch {
                 validate(&raw::Spec {
                     scenarios,
                     faults,
-                    ..expected(1_000.0, 40.0, 120.0)
+                    ..expected(1_200.0, 40.0, 120.0)
                 })
             );
         }
@@ -216,7 +238,7 @@ mod batch {
             assert_eq!(ack(true), slo_model::AckOrder::BeforeEffect);
         }
 
-        /// 100 万件を 3 台、1,000 件ごと、毎秒 25 件。Item 1 つは 40 秒である。
+        /// 120 万件を 3 台、1,000 件ごと、毎秒 25 件。Item 1 つは 40 秒である。
         #[test]
         fn デシジョンテーブル_処理時間が一定_ばらつく_なら_40秒の_fixed_と平均40秒の_exponential() {
             let service = |varying_service| {
@@ -244,7 +266,7 @@ mod batch {
                 ..input()
             })
             .expect("規則を満たす");
-            assert_eq!(Ok(spec), validate(&expected(1_000.0, 40.0, 45.0)));
+            assert_eq!(Ok(spec), validate(&expected(1_200.0, 40.0, 45.0)));
         }
     }
 
@@ -273,7 +295,7 @@ mod batch {
             #![proptest_config(config())]
 
             #[test]
-            fn 性質_担当分以下の任意の間隔_なら_worker_の数以上で全recordsを過不足なく覆う(
+            fn 性質_担当分以下の任意の間隔_なら_worker_の数の倍数で_仕事の量は全量のままで_item_は間隔以上でいちばん細かい(
                 (workers, share, interval) in workers_share_and_interval(),
                 rest in 0..1_000_u32,
             ) {
@@ -283,11 +305,23 @@ mod batch {
                     workers: count(workers),
                     checkpoint_interval: Some(records(interval)),
                     ..input()
-                });
-                let items = items(&spec.expect("担当分以下の間隔"));
+                })
+                .expect("担当分以下の間隔");
+                let items = items(&spec);
                 prop_assert!(items >= workers);
-                prop_assert!(items * interval >= total);
-                prop_assert!((items - 1) * interval < total);
+                prop_assert_eq!(items % workers, 0);
+                // Item 1 つの件数。毎秒 25 件で処理する。
+                let slo_model::ServiceTime::Fixed(service) = spec.stage().pool().service() else {
+                    panic!("処理時間は一定");
+                };
+                let per_item = service.get() * 25.0;
+                let worked = f64::from(items) * per_item;
+                prop_assert!((worked - f64::from(total)).abs() <= 1e-9 * f64::from(total), "{worked}");
+                // Item は間隔以上で、1 台の担当分をもう 1 つ多く分けると、間隔より小さくなる。
+                let per_worker = f64::from(items / workers);
+                let share = f64::from(total) / f64::from(workers);
+                prop_assert!(per_item >= f64::from(interval) * (1.0 - 1e-12), "{per_item}");
+                prop_assert!(share / (per_worker + 1.0) < f64::from(interval));
             }
 
             #[test]
@@ -369,7 +403,7 @@ mod batch {
         #[test]
         fn 同値分割_100万個を超えるitemと期限0秒_なら_両方の誤りを返す() {
             let error = batch(BatchInput {
-                records: records(1_000_001),
+                records: records(3_000_003),
                 checkpoint_interval: Some(records(1)),
                 deadline: seconds(0.0),
                 ..input()
@@ -570,7 +604,7 @@ mod batch_from_words {
         #[test]
         fn 同値分割_item_が100万個を超える_なら_spec_の中の場所つきの誤り() {
             let too_many = BatchWords {
-                records: 1_000_001.0,
+                records: 3_000_003.0,
                 checkpoint_interval: Some(1.0),
                 ..words()
             };

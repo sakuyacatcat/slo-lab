@@ -1,5 +1,5 @@
 {
-  "records": 1000001,
+  "records": 3000003,
   "workers": 3,
   "records_per_second": 30.0,
   "checkpoint_interval": 1,

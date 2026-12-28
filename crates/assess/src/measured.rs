@@ -168,9 +168,13 @@ fn in_time(completion: Completion, deadline: Seconds) -> bool {
 
 /// 1 回の実行が期限に間に合う確率を、下から見積もる (ADR-0048)。
 ///
-/// 障害のない場面から、実行の長さを読む。障害が実行のあいだに起きる見込みの回数は、年あたりの頻度に、その長さを掛ける。
-/// 障害が 1 回起きたときに間に合わない割合は、その障害だけを `Sweep` で試す場面の、時刻ごとの完了から読む。
-/// 間に合わない確率は、「回数 × 間に合わない割合」の和に、障害が 2 回以上起きる確率の上限 (回数の和の 2 乗の半分) を足した数以下である。
+/// 間に合わない実行は、次のどちらかである。期限までに障害が 2 回以上起きる。または、障害が 1 回だけ、遅れる時刻に起きる。
+/// 遅れる時刻は、障害のない実行のあいだにある。実行が終わったあとの障害は、何も遅らせない。
+///
+/// - 障害のない場面から、実行の長さを読む。遅れる時刻に障害が起きる見込みは、「実行のあいだに起きる見込みの回数 × 遅れる時刻の割合」以下である。
+///   割合は、その障害だけを `Sweep` で試す場面の、時刻ごとの完了から読む。
+/// - 期限までに 2 回以上起きる確率は、始めから期限までに起きる見込みの回数 `Λ` の 2 乗の半分以下である (ADR-0057)。
+///   障害が 1 回起きた実行は長くなるので、実行の長さではなく、期限までの長さで数える。
 fn on_time_estimate<'a>(
     spec: &Spec,
     deadline: Seconds,
@@ -218,7 +222,9 @@ fn on_time_estimate<'a>(
     let Ok(length) = Seconds::try_new(end.get() - start.get()) else {
         return unknown;
     };
-    let mut faults = 0.0;
+    // 始めから期限までの長さ。期限が始めより前なら、障害のない実行も間に合わない。
+    let until_deadline = Seconds::try_new(deadline.get() - start.get()).ok();
+    let mut by_deadline = 0.0;
     let mut late = 0.0;
     for fault in [Fault::ProcessorCrash, Fault::StoreFailure] {
         let times = rates.of(fault).within(length);
@@ -226,18 +232,25 @@ fn on_time_estimate<'a>(
             let Some(share) = late_share(runs.clone(), fault, deadline) else {
                 return unknown;
             };
-            faults += times;
             late += times * share;
+            by_deadline += until_deadline.map_or(0.0, |window| rates.of(fault).within(window));
         }
     }
     if !in_time(fault_free, deadline) {
-        return answer(0.0, faults);
+        return answer(0.0, by_deadline);
     }
-    answer((1.0 - late - faults * faults / 2.0).max(0.0), faults)
+    answer(
+        (1.0 - late - by_deadline * by_deadline / 2.0).max(0.0),
+        by_deadline,
+    )
 }
 
-/// `fault` だけを `Sweep` で試す場面の、時刻ごとの完了のうち、期限に間に合わない割合。
+/// `fault` だけを `Sweep` で試す場面から読んだ、遅れる時刻の割合。
 /// そのような場面がいくつかあれば、いちばん大きい割合。なければ `None`。
+///
+/// 試した時刻は、実行の始めから終わりまでを等分した点である。隣り合う 2 点のどちらかが遅れれば、そのあいだの時刻は、すべて遅れるものとして数える。
+/// 遅れる時刻が、試した点のあいだに隠れていても、点の片方が遅れていれば、小さく見積もらない (ADR-0054)。
+/// 1 点だけなら、その点が遅れるかどうかで、全部か 0 かにする。
 fn late_share<'a>(
     runs: impl Iterator<Item = (&'a Scenario, &'a Simulated)>,
     fault: Fault,
@@ -251,11 +264,20 @@ fn late_share<'a>(
     })
     .filter_map(|(_, run)| match run {
         Simulated::Backlog { swept, .. } if !swept.is_empty() => {
-            let late = swept
+            let late: Vec<_> = swept
                 .iter()
-                .filter(|completion| !in_time(**completion, deadline))
-                .count();
-            Some(ratio(late, swept.len()))
+                .map(|completion| !in_time(*completion, deadline))
+                .collect();
+            Some(match late.as_slice() {
+                [only] => ratio(usize::from(*only), 1),
+                points => ratio(
+                    points
+                        .windows(2)
+                        .filter(|pair| pair.contains(&true))
+                        .count(),
+                    points.len().saturating_sub(1),
+                ),
+            })
         }
         _ => None,
     })

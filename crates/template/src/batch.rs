@@ -92,19 +92,22 @@ pub fn batch(input: BatchInput) -> Result<Spec, BatchError> {
         return Err(BatchError::NoWorkers);
     }
     let share = f64::from(input.records.get()) / f64::from(input.workers.get());
-    let (items, records_per_item) = match input.checkpoint_interval {
-        None => (input.workers.get(), share),
+    // Worker 1 台の担当分を、いくつの Item に分けるか。checkpoint がなければ、担当分が 1 つの Item になる。
+    let per_worker = match input.checkpoint_interval {
+        None => 1,
         Some(interval) => {
-            let records_per_item = f64::from(interval.get());
-            if records_per_item > share {
+            if f64::from(interval.get()) > share {
                 return Err(BatchError::CheckpointExceedsShare);
             }
-            (
-                input.records.get().div_ceil(interval.get()),
-                records_per_item,
-            )
+            // 担当分を、間隔以上の大きさの、同じ大きさの Item に分ける。端数は、Item に均して入れる。
+            // 仕事の量は全量のままで、Item の数は Worker の数の倍数になる (ADR-0058)。
+            let workers_times_interval = u64::from(input.workers.get()) * u64::from(interval.get());
+            let whole = u64::from(input.records.get()) / workers_times_interval;
+            u32::try_from(whole).unwrap_or(u32::MAX).max(1)
         }
     };
+    let items = input.workers.get().saturating_mul(per_worker);
+    let records_per_item = share / f64::from(per_worker);
     let service = records_per_item / input.records_per_second.get();
     let visibility_timeout = input
         .visibility_timeout

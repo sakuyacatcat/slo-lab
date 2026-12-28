@@ -1483,10 +1483,11 @@ mod 目標の割合と障害の頻度が書いてあれば_期限に間に合う
     };
 
     /// 実行は 1,000 に始まる。障害がなければ 32,536 に終わり、長さは 31,536 秒。1 年の 1,000 分の 1 である。
-    /// 年に 100 回の障害は、実行のあいだに 0.1 回起きる。期限は 40,000。
+    /// 年に 125 回の障害は、実行のあいだに 0.125 回起きる。期限は 64,072 で、始めから期限までは、実行の長さの 2 倍である。
+    /// 期限までには、0.25 回起きる。
     const END: f64 = 32_536.0;
-    const DEADLINE: f64 = 40_000.0;
-    const LATE: f64 = 40_000.5;
+    const DEADLINE: f64 = 64_072.0;
+    const LATE: f64 = 64_072.5;
 
     fn at(time: f64) -> Completion {
         Completion::At(seconds(time))
@@ -1534,17 +1535,24 @@ mod 目標の割合と障害の頻度が書いてあれば_期限に間に合う
         slo_finding(findings(&spec, &all_hold(&spec), runs))
     }
 
-    /// 障害なし、停止を 4 つの時刻で、Store の障害を 4 つの時刻で試す。
-    /// 停止は 4 つのうち 2 つ、Store の障害は 4 つのうち 1 つが、期限に間に合わない。
+    /// 障害なし、停止を 5 つの時刻で、Store の障害を 5 つの時刻で試す。5 つの時刻は、実行を 4 つの区間に分ける。
+    /// 停止は、終わりの 2 つの時刻が間に合わない。その 2 つに接する 2 つの区間、つまり 4 分の 2 が、遅れる時刻である。
+    /// Store の障害は、終わりの 1 つだけが間に合わない。4 分の 1 である。
     fn three(on_time: Option<f64>, rates: Option<(f64, f64)>) -> Finding {
         finding(
             on_time,
             rates,
-            vec![scene(Load::Backlog), sweep(CRASH, 4.0), sweep(STORE, 4.0)],
+            vec![scene(Load::Backlog), sweep(CRASH, 5.0), sweep(STORE, 5.0)],
             &[
                 run(at(END), &[]),
-                run(at(LATE), &[at(END), at(DEADLINE), at(LATE), at(LATE)]),
-                run(at(LATE), &[at(END), at(END), at(END), Completion::Never]),
+                run(
+                    at(LATE),
+                    &[at(END), at(END), at(DEADLINE), at(LATE), at(LATE)],
+                ),
+                run(
+                    at(LATE),
+                    &[at(END), at(END), at(END), at(END), Completion::Never],
+                ),
             ],
         )
     }
@@ -1577,7 +1585,7 @@ mod 目標の割合と障害の頻度が書いてあれば_期限に間に合う
     fn デシジョンテーブル_目標だけ_頻度だけ_どちらもない_なら_見積もりはなく障害の場面で_not_met() {
         for (objective, rates) in [
             (Some(0.5), None),
-            (None, Some((100.0, 200.0))),
+            (None, Some((125.0, 250.0))),
             (None, None),
         ] {
             let finding = three(objective, rates);
@@ -1587,20 +1595,19 @@ mod 目標の割合と障害の頻度が書いてあれば_期限に間に合う
         }
     }
 
-    /// 停止は実行のあいだに 0.1 回、Store の障害は 0.2 回。間に合わない確率は、0.1 × 2/4 + 0.2 × 1/4 = 0.1 に、
-    /// 2 回以上起きる分の 0.3 × 0.3 ÷ 2 = 0.045 を足した 0.145 以下。間に合う確率は 0.855 以上。
+    /// 停止は実行のあいだに 0.125 回、Store の障害は 0.25 回。遅れる時刻に起きる見込みは、0.125 × 2/4 + 0.25 × 1/4 = 0.125。
+    /// 期限までには、合わせて 0.75 回起きる。2 回以上起きる分は、0.75 × 0.75 ÷ 2 = 0.28125 以下。
+    /// 間に合う確率は、1 − 0.125 − 0.28125 = 0.59375 以上。
     #[test]
-    fn 境界値_間に合う確率の見積もりが0_855で目標が0_855と0_856_なら_met_と_not_met() {
-        for (objective, verdict) in [(0.855, Verdict::Met), (0.856, Verdict::NotMet)] {
-            let finding = three(Some(objective), Some((100.0, 200.0)));
-            let objective_scaled = if verdict == Verdict::Met {
-                855_000_000
-            } else {
-                856_000_000
-            };
+    fn 境界値_間に合う確率の見積もりが0_59375で目標が0_59375と0_594_なら_met_と_not_met() {
+        for (objective, scaled, verdict) in [
+            (0.59375, 593_750_000, Verdict::Met),
+            (0.594, 594_000_000, Verdict::NotMet),
+        ] {
+            let finding = three(Some(objective), Some((125.0, 250.0)));
             assert_eq!(
                 on_time(&finding),
-                [(855_000_000, objective_scaled, 300_000_000, verdict)]
+                [(593_750_000, scaled, 750_000_000, verdict)]
             );
             assert_eq!(finding.verdict, verdict);
         }
@@ -1609,7 +1616,7 @@ mod 目標の割合と障害の頻度が書いてあれば_期限に間に合う
     /// 最悪の時刻に起きたら間に合わない場面は、完了を見せるだけにする。障害のない場面は、判定に使う。
     #[test]
     fn 同値分割_見積もる構成_なら_障害の場面は判定に使わず障害のない場面だけを判定する() {
-        let finding = three(Some(0.5), Some((100.0, 200.0)));
+        let finding = three(Some(0.5), Some((125.0, 250.0)));
         assert_eq!(scene_verdicts(&finding), [MET, None, None]);
         assert_eq!(finding.verdict, Verdict::Met);
         assert_eq!(finding.assumptions, []);
@@ -1644,7 +1651,7 @@ mod 目標の割合と障害の頻度が書いてあれば_期限に間に合う
                 ],
             );
             assert_eq!(scene_verdicts(&finding), [NOT_MET, None]);
-            // 終わらない実行には長さがないので、障害の見込みは数えない。期限を過ぎた実行の長さは 39,000.5 秒。
+            // 終わらない実行には長さがないので、障害の見込みは数えない。期限を過ぎた実行は、期限までの 0.2 回を数える。
             let estimates = on_time(&finding);
             assert_eq!(estimates.len(), 1);
             let (probability, _, expected_faults, verdict) = estimates[0];
@@ -1704,11 +1711,11 @@ mod 目標の割合と障害の頻度が書いてあれば_期限に間に合う
         }
     }
 
-    /// 同じ障害を試す場面がいくつかあれば、間に合わない割合の大きいほうを使う。
+    /// 同じ障害を試す場面がいくつかあれば、遅れる時刻の割合の大きいほうを使う。
     #[test]
-    fn 同値分割_停止を試す場面が2つで間に合わない割合が4分の1と4分の3_なら_4分の3で数える() {
-        let quarter = run(at(LATE), &[at(END), at(END), at(END), at(LATE)]);
-        let three_quarters = run(at(LATE), &[at(LATE), at(END), at(LATE), at(LATE)]);
+    fn 同値分割_停止を試す場面が2つで遅れる時刻の割合が4分の1と4分の3_なら_4分の3で数える() {
+        let quarter = run(at(LATE), &[at(END), at(END), at(END), at(END), at(LATE)]);
+        let three_quarters = run(at(LATE), &[at(END), at(END), at(LATE), at(LATE), at(LATE)]);
         for runs in [
             [run(at(END), &[]), quarter.clone(), three_quarters.clone()],
             [run(at(END), &[]), three_quarters, quarter],
@@ -1716,20 +1723,50 @@ mod 目標の割合と障害の頻度が書いてあれば_期限に間に合う
             let finding = finding(
                 Some(0.5),
                 Some((100.0, 0.0)),
-                vec![scene(Load::Backlog), sweep(CRASH, 4.0), sweep(CRASH, 4.0)],
+                vec![scene(Load::Backlog), sweep(CRASH, 5.0), sweep(CRASH, 5.0)],
                 &runs,
             );
-            // 1 − 0.1 × 3/4 − 0.1 × 0.1 ÷ 2 = 0.92
+            // 実行のあいだに 0.1 回、期限までに 0.2 回。1 − 0.1 × 3/4 − 0.2 × 0.2 ÷ 2 = 0.905
             assert_eq!(
                 on_time(&finding),
-                [(920_000_000, 500_000_000, 100_000_000, Verdict::Met)]
+                [(905_000_000, 500_000_000, 200_000_000, Verdict::Met)]
             );
         }
     }
 
-    /// 障害が実行のあいだに何回も起きる頻度では、2 回以上起きる分だけで 1 を超える。確率は 0 を下回らない。
+    /// 試した時刻のうち、片方が遅れる区間は、まるごと遅れるものとして数える。遅れる時刻が、点のあいだに隠れていても、小さく見積もらない。
+    /// 1 点だけなら、その点が遅れるかどうかで、全部か 0 かにする。割合を `r` とすると、確率は 1 − 0.1 r − 0.02。
     #[test]
-    fn 境界値_停止が実行のあいだに2回起きる頻度_なら_確率は0() {
+    fn デシジョンテーブル_遅れる点の並び_なら_遅れる点に接する区間の割合で数える() {
+        let (e, l) = (at(END), at(LATE));
+        for (swept, expected) in [
+            (vec![e, e, e], 980_000_000),
+            (vec![l, e, e], 930_000_000),
+            (vec![e, l, e], 880_000_000),
+            (vec![e, e, l], 930_000_000),
+            (vec![l, l, l], 880_000_000),
+            (vec![e], 980_000_000),
+            (vec![l], 880_000_000),
+            (vec![e, e], 980_000_000),
+            (vec![l, e], 880_000_000),
+        ] {
+            let finding = finding(
+                Some(0.5),
+                Some((100.0, 0.0)),
+                vec![scene(Load::Backlog), sweep(CRASH, 3.0)],
+                &[run(at(END), &[]), run(at(LATE), &swept)],
+            );
+            assert_eq!(
+                on_time(&finding),
+                [(expected, 500_000_000, 200_000_000, Verdict::Met)],
+                "{swept:?}"
+            );
+        }
+    }
+
+    /// 障害が何回も起きる頻度では、2 回以上起きる分だけで 1 を超える。確率は 0 を下回らない。期限までに 4 回起きる。
+    #[test]
+    fn 境界値_停止が期限までに4回起きる頻度_なら_確率は0() {
         let finding = finding(
             Some(0.5),
             Some((2_000.0, 0.0)),
@@ -1738,13 +1775,37 @@ mod 目標の割合と障害の頻度が書いてあれば_期限に間に合う
         );
         assert_eq!(
             on_time(&finding),
-            [(0, 500_000_000, 2_000_000_000, Verdict::NotMet)]
+            [(0, 500_000_000, 4_000_000_000, Verdict::NotMet)]
+        );
+    }
+
+    /// 2 回以上起きる分は、実行の長さではなく、始めから期限までの長さで数える。障害が 1 回起きた実行は、長くなるからである。
+    /// 期限を、始めから実行の長さの 4 倍にすると、期限までに 0.4 回起きる。1 − 0.4 × 0.4 ÷ 2 = 0.92。
+    #[test]
+    fn 同値分割_期限までが実行の長さの4倍_なら_2回以上起きる分を期限までの回数で数える() {
+        let mut spec = backlog(2);
+        spec.slos = vec![raw::Slo::Completion {
+            deadline: 1_000.0 + 4.0 * 31_536.0,
+            on_time: Some(0.5),
+        }];
+        spec.faults_per_year = Some(raw::FaultsPerYear {
+            processor_crashes: 100.0,
+            store_failures: 0.0,
+        });
+        spec.scenarios = vec![scene(Load::Backlog), sweep(CRASH, 2.0)];
+        let spec = validated(&spec);
+        let runs = [run(at(END), &[]), run(at(END), &[at(END), at(END)])];
+        let finding = slo_finding(findings(&spec, &all_hold(&spec), &runs));
+        assert_eq!(
+            on_time(&finding),
+            [(920_000_000, 500_000_000, 400_000_000, Verdict::Met)]
         );
     }
 
     /// 障害のない場面がいくつかあれば、いちばん遅い完了を、実行の長さにする。
     #[test]
-    fn 同値分割_障害のない場面が2つで完了が32536と16768_なら_長いほうで障害の見込みを数える() {
+    fn 同値分割_障害のない場面が2つで完了が32536と16768_なら_長いほうの実行のあいだの見込みで数える()
+     {
         for completions in [[at(END), at(16_768.0)], [at(16_768.0), at(END)]] {
             let finding = finding(
                 Some(0.5),
@@ -1757,13 +1818,14 @@ mod 目標の割合と障害の頻度が書いてあれば_期限に間に合う
                 &[
                     run(completions[0], &[]),
                     run(completions[1], &[]),
-                    run(at(END), &[at(END), at(END)]),
+                    run(at(LATE), &[at(LATE), at(LATE)]),
                 ],
             );
-            // 間に合わない時刻はない。2 回以上起きる分の 0.1 × 0.1 ÷ 2 = 0.005 だけを引く。
+            // どの時刻に起きても遅れる。長いほうの実行のあいだには 0.1 回起きる。期限までには 0.2 回。
+            // 1 − 0.1 − 0.2 × 0.2 ÷ 2 = 0.88。短いほうで数えると、0.05 回で 0.93 になる。
             assert_eq!(
                 on_time(&finding),
-                [(995_000_000, 500_000_000, 100_000_000, Verdict::Met)]
+                [(880_000_000, 500_000_000, 200_000_000, Verdict::Met)]
             );
         }
     }

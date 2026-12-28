@@ -16,7 +16,9 @@ pub(crate) fn simulate(
         driver.advance(f64::INFINITY);
         let counts = driver.counts();
         Finished {
-            completed_at: (counts.succeeded == counts.arrivals).then_some(driver.last_success()),
+            // 成功した Item の書き込みが失われていれば、出力は揃っていない。完了とは言わない (ADR-0055)。
+            completed_at: (counts.succeeded == counts.arrivals && counts.lost == 0)
+                .then_some(driver.finished_at()),
             counts,
             swept_at: Vec::new(),
             each: Vec::new(),
@@ -88,9 +90,14 @@ fn worst(
         return finished;
     };
     let (start, end) = span;
+    // 時刻は、障害のない実行の始めから終わりまでを等分した点で、両端を含む。1 点なら、始めだけを試す。
+    // checkpoint のある構成は、始めの障害がいちばん遅くなる。ない構成は、終わりの直前がいちばん遅くなる (ADR-0054)。
+    // 終わりの時刻の障害は、同じ時刻の完了より先に起きる。先に予約した出来事が、先に起きるからである。
+    // 始めと終わりの重みで混ぜる。両端は、丸めの誤差なしに、ちょうど `start` と `end` になる。
+    let last = points.get().saturating_sub(1).max(1);
     let at_point = |point: u32| {
-        let share = (f64::from(point) + 0.5) / f64::from(points.get());
-        let at = start + (end - start) * share;
+        let share = f64::from(point) / f64::from(last);
+        let at = start * (1.0 - share) + end * share;
         let mut finished = worst(
             run,
             &[placed, &[FaultAt { at, fault }]].concat(),

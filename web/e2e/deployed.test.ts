@@ -43,7 +43,7 @@ test.describe("main", () => {
       );
       await completion.getByRole("button").first().click();
       await expect(completion).toContainText(
-        "06:58:53 に完了。いちばん遅くなる障害の時刻は 00:41:34",
+        "06:58:53 に完了。いちばん遅くなる障害の時刻は 00:30 (同じ遅さなら早いほう)",
       );
       // 入力は URL の # の後ろにある。サブパスの下でも、同じ URL で開き直せる。
       await expect(page).toHaveURL(/#batch=.*%22checkpoint_interval%22%3Anull/);

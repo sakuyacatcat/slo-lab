@@ -65,6 +65,10 @@ pub(crate) struct Driver {
     slots: Slots,
     /// Store の応答を待っている仕事。枠を持ったまま待つ。
     blocked: Vec<(Job, ProcId)>,
+    /// kernel が受け付けなかった Store の障害の数。引き継ぎが終わったら起こす。
+    store_failures_waiting: u32,
+    /// Item の最初の書き込みが、最後に Store に届いた時刻。
+    last_effect: f64,
     arrivals: u32,
     arrivals_left: u32,
     dispatched: u32,
@@ -84,6 +88,8 @@ impl Driver {
             waiting: VecDeque::new(),
             slots: Slots::all_free(stage.pool()),
             blocked: Vec::new(),
+            store_failures_waiting: 0,
+            last_effect: 0.0,
             arrivals: 0,
             arrivals_left: 0,
             dispatched: 0,
@@ -135,9 +141,10 @@ impl Driver {
         self.state.outcome(item)
     }
 
-    /// 最後に Item が成功した時刻。
-    pub(crate) fn last_success(&self) -> f64 {
-        self.last_success
+    /// 最後に Item が成功した時刻と、Item の最初の書き込みが最後に Store に届いた時刻の、遅いほう。
+    /// 書き込みの前に ack を返す構成では、成功は処理を始めた時刻で、書き込みはそのあとに届く (ADR-0055)。
+    pub(crate) fn finished_at(&self) -> f64 {
+        self.last_success.max(self.last_effect)
     }
 
     pub(crate) fn counts(&self) -> Counts {
@@ -194,20 +201,30 @@ impl Driver {
                 self.step(Action::Replicate(item));
             }
             Event::Fault(Fault::ProcessorCrash) => self.crash(),
-            Event::Fault(Fault::StoreFailure) => {
-                if self.step(Action::StoreFail)
-                    && let StoreNodes::Standby { failover, .. } = self.stage.store().nodes()
-                {
-                    self.agenda.after(failover.get(), Event::StoreRecover);
-                }
-            }
+            Event::Fault(Fault::StoreFailure) => self.fail_store(),
             Event::StoreRecover => {
                 if self.step(Action::StoreRecover) {
+                    // 引き継ぎの最中に来た障害は、引き継ぎが終わった時点で起こす。待っていた書き込みより先である。
+                    for _ in 0..mem::take(&mut self.store_failures_waiting) {
+                        self.fail_store();
+                    }
                     for (job, proc) in mem::take(&mut self.blocked) {
                         self.effect(job, proc);
                     }
                 }
             }
+        }
+    }
+
+    /// Store の障害を起こす。引き継ぎの最中は kernel が受け付けないので、引き継ぎが終わるまで待たせる。
+    /// 黙って捨てると、2 回目の障害が、起きなかったことになる (ADR-0056)。
+    fn fail_store(&mut self) {
+        if self.step(Action::StoreFail) {
+            if let StoreNodes::Standby { failover, .. } = self.stage.store().nodes() {
+                self.agenda.after(failover.get(), Event::StoreRecover);
+            }
+        } else {
+            self.store_failures_waiting += 1;
         }
     }
 
@@ -286,7 +303,12 @@ impl Driver {
     }
 
     fn effect(&mut self, job: Job, proc: ProcId) {
+        let first = self.state.effects(job.item) == 0;
         if self.step(Action::Effect(job.attempt)) {
+            // 2 回目からの書き込みは、重複である。出力が揃う時刻を遅らせない。
+            if first {
+                self.last_effect = self.agenda.now();
+            }
             if let StoreNodes::Standby {
                 replication: Replication::Async { lag },
                 ..
