@@ -1,7 +1,16 @@
 import { fc, test } from "@fast-check/vitest";
 import { describe, expect, it } from "vitest";
 import { batchInput, webSpec } from "./sample";
-import { batchHashOf, batchTextIn, hashOf, specTextIn } from "./url";
+import {
+  baseHashOf,
+  baseTextIn,
+  batchBaseHashOf,
+  batchBaseTextIn,
+  batchHashOf,
+  batchTextIn,
+  hashOf,
+  specTextIn,
+} from "./url";
 
 describe("hashOf", () => {
   describe("Spec を、# から始まる spec= の値として書く", () => {
@@ -78,6 +87,46 @@ describe("batchTextIn", () => {
     });
     it("同値分割: batch= だけがある URL → specTextIn は undefined", () => {
       expect(specTextIn(batchHashOf(batchInput))).toBeUndefined();
+    });
+  });
+});
+
+describe("baseHashOf", () => {
+  describe("比べる相手を、構成の後ろに足す base= の値として書く", () => {
+    it("同値分割: 見本の構成の後ろに、ピークを変えた基準を足す → 構成と基準を、別々に取り出せる", () => {
+      const base = {
+        ...webSpec,
+        workload: { kind: "open" as const, normal: 200, peak: 450 },
+      };
+      const hash = `${hashOf(webSpec)}${baseHashOf(base)}`;
+      expect(hash).toMatch(/^#spec=[^&]+&base=[^&]+$/);
+      expect(specTextIn(hash)).toBe(JSON.stringify(webSpec));
+      expect(baseTextIn(hash)).toBe(JSON.stringify(base));
+    });
+    it("デシジョンテーブル: 基準のない URL、batch の基準だけがある URL → undefined", () => {
+      expect([
+        baseTextIn(hashOf(webSpec)),
+        baseTextIn(`${batchHashOf(batchInput)}${batchBaseHashOf(batchInput)}`),
+      ]).toEqual([undefined, undefined]);
+    });
+  });
+});
+
+describe("batchBaseHashOf", () => {
+  describe("比べる相手の batch の入力を、入力の後ろに足す basebatch= の値として書く", () => {
+    it("同値分割: 見本の入力の後ろに、checkpoint を外した基準を足す → 入力と基準を、別々に取り出せる", () => {
+      const base = { ...batchInput, checkpoint_interval: null };
+      const hash = `${batchHashOf(batchInput)}${batchBaseHashOf(base)}`;
+      expect(hash).toMatch(/^#batch=[^&]+&basebatch=[^&]+$/);
+      expect(batchTextIn(hash)).toBe(JSON.stringify(batchInput));
+      expect(batchBaseTextIn(hash)).toBe(JSON.stringify(base));
+    });
+    it("同値分割: Web の構成と基準の URL → batch の入力も、batch の基準もない", () => {
+      const hash = `${hashOf(webSpec)}${baseHashOf(webSpec)}`;
+      expect([batchTextIn(hash), batchBaseTextIn(hash)]).toEqual([
+        undefined,
+        undefined,
+      ]);
     });
   });
 });

@@ -14,11 +14,10 @@ import type { ReactNode } from "react";
 import type { Change } from "../domain/change";
 import type { BatchDraft } from "../domain/batchForm";
 import type { WebDraft } from "../domain/webForm";
-import type { Finding } from "../generated/Finding";
 import type { Spec } from "../generated/Spec";
 import { type BatchFieldErrors, BatchInputs } from "./BatchInputs";
 import { Diagram } from "./Diagram";
-import { Findings } from "./Findings";
+import { type Assessed, Findings } from "./Findings";
 import { type FieldErrors, Inputs } from "./Inputs";
 
 /** 入力欄を持つ構成の種類。 */
@@ -44,6 +43,14 @@ export type Form =
       readonly onChange: (draft: BatchDraft) => void;
     };
 
+/** 比べる相手。固定した時点の構成、所見、入力欄。 */
+export type Baseline = Assessed & {
+  readonly form:
+    | { readonly kind: "web"; readonly draft: WebDraft }
+    | { readonly kind: "batch"; readonly draft: BatchDraft }
+    | undefined;
+};
+
 /** 入力欄に結び付かない誤り。場所と文。 */
 export type Problem = { readonly path: string; readonly text: string };
 
@@ -54,23 +61,50 @@ export type ScreenProps = {
   readonly form: Form | undefined;
   readonly problems: readonly Problem[];
   /** 所見と、その所見を出した構成。 */
-  readonly assessed:
-    { readonly spec: Spec; readonly findings: readonly Finding[] } | undefined;
+  readonly assessed: Assessed | undefined;
+  /** 基準があれば基準との、なければ直前の構成との違い。 */
   readonly changes: readonly Change[];
+  /** 比べる相手。固定していなければ `undefined`。 */
+  readonly baseline: Baseline | undefined;
+  /** いまの所見を基準にできる。所見が出ていて、入力に誤りがないときである。 */
+  readonly canPin: boolean;
   readonly busy: boolean;
   /** 画面全体を止める知らせ。URL の構成が読めない、エンジンが止まった、など。 */
   readonly notice: string | undefined;
+  /** 画面は止めない知らせ。URL の基準が読めなかった、など。 */
+  readonly warning: string | undefined;
   /** テンプレートが選ばれた。その既定の構成を開く。 */
   readonly onTemplate: (template: Template) => void;
   readonly onReset: () => void;
+  /** いまの所見の構成を、比べる相手にする。 */
+  readonly onPin: () => void;
+  /** 比べるのをやめる。 */
+  readonly onUnpin: () => void;
 };
 
-function Fields({ form }: { readonly form: Form }) {
+/** 入力欄。基準が同じテンプレートの入力欄を持っていれば、違う欄の下に基準の値を出す。 */
+function Fields({
+  form,
+  before,
+}: {
+  readonly form: Form;
+  readonly before: Baseline["form"];
+}) {
   switch (form.kind) {
     case "web":
-      return <Inputs {...form} />;
+      return (
+        <Inputs
+          {...form}
+          baseline={before?.kind === "web" ? before.draft : undefined}
+        />
+      );
     case "batch":
-      return <BatchInputs {...form} />;
+      return (
+        <BatchInputs
+          {...form}
+          baseline={before?.kind === "batch" ? before.draft : undefined}
+        />
+      );
   }
 }
 
@@ -93,9 +127,10 @@ function Sticky({ children }: { readonly children: ReactNode }) {
 function Requirements({
   assessed,
   changes,
+  baseline,
   busy,
   stale,
-}: Pick<ScreenProps, "assessed" | "changes" | "busy"> & {
+}: Pick<ScreenProps, "assessed" | "changes" | "baseline" | "busy"> & {
   readonly stale: boolean;
 }) {
   return (
@@ -103,6 +138,10 @@ function Requirements({
       header={
         <Header
           variant="h2"
+          description={
+            baseline !== undefined &&
+            "基準と比べている。違う入力の下には、基準の値が出る。"
+          }
           actions={
             busy ? (
               <StatusIndicator type="loading">計算している</StatusIndicator>
@@ -126,6 +165,7 @@ function Requirements({
           spec={assessed.spec}
           findings={assessed.findings}
           changes={changes}
+          baseline={baseline}
         />
       )}
     </Container>
@@ -134,7 +174,7 @@ function Requirements({
 
 /** 画面の全体。左から、構成の入力、構成図、要求ごとの所見を並べる。 */
 export function Screen(props: ScreenProps) {
-  const { spec, form, problems, notice } = props;
+  const { spec, form, problems, notice, warning, baseline } = props;
   const stale =
     problems.length > 0 || Object.keys(form?.errors ?? {}).length > 0;
   return (
@@ -156,6 +196,12 @@ export function Screen(props: ScreenProps) {
                   <Link href="licenses.txt" external>
                     ライセンス
                   </Link>
+                  {baseline !== undefined && (
+                    <Button onClick={props.onUnpin}>基準を外す</Button>
+                  )}
+                  <Button disabled={!props.canPin} onClick={props.onPin}>
+                    いまの構成を基準にする
+                  </Button>
                   <Button onClick={props.onReset}>既定の構成に戻す</Button>
                 </SpaceBetween>
               }
@@ -166,6 +212,7 @@ export function Screen(props: ScreenProps) {
         >
           <SpaceBetween size="l">
             {notice !== undefined && <Alert type="error">{notice}</Alert>}
+            {warning !== undefined && <Alert type="warning">{warning}</Alert>}
             {problems.length > 0 && (
               <Alert type="error" header="この構成は検証を通らない">
                 <SpaceBetween size="xxs">
@@ -216,7 +263,7 @@ export function Screen(props: ScreenProps) {
                         : "この構成は、テンプレートの入力から作ったものではないので、入力欄を出せない。"}
                     </Box>
                   ) : (
-                    <Fields form={form} />
+                    <Fields form={form} before={baseline?.form} />
                   )}
                 </Container>
               </Sticky>
@@ -228,6 +275,7 @@ export function Screen(props: ScreenProps) {
               <Requirements
                 assessed={props.assessed}
                 changes={props.changes}
+                baseline={baseline}
                 busy={props.busy}
                 stale={stale}
               />
