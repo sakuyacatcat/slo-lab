@@ -69,7 +69,7 @@ fn phase(state: &State, id: AttemptId) -> Option<Phase> {
 pub fn apply(stage: &Stage, state: &mut State, action: Action) {
     match action {
         Action::Dispatch(item) => {
-            state.items.entry(item).or_default().attempts += 1;
+            state.items.update(item, |item| item.attempts += 1);
             state.live.add(item);
         }
         Action::GiveUp(item) => state.decide(item, Outcome::GaveUp),
