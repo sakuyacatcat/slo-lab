@@ -476,3 +476,105 @@ mod simulator_が安全性の違反を観測した構成は_checker_でも違反
         }
     }
 }
+
+/// シミュレーターは、空の状態から 240 秒を観測する。負荷が処理能力に近いと、その長さでは失敗が見えない (ADR-0052)。
+mod 観測では見えない過負荷を_待ち行列の式で満たさないと答える {
+    use slo_assess::{Finding, Limits, Observed, Requirement, Unsteady, Verdict, assess};
+    use slo_model::Load;
+    use slo_model::unvalidated as raw;
+
+    use crate::setup::{observed, scene, validated, web};
+
+    /// 処理時間が平均 `mean` 秒の指数分布で、1 件ずつ処理する処理役が `replicas` 台。再送はしない。障害のない場面が 1 つ。
+    fn queue(replicas: f64, mean: f64, rate: f64, timeout: f64, slos: Vec<raw::Slo>) -> raw::Spec {
+        let mut spec = web();
+        spec.stage.pool = raw::Pool {
+            replicas,
+            concurrency: 1.0,
+            service: raw::ServiceTime::Exponential { mean },
+        };
+        spec.stage.delivery.max_attempts = 1.0;
+        spec.stage.delivery.redelivery = raw::Redelivery::ClientRetry { timeout };
+        spec.workload = raw::Workload::Open {
+            normal: rate,
+            peak: rate,
+        };
+        spec.faults.processor_crashes = 0.0;
+        spec.slos = slos;
+        spec.scenarios = vec![scene(Load::Normal)];
+        spec
+    }
+
+    fn slo_findings(spec: &raw::Spec, seed: u32) -> Vec<Finding> {
+        let spec = validated(spec);
+        assess(&spec, seed, Limits::browser(&spec))
+            .into_iter()
+            .filter(|finding| matches!(finding.requirement, Requirement::Slo(_)))
+            .collect()
+    }
+
+    /// 3 台が 1 件を平均 1 秒で処理し、毎秒 2.955 件が届く。利用率は 98.5%。client は 60 秒待つ。
+    /// 定常では、6.84% が 60 秒までに終わらず、30 秒以内に終わるのは 73.6% である。
+    /// 240 秒の観測は、空の状態から始まるので、1 件も失敗しない。式がなければ、どちらも満たすと答えていた。
+    #[test]
+    fn 同値分割_利用率が_98_5_パーセントで_240_秒の観測では失敗しない構成_なら_availability_も_latency_も_not_met()
+     {
+        let slos = vec![
+            raw::Slo::Availability {
+                objective: 0.99,
+                window: 2_592_000.0,
+            },
+            raw::Slo::Latency {
+                threshold: 30.0,
+                objective: 0.95,
+            },
+        ];
+        let spec = queue(3.0, 1.0, 2.955, 60.0, slos);
+        for seed in 1..=3 {
+            let findings = slo_findings(&spec, seed);
+            let [availability, latency] = &findings[..] else {
+                panic!("SLO は 2 つ: {findings:?}");
+            };
+            let [Observed::Unsteady(Unsteady::TimesOut { share })] = observed(availability)[..]
+            else {
+                panic!("timeout までに終わらない割合で答える: {availability:?}");
+            };
+            assert!((0.068..0.069).contains(&share), "{share}");
+            let [Observed::Unsteady(Unsteady::Slow { within })] = observed(latency)[..] else {
+                panic!("割合の上限で答える: {latency:?}");
+            };
+            assert!((0.735..0.737).contains(&within), "{within}");
+            assert_eq!(
+                (availability.verdict, latency.verdict),
+                (Verdict::NotMet, Verdict::NotMet),
+                "{seed}"
+            );
+        }
+    }
+
+    /// 式の値と、シミュレーターの観測が合うことを、すぐに定常になる構成で確かめる。
+    /// 2 台が 1 件を平均 0.1 秒で処理し、毎秒 15 件が届く。待つ確率は 9/14。client は 0.3 秒待つ。
+    /// 0.3 秒までに終わらない割合は (5/14) e^(−3) + (9/14) (2 e^(−1.5) − e^(−3)) で、約 27.3%。
+    /// 予算を 50% にして、式が何も言わないようにし、観測の割合を読む。
+    #[test]
+    fn 同値分割_すぐに定常になる構成を_seed_1_から_5_なら_観測の失敗の割合が式の値の前後_4_ポイントに入る()
+     {
+        // e^(−1.5) と e^(−3)。
+        let (e_1_5, e_3) = (0.223_130_160_148_429_82, 0.049_787_068_367_863_944);
+        let formula = 5.0 / 14.0 * e_3 + 9.0 / 14.0 * (2.0 * e_1_5 - e_3);
+        assert!((0.272..0.274).contains(&formula));
+        let slo = raw::Slo::Availability {
+            objective: 0.5,
+            window: 2_592_000.0,
+        };
+        let spec = queue(2.0, 0.1, 15.0, 0.3, vec![slo]);
+        for seed in 1..=5 {
+            let findings = slo_findings(&spec, seed);
+            let [Observed::Steady { failed, arrivals }] = observed(&findings[0])[..] else {
+                panic!("観測で答える: {findings:?}");
+            };
+            let share = f64::from(failed) / f64::from(arrivals);
+            assert!((share - formula).abs() < 0.04, "{seed}: {share}");
+        }
+    }
+}

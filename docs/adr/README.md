@@ -55,3 +55,5 @@
 | [0049](0049-mix-normal-and-peak-in-the-estimate.md) | ピークが占める時間の割合を入れたら、通常とピークを混ぜて、1 つの見積もりにする | 採用 |
 | [0050](0050-design-numbers-from-the-engine.md) | 設計の表の数字を、エンジンの数字に書き換え、fixture に固定する | 採用 |
 | [0051](0051-wasm-size-limit.md) | Wasm の大きさの上限は gzip 後 500 kB とし、検査で守る | 採用 |
+| [0052](0052-steady-state-by-queueing-formula.md) | 観測では見えない過負荷を、待ち行列の式で「満たさない」と答える | 採用 |
+| [0053](0053-unwitnessed-recovery-is-cut-short.md) | 障害のあと 240 秒を見届けていない実行は、回復したとも、回復しないとも答えない | 採用 |

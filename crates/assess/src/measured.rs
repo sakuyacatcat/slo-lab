@@ -4,6 +4,7 @@ use slo_sim::{Completion, Counts, Simulated};
 use crate::finding::{
     Basis, Estimate, Evidence, Finding, NonEmpty, Observed, Requirement, Verdict,
 };
+use crate::steady::Queue;
 
 pub(crate) fn counts(simulated: &Simulated) -> &Counts {
     let (Simulated::Open { counts, .. } | Simulated::Backlog { counts, .. }) = simulated;
@@ -48,16 +49,24 @@ fn finding(
 ///
 /// 障害のある場面は、割合を見せるだけで、判定に使わない。観測の長さで割合が変わるからである (ADR-0030)。
 /// `index` は、`Spec` の `Slo::Latency` の中で何番目かを 0 から数えた値。
+///
+/// 障害のない場面の構成が、長く続くと満たせないことが待ち行列の式で分かれば、観測によらず、満たさないと答える (ADR-0052)。
 pub(crate) fn latency(
+    spec: &Spec,
     requirement: Requirement,
+    threshold: Seconds,
     objective: Ratio,
     index: usize,
-    scenarios: &[Scenario],
     simulated: &[Simulated],
 ) -> Option<Finding> {
+    let unsteady = |scenario: &Scenario| {
+        Queue::after(spec, scenario)
+            .filter(|_| scenario.faults().is_empty())
+            .and_then(|queue| queue.latency(threshold.get(), objective.get()))
+    };
     let observe = |(scenario, run): (&Scenario, _)| {
         let counts = counts(run);
-        match counts.within.get(index) {
+        let measured = match counts.within.get(index) {
             Some(within) if counts.arrivals > 0 => {
                 let met =
                     f64::from(within.succeeded) >= objective.get() * f64::from(counts.arrivals);
@@ -71,9 +80,19 @@ pub(crate) fn latency(
                 )
             }
             _ => (Observed::NotMeasured, Some(Verdict::Undetermined)),
+        };
+        match (measured, unsteady(scenario)) {
+            // 観測が満たさないと言っていれば、観測を見せる。
+            ((_, verdict), Some(unsteady)) if verdict != Some(Verdict::NotMet) => {
+                (Observed::Unsteady(unsteady), Some(Verdict::NotMet))
+            }
+            (measured, _) => measured,
         }
     };
-    finding(requirement, scenarios.iter().zip(simulated).map(observe))
+    finding(
+        requirement,
+        spec.scenarios().iter().zip(simulated).map(observe),
+    )
 }
 
 /// 全 Item が成功して `deadline` までに終わるか。

@@ -234,7 +234,7 @@ mod timeout_が生きた_attempt_に起きた場面を_always_completable_の仮
     }
 }
 
-mod 処理役が止まったあとの処理能力がピークの負荷以上なら_capacity_を満たす {
+mod 処理役が止まったあとの処理能力がピークの負荷より大きいなら_capacity_を満たす {
     use slo_assess::{Evidence, Finding, NonEmpty, Quantity, Requirement, Verdict, findings};
     use slo_model::unvalidated as raw;
 
@@ -262,9 +262,10 @@ mod 処理役が止まったあとの処理能力がピークの負荷以上な�
     }
 
     /// 3 台のうち 1 台が止まると、2 台が 4 件ずつ、1 件を 0.5 秒で処理する。毎秒 16 件。
+    /// ピークが処理能力と同じでは、足りない。到着はばらつくので、待ち行列が伸び続ける (ADR-0052)。
     #[test]
-    fn 境界値_ピークが毎秒16件と16件半_なら_met_と_not_met() {
-        for (peak, verdict) in [(16.0, Verdict::Met), (16.5, Verdict::NotMet)] {
+    fn 境界値_ピークが毎秒15件半と16件_なら_met_と_not_met() {
+        for (peak, verdict) in [(15.5, Verdict::Met), (16.0, Verdict::NotMet)] {
             let mut spec = exact();
             spec.workload = raw::Workload::Open { normal: 2.0, peak };
             assert_eq!(capacity(&spec), (16.0, verdict), "{peak}");
@@ -551,9 +552,11 @@ mod 障害のある場面は期間に許容できる回数で答える {
     }
 
     /// 毎秒 10,000 件が 365 日続くと 3,153 億件。目標が 0 なら全部が予算で、損失 1 件が入る回数は `u32` を超える。
+    /// 処理役は 10,000 台にして、毎秒 80,000 件を処理できるようにする。
     #[test]
     fn 境界値_回数が_u32_の最大値を超える_なら_u32_の最大値まで() {
         let mut spec = exact();
+        spec.stage.pool.replicas = 10_000.0;
         spec.workload = raw::Workload::Open {
             normal: 2.0,
             peak: 10_000.0,

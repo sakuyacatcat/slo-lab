@@ -118,6 +118,14 @@ mod 構想メモと設計の_web_の数字を再現する {
         }
     }
 
+    /// 設計の表の数字 (`fixtures/sim/memo-web-failover-seed-1`)。回復までの秒数は、障害の時刻から、失敗が収まった秒の始まりまでを数える。
+    #[test]
+    fn 同値分割_db_failover_30秒を_seed_1_なら_48083件を失い242秒で回復し333秒で観測をやめる() {
+        let run = run_open(&web(), Load::Normal, &[at(STORE, 60.0)], 1, seconds(ROOMY));
+        assert_eq!(cost(run.incident.unwrap().recovery), (48_083, 242.0));
+        assert_eq!(run.observed_seconds, 333);
+    }
+
     /// プロトタイプの seed 1 から 10 は、損失が平均 10,379 で標準偏差 150、回復が 52 秒か 53 秒。
     #[test]
     fn 同値分割_retryなしのdb_failover_30秒_なら_損失は約1万件で回復まで約52秒() {
@@ -151,14 +159,15 @@ mod 構想メモと設計の_web_の数字を再現する {
         assert!((0.90..0.99).contains(&share(counts.gave_up, &counts)));
     }
 
-    /// 120 秒のうち 60 秒で失われる。プロトタイプの seed 1 から 10 は 49.7% から 50.6%。
+    /// 300 秒のうち 60 秒で失われる。そのあとは 1 件も成功しないので、成功するのは約 2 割である。
+    /// 240 秒を見届けるので、「回復しない」と言える。
     #[test]
-    fn 同値分割_1台のstoreが失われる120秒_なら_最後まで走り成功率は約5割で全部失われる() {
+    fn 同値分割_1台のstoreが失われる300秒_なら_最後まで走り成功率は約2割で全部失われる() {
         let mut spec = web();
         spec.stage.store.nodes = StoreNodes::Single;
         spec.stage.delivery.max_attempts = 1.0;
-        let run = run_open(&spec, Load::Normal, &[at(STORE, 60.0)], 1, seconds(120));
-        assert!((0.45..=0.55).contains(&share(run.counts.succeeded, &run.counts)));
+        let run = run_open(&spec, Load::Normal, &[at(STORE, 60.0)], 1, seconds(300));
+        assert!((0.18..=0.22).contains(&share(run.counts.succeeded, &run.counts)));
         assert_eq!(run.counts.lost, run.counts.succeeded);
         assert_eq!(run.incident.unwrap().recovery, Recovery::DoesNotRecover);
     }
@@ -200,20 +209,55 @@ mod 最後の障害のあと失敗の差が_30_秒続けて_0_なら回復とす
         }
     }
 
-    /// 60 秒から 89 秒に到着した Item の結末は、90 秒ちょうどではまだ揃わない。
+    /// 停止は retry が救うので、障害のあとは始めから静かである。それでも、240 秒を見届けるまでは回復と言わない。
+    /// 直後の静かな 30 秒を、回復と取り違えないためである (ADR-0026、ADR-0053)。
     #[test]
-    fn 境界値_障害から30秒後とその1秒後の上限_なら_30秒を確かめられたときだけ回復() {
+    fn 境界値_障害から239秒後と240秒後の上限_なら_240秒を見届けたときだけ回復() {
         let faults = [at(CRASH, 60.0)];
-        assert_eq!(
-            recovery(&web(), &faults, 1, seconds(90)),
-            Recovery::DoesNotRecover
-        );
-        let recovered = recovery(&web(), &faults, 1, seconds(91));
+        for limit in [91, 299] {
+            assert_eq!(
+                recovery(&web(), &faults, 1, seconds(limit)),
+                Recovery::CutShort,
+                "{limit}"
+            );
+        }
+        let recovered = recovery(&web(), &faults, 1, seconds(300));
         assert_eq!(recovered_after(recovered), Some(0.0));
     }
 
+    /// 秒数の上限が 600 秒なら、360 秒より遅い障害は、240 秒を見届けられない。
     #[test]
-    fn 境界値_最後の障害の時刻とその1秒後の上限_なら_障害が起きなかったと答える() {
+    fn 境界値_上限600秒で障害が360秒と361秒と560秒_なら_360秒だけ回復で残りは打ち切り() {
+        for (fault, expected) in [(360.0, Some(0.0)), (361.0, None), (560.0, None)] {
+            let recovery = recovery(&web(), &[at(CRASH, fault)], 1, seconds(600));
+            assert_eq!(recovered_after(recovery), expected, "{fault}");
+            assert_eq!(
+                recovery == Recovery::CutShort,
+                expected.is_none(),
+                "{fault}"
+            );
+        }
+    }
+
+    /// retry が 3 回なら、DB の障害のあと失敗が収まらない。それを「回復しない」と言うのは、240 秒を見届けたときだけである。
+    /// 見ていない時間について、回復しないとは言わない (ADR-0038、ADR-0053)。
+    #[test]
+    fn 境界値_失敗が続く構成で障害から239秒後と240秒後の上限_なら_打ち切りと回復しない() {
+        let mut spec = web();
+        spec.stage.delivery.max_attempts = 3.0;
+        let faults = [at(STORE, 60.0)];
+        assert_eq!(
+            recovery(&spec, &faults, 1, seconds(299)),
+            Recovery::CutShort
+        );
+        assert_eq!(
+            recovery(&spec, &faults, 1, seconds(300)),
+            Recovery::DoesNotRecover
+        );
+    }
+
+    #[test]
+    fn 境界値_最後の障害の時刻とその1秒後の上限_なら_障害に届かないと打ち切り() {
         let faults = [at(CRASH, 60.0), at(CRASH, 10.0)];
         assert_eq!(
             recovery(&web(), &faults, 1, seconds(60)),
@@ -221,13 +265,13 @@ mod 最後の障害のあと失敗の差が_30_秒続けて_0_なら回復とす
         );
         assert_eq!(
             recovery(&web(), &faults, 1, seconds(61)),
-            Recovery::DoesNotRecover
+            Recovery::CutShort
         );
     }
 
     #[test]
     fn 同値分割_秒の途中の障害_なら_次の秒から数える() {
-        let recovered = recovery(&web(), &[at(CRASH, 60.25)], 1, seconds(120));
+        let recovered = recovery(&web(), &[at(CRASH, 60.25)], 1, seconds(ROOMY));
         assert_eq!(recovered_after(recovered), Some(0.75));
     }
 

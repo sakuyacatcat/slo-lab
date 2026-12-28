@@ -315,9 +315,40 @@ test.describe("main", () => {
       // 到着は 30 万件まで。毎秒 2,000 件なら約 150 秒で止まり、障害のあと 240 秒を見届けられない。
       await expect(
         availability.getByText(
-          /1[45]\d 秒で打ち切った。到着が多く、回復を見届けられなかった/,
+          /1[45]\d 秒で打ち切った。障害のあと 240 秒を見届けられず、回復したかどうかは分からない/,
         ),
       ).toHaveCount(4);
+    });
+  });
+
+  test.describe("観測では失敗が見えない過負荷を、待ち行列の式で「満たさない」と答える", () => {
+    test("同値分割: 毎秒 800 件が届き、処理能力は 750 件で、client が 30 秒待つ構成を URL で開く → Availability は「満たさない」で、開くと「待ち行列が伸び続ける」と出る", async ({
+      page,
+    }) => {
+      const patient = {
+        ...defaultWeb,
+        stage: {
+          ...defaultWeb.stage,
+          delivery: {
+            ...defaultWeb.stage.delivery,
+            redelivery: { kind: "clientRetry", timeout: 30 },
+          },
+        },
+        workload: { kind: "open", normal: 800, peak: 800 },
+        scenarios: [{ load: "normal", faults: [] }],
+      };
+      await page.goto(`/#spec=${encodeURIComponent(JSON.stringify(patient))}`);
+      const availability = requirement(page, AVAILABILITY);
+      await expect(availability).toBeVisible({ timeout: 60_000 });
+      await expect(
+        availability.getByText("満たさない", { exact: true }).first(),
+      ).toBeVisible();
+      await expand(page, AVAILABILITY);
+      await expect(
+        availability.getByText(
+          "負荷 800 件/秒が、処理能力 750 件/秒以上。待ち行列が伸び続ける (待ち行列の式)",
+        ),
+      ).toBeVisible();
     });
   });
 

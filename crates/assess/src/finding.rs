@@ -130,10 +130,28 @@ pub enum Observed {
         /// `Sweep` がなければ空 (ADR-0034)。
         worst_fault_times: Vec<Seconds>,
     },
+    /// 観測では失敗が見えなくても、この場面の構成が長く続くと、要求を満たせない。待ち行列の式で分かる (ADR-0052)。
+    Unsteady(Unsteady),
     /// 2 回以上書き込まれた Item の数。見せるだけで、判定には使わない (ADR-0035)。
     Duplicates(u32),
     /// ack のあとで書き込みが失われた Item の数。見せるだけで、判定には使わない (ADR-0035)。
     Lost(u32),
+}
+
+/// 場面の障害のあとに残る構成が、長く続いたときに、要求を満たせない理由 (ADR-0052)。
+///
+/// 止まった処理役は戻らない。場面の停止のあとに残る処理役と、その場面の負荷で数える。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Unsteady {
+    /// 1 秒に到着する `rate` 件が、1 秒に処理できる `capacity` 件以上である。待ち行列が伸び続ける。
+    Overloaded { rate: f64, capacity: f64 },
+    /// 再送のない構成で、到着した Item のうち `share` が、timeout までに終わらない。エラーバジェットの割合を超える。
+    TimesOut { share: f64 },
+    /// 全 Item が上限まで再送されると、負荷が処理能力以上になる構成である。待ち時間がいちど timeout を超えると、回復しない。
+    /// SLO の期間に、そこまで待つ Item が `waits` 件ある見込みで、1 件以上である。
+    Tips { waits: f64 },
+    /// 到着した Item のうち、閾値以内に成功するのは、多くても `within` である。目標の割合に届かない。
+    Slow { within: f64 },
 }
 
 /// この場面の障害を、SLO の期間に何回まで許容できるか。

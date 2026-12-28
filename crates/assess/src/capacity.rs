@@ -17,7 +17,8 @@ pub(crate) fn finding(spec: &Spec, peak: Rate) -> Finding {
     let quantity = Quantity::CapacityAfterCrashes;
     Finding {
         requirement: Requirement::Capacity,
-        verdict: if value >= peak.get() {
+        // 処理能力がピークと同じでは、足りない。到着はばらつくので、待ち行列が伸び続ける (ADR-0052)。
+        verdict: if value > peak.get() {
             Verdict::Met
         } else {
             Verdict::NotMet
