@@ -63,3 +63,5 @@
 | [0057](0057-two-faults-before-the-deadline.md) | 期限に間に合う確率の見積もりは、期限までに 2 回以上起きる障害を数える | 採用 |
 | [0058](0058-batch-items-per-worker.md) | batch のテンプレートは、Worker 1 台の担当分を、同じ大きさの Item に分ける | 採用 |
 | [0059](0059-limits-and-misread-inputs.md) | 障害の回数の上限と SLO の数に上限を置き、書いたとおりに読めない入力を断る | 採用 |
+| [0060](0060-stacked-sweeps-cover-the-extended-run.md) | 重ねた `Sweep` は、前の障害で延びた実行の終わりまでを試す | 採用 |
+| [0061](0061-lower-bounds-for-fixed-service-and-retries.md) | 式でちょうどは決まらない構成は、失敗の割合の下限で「満たさない」と答える | 採用 |

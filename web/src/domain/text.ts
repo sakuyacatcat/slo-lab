@@ -243,7 +243,7 @@ function unsteadyText(reason: Unsteady): string {
     case "overloaded":
       return `負荷 ${decimal(reason.rate, 3)} 件/秒が、処理能力 ${decimal(reason.capacity, 3)} 件/秒以上。待ち行列が伸び続ける (待ち行列の式)`;
     case "timesOut":
-      return `長く続くと、${smallPercent(reason.share)} が timeout までに終わらない (待ち行列の式)。観測の長さでは見えない`;
+      return `長く続くと、少なくとも ${smallPercent(reason.share)} が timeout で失敗する (待ち行列の式)。観測の長さでは見えない`;
     case "tips":
       return `待ち時間がいちど timeout を超えると、再送で負荷が処理能力以上になり、回復しない。期間に ${count(reason.waits)} 件がそこまで待つ見込み (待ち行列の式)`;
     case "slow":

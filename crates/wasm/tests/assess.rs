@@ -202,6 +202,73 @@ mod assess {
             );
         }
 
+        /// 処理時間が固定で、利用率が 98.5% の構成。3 台が 1 件をちょうど 1 秒で処理し、毎秒 2.955 件が届く。再送はしない。client は 60 秒待つ。
+        /// 目標は、99.9% が成功することと、95% が 30 秒以内に成功すること。240 秒の観測では、1 件も失敗しない。
+        /// 失敗の割合の下限 (約 0.43%) と、閾値以内に成功する割合の上限 (約 93.5%) で答える (ADR-0061)。
+        #[test]
+        fn 同値分割_処理時間が固定で利用率が_98_5_パーセントの構成_なら_同じバイト列() {
+            use slo_wasm::dto::{ServiceTime, Slo};
+
+            let mut spec = queue(3, 1.0, 2.955, 60.0, 1);
+            spec.stage.pool.service = ServiceTime::Fixed { time: 1.0 };
+            spec.slos = vec![
+                Slo::Availability {
+                    objective: 0.999,
+                    window: 2_592_000.0,
+                },
+                Slo::Latency {
+                    threshold: 30.0,
+                    objective: 0.95,
+                },
+            ];
+            assert_pinned("fixed-near-saturation", spec);
+        }
+
+        /// checkpoint のない batch を 4 台で走らせ、停止の `Sweep` を 2 つ重ねる。1 件は 8,333 秒で、期限は、始めから 1 件の 2.5 倍あと。
+        /// 2 つの停止が、どちらも障害のない実行のあいだに起きると、遅くても 1 件の 2.1 倍で終わる。
+        /// 2 つ目が、やり直しの最中に起きると、3.2 倍かかり、期限を過ぎる。延びた分の時刻も試す (ADR-0060)。
+        #[test]
+        fn 同値分割_停止の_sweep_を2つ重ねた_batch_なら_同じバイト列() {
+            use slo_wasm::dto::{
+                Fault, FaultTime, Load, Redelivery, Scenario, ServiceTime, Slo, TimedFault,
+            };
+
+            let item = 1_000_000.0 / 4.0 / 30.0;
+            let mut spec = spec("batch-with-frequencies");
+            spec.faults_per_year = None;
+            spec.stage.pool.replicas = Number::Integer(4);
+            spec.stage.pool.service = ServiceTime::Fixed { time: item };
+            spec.stage.delivery.redelivery = Redelivery::Visibility {
+                timeout: 1.1 * item,
+            };
+            spec.workload = Workload::Backlog {
+                items: Number::Integer(4),
+                start: 1_800.0,
+            };
+            spec.faults.processor_crashes = Number::Integer(2);
+            spec.slos = vec![Slo::Completion {
+                deadline: 1_800.0 + 2.5 * item,
+                on_time: None,
+            }];
+            let sweep = || TimedFault {
+                fault: Fault::ProcessorCrash,
+                at: FaultTime::Sweep {
+                    points: Number::Integer(8),
+                },
+            };
+            spec.scenarios = vec![
+                Scenario {
+                    load: Load::Backlog,
+                    faults: Vec::new(),
+                },
+                Scenario {
+                    load: Load::Backlog,
+                    faults: vec![sweep(), sweep()],
+                },
+            ];
+            assert_pinned("batch-two-sweeps", spec);
+        }
+
         /// 2 回目の敵対レビューで見つかった、batch の誤った「満たす」。どちらも、いまは満たさない。
         /// 既定の batch で、期限を 05:05 にする。checkpoint があるので、始めに止まるといちばん遅く、05:08 に終わる (ADR-0054)。
         /// 実行の真ん中あたりだけを試していたときは、最悪が 05:02 で、「満たす」だった。

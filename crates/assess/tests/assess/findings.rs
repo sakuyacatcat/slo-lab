@@ -1218,8 +1218,9 @@ mod 閾値以内に成功した割合が障害のないどの場面でも目標�
         observed, open, scene, scene_verdicts, slo_finding, validated, within,
     };
 
+    /// 閾値は、1 件の処理時間と同じ 0.5 秒。処理時間より短い閾値は、どの Item も満たせない (ADR-0061)。
     const SLO: raw::Slo = raw::Slo::Latency {
-        threshold: 0.25,
+        threshold: 0.5,
         objective: 0.75,
     };
 

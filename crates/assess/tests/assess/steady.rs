@@ -101,11 +101,9 @@ mod 負荷が処理能力以上の場面は_観測によらず満たさないと
                 normal: rate,
                 peak: rate,
             };
-            assert_eq!(
-                judged(spec, availability(0.75, 1_000.0)),
-                expected,
-                "{rate}"
-            );
+            // 再送なしで、失敗してよい割合を 100% にする。負荷が処理能力より小さければ、式は何も言わない。
+            spec.stage.delivery.max_attempts = 1.0;
+            assert_eq!(judged(spec, availability(0.0, 1_000.0)), expected, "{rate}");
         }
     }
 
@@ -125,9 +123,10 @@ mod 負荷が処理能力以上の場面は_観測によらず満たさないと
                 normal: rate,
                 peak: rate,
             };
+            spec.stage.delivery.max_attempts = 1.0;
             let scenes = vec![failing(Load::Normal, CRASH, 60.0)];
             let runs = [incident(8, 0, recovered(0.0, 0))];
-            let slo = availability(0.75, 1_000.0);
+            let slo = availability(0.0, 1_000.0);
             let finding = slo_finding(findings_in(spec, slo, scenes, &runs));
             assert_eq!(only(&finding), expected, "{rate}");
             assert_eq!(finding.verdict == Verdict::NotMet, rate >= 16.0, "{rate}");
@@ -156,9 +155,10 @@ mod 負荷が処理能力以上の場面は_観測によらず満たさないと
     /// Latency も同じ。待ち行列が伸び続ければ、閾値以内の割合は下がり続ける。
     #[test]
     fn 境界値_latency_で負荷が毎秒23件半と24件_なら_観測どおりの_met_と_not_met() {
+        // 目標を 0% にする。負荷が処理能力より小さければ、式は何も言わない。
         let slo = raw::Slo::Latency {
-            threshold: 0.25,
-            objective: 0.75,
+            threshold: 1.0,
+            objective: 0.0,
         };
         for (rate, not_met) in [(23.5, false), (24.0, true)] {
             let mut spec = exact();
@@ -372,17 +372,13 @@ mod 式が使えない構成には何も言わない {
 
     use super::{SEEN, availability, judged, queue};
 
-    /// どれも、処理時間が指数分布で、送信からの timeout なら「満たさない」と答える構成である。
+    /// 処理時間が指数分布で、送信からの timeout なら「満たさない」と答える構成である。
+    /// timeout を、処理開始から数える構成 (待ち行列の中では timeout しない) には、何も言わない。
     #[test]
-    fn デシジョンテーブル_処理時間が固定と処理開始からの_timeout_と枠が100万個より多い_なら_観測どおりの_met()
-     {
+    fn 同値分割_処理開始からの_timeout_なら_観測どおりの_met() {
         let slo = || availability(0.99, 1_000_000.0);
         let (_, verdict) = judged(queue(1.0, 0.5, 1.0, 2.0), slo());
         assert_eq!(verdict, Verdict::NotMet);
-
-        let mut fixed = queue(1.0, 0.5, 1.0, 2.0);
-        fixed.stage.pool.service = raw::ServiceTime::Fixed(1.0);
-        assert_eq!(judged(fixed, slo()), (SEEN, Verdict::Met));
 
         let mut visibility = queue(1.0, 0.5, 1.0, 2.0);
         visibility.stage.delivery.redelivery = raw::Redelivery::Visibility { timeout: 2.0 };
@@ -520,6 +516,223 @@ mod 長く続くと満たせない場面があれば_見積もりは上限がな
         assert_eq!(
             estimates(&finding),
             [(NORMAL, Estimate::Unbounded, Verdict::NotMet)]
+        );
+    }
+}
+
+/// 処理時間が固定の構成 (M/D/c) は、裾を下から押さえる (ADR-0061)。
+///
+/// 期待値は、別に Python で計算した。枠 `c` 個、1 件の処理は 1 秒、1 秒に `a` 件が到着する。
+/// 枠からあふれた件数が `v` 以上である確率の下限は、`scale` × e^(−`decay` × `v`)。
+/// `decay` は a (e^θ − 1) = cθ の正の解、`scale` は Poisson 分布の裾の比である。
+/// - c = 1、a = 0.5。`decay` = 1.25643120862617、`scale` = 0.6046356897936986。
+/// - c = 2、a = 1.6。`decay` = 0.4308422097842592、`scale` = 0.7468035830117321。
+/// - c = 1、a = 0.4。`decay` = 1.6187881252646832、`scale` = 0.5185674948236004。
+mod 処理時間が固定の構成は_待ちの裾の下限で答える {
+    use slo_assess::{Finding, Observed, Unsteady, Verdict};
+    use slo_model::Load;
+    use slo_model::unvalidated as raw;
+
+    use super::{SEEN, availability, judged, only, queue, unsteady};
+    use crate::setup::{counts, findings_in, open, scene, slo_finding, within};
+
+    /// 1 件の処理が、ちょうど 1 秒かかる構成。
+    fn fixed(slots: f64, rate: f64, attempts: f64, timeout: f64) -> raw::Spec {
+        let mut spec = queue(slots, rate, attempts, timeout);
+        spec.stage.pool.service = raw::ServiceTime::Fixed(1.0);
+        spec
+    }
+
+    /// 失敗してよい割合を、とても小さくする。下限が 0 より大きければ、その値で答える。
+    fn share(spec: raw::Spec) -> f64 {
+        let (observed, verdict) = judged(spec, availability(0.999_999_999, 1_000.0));
+        assert_eq!(verdict, Verdict::NotMet);
+        match unsteady(&observed) {
+            Some(Unsteady::TimesOut { share }) => share,
+            other => panic!("timeout までに終わらない割合で答える: {other:?}"),
+        }
+    }
+
+    fn near(actual: f64, expected: f64) {
+        assert!(
+            (actual - expected).abs() <= 1e-9 * expected.abs(),
+            "{actual} は {expected} と違う"
+        );
+    }
+
+    /// あふれた件数が `v` 以上である確率の下限。枠 1 個で毎秒 0.5 件。
+    const HALF: [f64; 4] = [
+        0.172_120_515_401_974_46,
+        0.048_997_226_465_988_995,
+        0.013_947_949_178_241_145,
+        0.003_970_536_708_110_2,
+    ];
+    /// 枠 50 個で毎秒 45 件。あふれた件数が 50 以上である確率の下限。
+    const FIFTY: f64 = 1.077_158_824_008_359e-5;
+    /// 同じ確率の、正確な値。系内の件数の定常分布を、連立方程式で解いた。
+    const HALF_EXACT: [f64; 4] = [
+        0.175_639_364_649_914_64,
+        0.053_039_403_445_483_77,
+        0.015_251_299_641_705_268,
+        0.004_342_476_076_561_299,
+    ];
+
+    /// 再送がなければ、timeout までに終わらない割合が、失敗の割合である。
+    /// timeout が処理時間の `m` 倍 (切り捨て) なら、あふれた件数が「枠の数 × m」以上のとき、必ず間に合わない。
+    #[test]
+    fn デシジョンテーブル_枠1個で_timeout_が1秒から4秒_なら_あふれた件数が1から4以上である確率の下限()
+     {
+        for (timeout, expected) in [1.0, 2.0, 3.0, 4.0].into_iter().zip(HALF) {
+            near(share(fixed(1.0, 0.5, 1.0, timeout)), expected);
+        }
+    }
+
+    /// 下限は、正確な値を超えない。正確な値の 9 割より大きい。
+    #[test]
+    fn デシジョンテーブル_下限と正確な値_なら_下限が小さく_差は1割以内() {
+        for (bound, exact) in HALF.into_iter().zip(HALF_EXACT) {
+            assert!(bound <= exact && bound >= 0.9 * exact, "{bound} {exact}");
+        }
+    }
+
+    /// timeout を処理時間で割った商は、切り捨てる。2 秒と 2.9 秒は同じで、3 秒で 1 段下がる。
+    #[test]
+    fn 境界値_timeout_が2秒と2_9秒と3秒_なら_2秒と同じと3秒の値() {
+        near(share(fixed(1.0, 0.5, 1.0, 2.9)), HALF[1]);
+        near(share(fixed(1.0, 0.5, 1.0, 3.0)), HALF[2]);
+    }
+
+    /// 処理だけで timeout を超えるなら、どの Item も終わらない。
+    #[test]
+    fn 境界値_timeout_が処理時間より短い_なら_全部が終わらない() {
+        assert_eq!(share(fixed(1.0, 0.5, 1.0, 0.5)), 1.0);
+    }
+
+    /// 枠 2 個で毎秒 1.6 件、timeout 3 秒。あふれた件数が 6 以上である確率の下限。
+    #[test]
+    fn 同値分割_枠2個で_timeout_が3秒_なら_あふれた件数が6以上である確率の下限() {
+        near(share(fixed(2.0, 1.6, 1.0, 3.0)), 0.056_303_063_683_016_49);
+    }
+
+    /// 処理時間がほとんど 0 の構成でも、計算が終わる。裾は 0 と変わらないので、式は何も言わない。
+    /// 枠が 1 個のときに、指数関数があふれて、繰り返しが終わらなくなったことがある。
+    #[test]
+    fn 境界値_処理時間が受理範囲のいちばん小さい値で枠が1個と2個_なら_計算が終わり観測どおりの_met()
+    {
+        for slots in [1.0, 2.0] {
+            let mut spec = queue(slots, 1.0, 1.0, 1.0);
+            spec.stage.pool.service = raw::ServiceTime::Fixed(5e-324);
+            assert_eq!(
+                judged(spec, availability(0.999_999, 1_000.0)),
+                (SEEN, Verdict::Met),
+                "{slots}"
+            );
+        }
+    }
+
+    /// 時間の単位を半分にしても、同じ値になる。1 件の処理が 0.5 秒で、毎秒 1 件が届き、timeout は 1 秒。
+    /// 処理時間ごとの到着は 0.5 件で、timeout は処理時間の 2 倍である。
+    #[test]
+    fn 同値分割_処理時間が0_5秒で_timeout_が1秒_なら_処理時間が1秒で_timeout_が2秒のときと同じ() {
+        let mut spec = queue(1.0, 1.0, 1.0, 1.0);
+        spec.stage.pool.service = raw::ServiceTime::Fixed(0.5);
+        near(share(spec), HALF[1]);
+    }
+
+    /// 枠が多いと、裾の比は、たくさんの項の和で決まる。枠 50 個で毎秒 45 件、timeout 1 秒。
+    /// `decay` = 0.2071465…、`scale` = 0.3391633…。あふれた件数が 50 以上である確率の下限は、約 0.00108%。
+    #[test]
+    fn 同値分割_枠50個で毎秒45件_なら_別に計算した下限() {
+        near(share(fixed(50.0, 45.0, 1.0, 1.0)), FIFTY);
+    }
+
+    /// 失敗してよい割合が、下限 (約 4.9%) より大きければ、式は何も言わない。
+    #[test]
+    fn 境界値_失敗してよい割合が4パーセントと5パーセント_なら_not_met_と観測どおりの_met() {
+        let spec = || fixed(1.0, 0.5, 1.0, 2.0);
+        let (_, verdict) = judged(spec(), availability(0.96, 1_000.0));
+        assert_eq!(verdict, Verdict::NotMet);
+        assert_eq!(
+            judged(spec(), availability(0.95, 1_000.0)),
+            (SEEN, Verdict::Met)
+        );
+    }
+
+    /// Latency も同じ下限を使う。2 秒以内に終わるのは、多くても 1 − 0.049 = 95.1%。
+    #[test]
+    fn 境界値_latency_の目標が95パーセントと96パーセント_なら_観測どおりの_met_と_not_met() {
+        let latency = |objective: f64| -> Finding {
+            let slo = raw::Slo::Latency {
+                threshold: 2.0,
+                objective,
+            };
+            let run = open(within(counts(8, 8), &[8]), None);
+            let spec = fixed(1.0, 0.5, 1.0, 2.0);
+            slo_finding(findings_in(spec, slo, vec![scene(Load::Normal)], &[run]))
+        };
+        assert_eq!(latency(0.95).verdict, Verdict::Met);
+        let slow = latency(0.96);
+        assert_eq!(slow.verdict, Verdict::NotMet);
+        let Observed::Unsteady(Unsteady::Slow { within }) = only(&slow) else {
+            panic!("割合の上限で答える: {slow:?}");
+        };
+        near(within, 1.0 - HALF[1]);
+    }
+}
+
+/// 再送のある構成は、待ち行列で「timeout × 送信回数」より長く待たされる割合で、失敗の割合を下から押さえる (ADR-0061)。
+mod 再送のある構成は_どの送信も_timeout_する割合の下限で答える {
+    use slo_assess::{Unsteady, Verdict};
+    use slo_model::unvalidated as raw;
+
+    use super::{SEEN, availability, close, judged, queue, unsteady};
+
+    /// e^(−1.2) と e^(−2.4)。
+    const E_1_2: f64 = 0.301_194_211_912_202_1;
+    const E_2_4: f64 = 0.090_717_953_289_412_51;
+
+    /// 枠 1 個が 1 件を平均 1 秒で処理し、毎秒 0.4 件が届く。2 回まで送り、timeout は 1 秒。
+    /// 全部が再送されても毎秒 0.8 件で、処理能力より小さい。待ち行列は、伸びても減る。
+    /// 2 秒より長く待たされる確率は 0.4 e^(−0.6 × 2) で、約 12.05%。その Item は、1 回目も 2 回目も timeout する。
+    #[test]
+    fn 境界値_失敗してよい割合が12パーセントと13パーセント_なら_not_met_と観測どおりの_met() {
+        let spec = || queue(1.0, 0.4, 2.0, 1.0);
+        let (observed, verdict) = judged(spec(), availability(0.88, 1_000.0));
+        assert_eq!(verdict, Verdict::NotMet);
+        let Some(Unsteady::TimesOut { share }) = unsteady(&observed) else {
+            panic!("失敗の割合の下限で答える: {observed:?}");
+        };
+        close(share, 0.4 * E_1_2);
+        assert_eq!(
+            judged(spec(), availability(0.87, 1_000.0)),
+            (SEEN, Verdict::Met)
+        );
+    }
+
+    /// timeout が 2 秒なら、4 秒より長く待たされる割合で数える。0.4 e^(−0.6 × 4) で、約 3.63%。
+    #[test]
+    fn 同値分割_2回まで送り_timeout_が2秒_なら_4秒より長く待たされる割合() {
+        let (observed, _) = judged(queue(1.0, 0.4, 2.0, 2.0), availability(0.99, 1_000.0));
+        let Some(Unsteady::TimesOut { share }) = unsteady(&observed) else {
+            panic!("失敗の割合の下限で答える: {observed:?}");
+        };
+        close(share, 0.4 * E_2_4);
+    }
+
+    /// 処理時間が固定でも同じ。枠 1 個、毎秒 0.4 件、2 回まで送り、timeout は 1 秒。
+    /// 2 秒より長く待たされる確率の下限は、あふれた件数が 3 以上である確率の下限で、約 0.403%。
+    #[test]
+    fn 同値分割_処理時間が固定で2回まで送る_なら_あふれた件数が3以上である確率の下限() {
+        let mut spec = queue(1.0, 0.4, 2.0, 1.0);
+        spec.stage.pool.service = raw::ServiceTime::Fixed(1.0);
+        let (observed, verdict) = judged(spec, availability(0.999, 1_000.0));
+        assert_eq!(verdict, Verdict::NotMet);
+        let Some(Unsteady::TimesOut { share }) = unsteady(&observed) else {
+            panic!("失敗の割合の下限で答える: {observed:?}");
+        };
+        assert!(
+            (share - 0.004_033_787_724_843_539).abs() <= 1e-11,
+            "{share}"
         );
     }
 }

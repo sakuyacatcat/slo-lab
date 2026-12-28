@@ -551,6 +551,30 @@ mod 観測では見えない過負荷を_待ち行列の式で満たさないと
         }
     }
 
+    /// 処理時間が固定の構成の下限が、シミュレーターの観測を超えないことを、すぐに定常になる構成で確かめる (ADR-0061)。
+    /// 2 台が 1 件をちょうど 0.1 秒で処理し、毎秒 16 件が届く。client は 0.3 秒待つ。
+    /// 下限は、枠からあふれた件数が 6 以上である確率の下限で、5.63%。観測は 12% から 21% である。
+    /// timeout が処理時間の 3 倍しかないので、下限は観測の 3 分の 1 ほどになる。処理 2 回ぶんの余裕を見ているからである。
+    #[test]
+    fn 同値分割_処理時間が固定ですぐに定常になる構成を_seed_1_から_5_なら_観測の失敗の割合が下限以上()
+     {
+        let bound = 0.056_303_063_683_016_49;
+        let slo = raw::Slo::Availability {
+            objective: 0.5,
+            window: 2_592_000.0,
+        };
+        let mut spec = queue(2.0, 0.1, 16.0, 0.3, vec![slo]);
+        spec.stage.pool.service = raw::ServiceTime::Fixed(0.1);
+        for seed in 1..=5 {
+            let findings = slo_findings(&spec, seed);
+            let [Observed::Steady { failed, arrivals }] = observed(&findings[0])[..] else {
+                panic!("観測で答える: {findings:?}");
+            };
+            let share = f64::from(failed) / f64::from(arrivals);
+            assert!((bound..0.3).contains(&share), "{seed}: {share}");
+        }
+    }
+
     /// 式の値と、シミュレーターの観測が合うことを、すぐに定常になる構成で確かめる。
     /// 2 台が 1 件を平均 0.1 秒で処理し、毎秒 15 件が届く。待つ確率は 9/14。client は 0.3 秒待つ。
     /// 0.3 秒までに終わらない割合は (5/14) e^(−3) + (9/14) (2 e^(−1.5) − e^(−3)) で、約 27.3%。
