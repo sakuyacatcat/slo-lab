@@ -41,6 +41,7 @@
 | P21 | `fix(assess): overload the observation cannot see` | P20 | |
 | P22 | `fix(sim): batch answers found by the adversarial review` | P21 | |
 | P23 | `fix(wasm): limits and misread inputs` | P22 | |
+| P24 | `fix(assess): remaining wrong answers of the review` | P23 | |
 | H1 | `chore(issue): forms, draft check, interview skill` | P4 | skill のコピーは運用者がする |
 
 H1 は製品の段階の外にある。P4 のあとなら、いつ入れてもよい。P5 以降とは触るファイルが重ならない。
@@ -80,6 +81,7 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 | P21 | `crates/sim/`、`crates/assess/`、`crates/wasm/`、`crates/*/tests/`、`fixtures/`、`web/`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
 | P22 | `crates/sim/`、`crates/assess/`、`crates/template/`、`crates/*/tests/`、`fixtures/`、`web/`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
 | P23 | `crates/model/`、`crates/wasm/`、`crates/*/tests/`、`web/`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
+| P24 | `crates/sim/`、`crates/assess/`、`crates/wasm/`、`crates/*/tests/`、`fixtures/`、`web/`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
 | H1 | `issue/`、`.github/ISSUE_TEMPLATE/`、`.claude/skills/issue/`、`Makefile`、`.github/workflows/ci.yml` の issue job、`docs/adr/`、`docs/plan.md` |
 
 ## 検証の約束
@@ -465,5 +467,19 @@ Completion は、最悪の場合に間に合うかだけを答えていた。目
 - [x] 性能: 指標は、上限ちょうどの構成を、実物の Wasm で走らせる時間。node で測る。9 秒を超えたら失敗 (ADR-0038 のいちばん重い構成の時間)。検査器は 2.0 秒、所見は 2.7 秒だった
 - [x] 実物 2: 画面の入力欄に 99.9 と書いて、0.999 が渡れば合格。合格した
 - [x] 変異テスト: 見逃しが 0 なら合格。変えた 2 つのファイルの 97 個のうち、61 個でテストが落ち、36 個はコンパイルできなかった。見逃しは 0 だった
+
+## P24 `fix(assess): remaining wrong answers of the review`
+
+敵対レビューの指摘のうち、P21 から P23 で直さずに残した、誤った「満たす」を直す。重ねた `Sweep`、固定の処理時間、再送のある構成である。判断は ADR-0060 と ADR-0061 にある。
+
+- [x] 待つ相手: P23
+- [x] 作るもの: 重ねた `Sweep` の試す範囲、固定の処理時間の待ちの裾の下限、再送のある構成の失敗の割合の下限、画面の文
+- [x] 見える結果: 3 台が 1 件をちょうど 1 秒で処理し、毎秒 2.955 件が届く構成は、目標 99.9% で「満たす」だった。「長く続くと、少なくとも 0.43% が timeout で失敗する」と出て、満たさない
+- [x] 単体: P9 と同じ規則。Rust は 641 件、Vitest は 296 件、ブラウザのテストは 70 件
+- [x] 実物 1: 固定の処理時間の下限が、別に解いた正確な値を超えなければ合格。10 通りの構成で、超えなかった。合格した
+- [x] 実物 2: 下限が、シミュレーターの観測を超えなければ合格。5 つの seed で、超えなかった。合格した
+- [x] 実物 3: 担当が再現した、`Sweep` を 2 つ重ねた構成の最悪が、担当の示した 07:54:27 になれば合格。なった。合格した
+- [x] 実物 4: 既定の構成と、設計の表の構成の所見が、変える前と同じなら合格。`fixtures/` の出力は、1 つも書き直していない。合格した
+- [x] 変異テスト: 見逃しが 0 なら合格。変えた 2 つのファイルの 210 個のうち、8 個を見逃し、11 個が、終わらない繰り返しになって時間切れで止まった。時間切れのうち 2 個は、P21 で入れた式のものである。繰り返しを、回数の決まった形に書き直し、テストを足した。やり直すと、182 個で、見逃しも時間切れも 0 だった
 
 ---

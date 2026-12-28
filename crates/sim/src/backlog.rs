@@ -43,7 +43,15 @@ pub(crate) fn simulate(
     } else {
         let fault_free = run(&[]);
         match fault_free.completed_at {
-            Some(end) => worst(&run, &placed, &swept, (start.get(), end)),
+            Some(end) => {
+                // 時刻を決めた障害で実行が延びるなら、延びた終わりまでを試す (ADR-0060)。
+                let end = if placed.is_empty() {
+                    end
+                } else {
+                    extended(&run(&placed), end)
+                };
+                worst(&run, &placed, &swept, (start.get(), end))
+            }
             // 終わらない実行は等分できない。障害がなくても完了しないことが答えになる。
             None => fault_free,
         }
@@ -77,7 +85,15 @@ struct Finished {
     each: Vec<Option<f64>>,
 }
 
+/// `finished` が `end` より後に終わるなら、その時刻。終わらない実行と、早く終わる実行では、`end` のまま。
+fn extended(finished: &Finished, end: f64) -> f64 {
+    finished.completed_at.map_or(end, |at| at.max(end))
+}
+
 /// `swept` の障害の時刻のすべての組を試し、数ごとに最悪の値を採る。
+///
+/// `span` は、ここまでに置いた障害 `placed` のもとでの、実行の始めと終わり。
+/// 障害を 1 つ置くと、実行が延びる。次の `Sweep` は、延びた終わりまでを試す。やり直しの最中に起きる障害を、見逃さないためである (ADR-0060)。
 fn worst(
     run: &impl Fn(&[FaultAt]) -> Finished,
     placed: &[FaultAt],
@@ -98,12 +114,14 @@ fn worst(
     let at_point = |point: u32| {
         let share = f64::from(point) / f64::from(last);
         let at = start * (1.0 - share) + end * share;
-        let mut finished = worst(
-            run,
-            &[placed, &[FaultAt { at, fault }]].concat(),
-            rest,
-            span,
-        );
+        let placed = [placed, &[FaultAt { at, fault }]].concat();
+        // 残りの `Sweep` がなければ、延びた終わりは使わない。走らせない。
+        let end = if rest.is_empty() {
+            end
+        } else {
+            extended(&run(&placed), end)
+        };
+        let mut finished = worst(run, &placed, rest, (start, end));
         finished.swept_at.insert(0, at);
         finished
     };

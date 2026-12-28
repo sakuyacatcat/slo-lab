@@ -1,0 +1,63 @@
+{
+  "spec": {
+    "stage": {
+      "delivery": {
+        "max_attempts": 1,
+        "redelivery": {
+          "kind": "clientRetry",
+          "timeout": 60.0
+        },
+        "ack": {
+          "kind": "afterEffect",
+          "effect_at": 0.8
+        }
+      },
+      "pool": {
+        "replicas": 3,
+        "concurrency": 1,
+        "service": {
+          "kind": "fixed",
+          "time": 1.0
+        }
+      },
+      "store": {
+        "nodes": {
+          "kind": "standby",
+          "replication": {
+            "kind": "sync"
+          },
+          "failover": 30.0
+        },
+        "idempotent_effect": true
+      }
+    },
+    "workload": {
+      "kind": "open",
+      "normal": 2.955,
+      "peak": 2.955
+    },
+    "slos": [
+      {
+        "kind": "availability",
+        "objective": 0.999,
+        "window": 2592000.0
+      },
+      {
+        "kind": "latency",
+        "threshold": 30.0,
+        "objective": 0.95
+      }
+    ],
+    "faults": {
+      "processor_crashes": 0,
+      "store_failures": 1
+    },
+    "scenarios": [
+      {
+        "load": "normal",
+        "faults": []
+      }
+    ]
+  },
+  "seed": 1
+}

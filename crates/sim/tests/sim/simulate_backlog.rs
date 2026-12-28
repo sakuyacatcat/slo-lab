@@ -584,15 +584,25 @@ mod sweep_は障害なしの実行時間を等分した時刻をすべて試し�
             let Completion::At(end) = run_backlog(&spec, &[]).1 else {
                 return Ok(());
             };
-            // 始めから終わりまでを等分した点で、両端を含む。1 点なら、始めだけ。
-            let times = |points: u32| {
+            // `faults` を置いた実行が、`end` より後に終わるなら、その時刻。終わらなければ `end` のまま。
+            let extended = |faults: &[raw::TimedFault], end: f64| match run_backlog(&spec, faults).1 {
+                Completion::At(at) => at.get().max(end),
+                _ => end,
+            };
+            // 始めから `end` までを等分した点で、両端を含む。1 点なら、始めだけ。
+            let times = |points: u32, end: f64| {
                 (0..points).map(move |point| {
                     let share = f64::from(point) / f64::from((points - 1).max(1));
-                    1_000.0 * (1.0 - share) + end.get() * share
+                    1_000.0 * (1.0 - share) + end * share
                 })
             };
-            let pairs: Vec<_> = times(crash_points)
-                .flat_map(|crash| times(store_points).map(move |store| (crash, store)))
+            // 停止の時刻は、固定の障害で延びた実行の終わりまでを試す。Store の障害の時刻は、停止でさらに延びた終わりまでを試す (ADR-0060)。
+            let after_fixed = extended(&[at(CRASH, fixed)], end.get());
+            let pairs: Vec<_> = times(crash_points, after_fixed)
+                .flat_map(|crash| {
+                    let after_crash = extended(&[at(CRASH, fixed), at(CRASH, crash)], after_fixed);
+                    times(store_points, after_crash).map(move |store| (crash, store))
+                })
                 .collect();
             let runs: Vec<_> = pairs
                 .iter()
@@ -617,5 +627,63 @@ mod sweep_は障害なしの実行時間を等分した時刻をすべて試し�
             let each: Vec<_> = runs.iter().map(|run| run.1).collect();
             prop_assert_eq!(swept(&spec, &faults), each);
         }
+    }
+}
+
+mod 重ねた_sweep_は_前の障害で延びた実行の終わりまでを試す {
+    use crate::setup::{CRASH, at, backlog, done_at, run_backlog, sweep, swept, worst_fault_times};
+
+    /// 3 台が 1 件ずつ、3 件を処理する。1 件は 100 秒で、障害がなければ 1,000 から 1,100。処理開始の 150 秒後に再送する。
+    fn spec() -> slo_model::unvalidated::Spec {
+        let mut spec = backlog(3);
+        spec.stage.pool.replicas = 3.0;
+        spec.faults.processor_crashes = 2.0;
+        spec
+    }
+
+    /// 1 つ目の停止で、1 件が 1,150 に再送され、実行は 1,250 まで延びる。2 つ目の停止は、1,000 から 1,250 までを試す。
+    /// 2 つ目が、やり直しの終わる直前の 1,250 に起きると、その 1 件がもういちど消え、1,300 に再送されて 1,400 に終わる。
+    /// 障害のない実行の 1,100 までしか試さないと、いちばん遅いのは、2 件が同時に消える 1,350 で、1,400 を見逃す (ADR-0060)。
+    #[test]
+    fn 同値分割_停止の_sweep_を2つ重ねる_なら_やり直しの最中の停止まで試して最悪は1400() {
+        let stacked = [sweep(CRASH, 2), sweep(CRASH, 2)];
+        assert_eq!(run_backlog(&spec(), &stacked).1, done_at(1_400.0));
+        assert_eq!(
+            swept(&spec(), &stacked),
+            [1_350.0, 1_400.0, 1_350.0, 1_400.0].map(done_at)
+        );
+        assert_eq!(worst_fault_times(&spec(), &stacked), [1_000.0, 1_250.0]);
+        // 個別に走らせた結果と同じ。
+        for (first, second, end) in [
+            (1_000.0, 1_000.0, 1_350.0),
+            (1_000.0, 1_250.0, 1_400.0),
+            (1_100.0, 1_000.0, 1_350.0),
+            (1_100.0, 1_250.0, 1_400.0),
+        ] {
+            let faults = [at(CRASH, first), at(CRASH, second)];
+            assert_eq!(
+                run_backlog(&spec(), &faults).1,
+                done_at(end),
+                "{first} {second}"
+            );
+        }
+    }
+
+    /// 時刻を決めた障害で延びた分も、`Sweep` が試す。1,050 の停止で、実行は 1,250 まで延びる。
+    #[test]
+    fn 同値分割_時刻を決めた停止と停止の_sweep_なら_延びた終わりまでを試して最悪は1400() {
+        let faults = [at(CRASH, 1_050.0), sweep(CRASH, 2)];
+        assert_eq!(swept(&spec(), &faults), [1_350.0, 1_400.0].map(done_at));
+        assert_eq!(worst_fault_times(&spec(), &faults), [1_250.0]);
+    }
+
+    /// `Sweep` が 1 つだけなら、これまでどおり、障害のない実行の始めから終わりまでを試す。
+    #[test]
+    fn 同値分割_sweep_が1つ_なら_障害のない実行の両端を試す() {
+        assert_eq!(worst_fault_times(&spec(), &[sweep(CRASH, 2)]), [1_000.0]);
+        assert_eq!(
+            swept(&spec(), &[sweep(CRASH, 2)]),
+            [1_250.0, 1_250.0].map(done_at)
+        );
     }
 }
