@@ -38,6 +38,7 @@
 | P18 | `feat(assess): estimate availability from fault frequencies` | P9、P16 | 運用者が、判定に使うかと、頻度の単位を選ぶ |
 | P19 | `feat(assess): estimate on-time runs for batch` | P18 | 運用者が、判定の使い方を選ぶ |
 | P20 | `feat(assess): mix normal and peak in the estimate` | P18 | |
+| P21 | `fix(assess): overload the observation cannot see` | P20 | |
 | H1 | `chore(issue): forms, draft check, interview skill` | P4 | skill のコピーは運用者がする |
 
 H1 は製品の段階の外にある。P4 のあとなら、いつ入れてもよい。P5 以降とは触るファイルが重ならない。
@@ -74,6 +75,7 @@ P0 ─ P1 ─ P2 ─ P3 ─┬─ P4
 | P18 | `crates/model/`、`crates/assess/`、`crates/wasm/`、`crates/*/tests/`、`fixtures/`、`web/`、`README.md`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
 | P19 | `crates/model/`、`crates/sim/`、`crates/assess/`、`crates/template/`、`crates/wasm/`、`fixtures/`、`web/`、`README.md`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
 | P20 | `crates/model/`、`crates/assess/`、`crates/wasm/`、`crates/*/tests/`、`fixtures/`、`web/`、`README.md`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
+| P21 | `crates/sim/`、`crates/assess/`、`crates/wasm/`、`crates/*/tests/`、`fixtures/`、`web/`、`docs/design.md`、`docs/adr/`、`docs/plan.md` |
 | H1 | `issue/`、`.github/ISSUE_TEMPLATE/`、`.claude/skills/issue/`、`Makefile`、`.github/workflows/ci.yml` の issue job、`docs/adr/`、`docs/plan.md` |
 
 ## 検証の約束
@@ -419,5 +421,19 @@ Completion は、最悪の場合に間に合うかだけを答えていた。目
 - [x] 実物 2: 割合を書かない構成の見積もりの数字が、変える前と同じなら合格。fixture の差分は、前提の書き方だけだった。合格した
 - [x] 実物 3: 画面で、割合を入れた URL を開き直す。入のままで、同じ判定が出れば合格。合格した
 - [x] 変異テストと、1 か所ずつ壊す確認: 見逃しが 0 なら合格。変異テストは 161 個で見逃しが 0。壊す確認は 14 通りのうち 1 通りを見逃し、batch の画面のテストに確認を足して、0 にした
+
+## P21 `fix(assess): overload the observation cannot see`
+
+今のエンジンに敵対レビューをかけた。Web の所見には、誤った「満たす」が見つかった。240 秒の観測では見えない過負荷と、見届けていない回復である。結果の全体は、`docs/design.md` の「2 回目の敵対レビュー」にある。判断は ADR-0052 と ADR-0053 にある。
+
+- [x] 待つ相手: P20
+- [x] 作るもの: 待ち行列の式で場面の構成を計算する `steady`、所見の `Observed::Unsteady`、処理能力の所見の比べ方、シミュレーターの「打ち切った」の広げ方、画面の文
+- [x] 見える結果: 毎秒 800 件が届き、処理能力が 750 件で、client が 30 秒待つ構成は、これまで Availability が「満たす」だった。「負荷 800 件/秒が、処理能力 750 件/秒以上。待ち行列が伸び続ける」と出て、満たさない
+- [x] 単体: P9 と同じ規則。Rust は 609 件、Vitest は 288 件、ブラウザのテストは 70 件
+- [x] 実物 1: 手で解ける 3 つの待ち行列で、式の値が合えば合格。12 桁まで合った。合格した
+- [x] 実物 2: すぐに定常になる構成で、式の値と、シミュレーターの観測が合えば合格。5 つの seed で、前後 4 ポイントに入った。合格した
+- [x] 実物 3: 担当が再現した構成を、直したエンジンで走らせる。誤った「満たす」が残らなければ合格。11 の構成のどれも、「満たさない」か「判定できない」になった。合格した
+- [x] 実物 4: 既定の構成と、設計の表の構成の所見が、変える前と同じなら合格。`fixtures/` の出力は、1 つも書き直していない。合格した
+- [x] 変異テストと、1 か所ずつ壊す確認: 見逃しが 0 なら合格。変異テストは 341 個のうち 8 個を見逃した。テストを足し、式の 1 か所を書き直して、0 にした。壊す確認は 8 通りで見逃しが 0 だった
 
 ---

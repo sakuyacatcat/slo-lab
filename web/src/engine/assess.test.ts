@@ -20,7 +20,7 @@ const inputs = Object.keys(files).filter((path) =>
 await init({ module_or_path: fetch(wasm) });
 const { assess } = await clientOnThisThread();
 
-/** 処理役 2 台、crash 1 回まで、retry あり、冪等なし。毎秒 200 件までを処理できる。SLO と場面はない。 */
+/** 処理役 2 台、crash 1 回まで、retry あり、冪等なし。1 台が止まっても、毎秒 200 件より少なければ処理できる。SLO と場面はない。 */
 const retryWithoutIdempotency: Spec = {
   stage: {
     delivery: {
@@ -38,7 +38,7 @@ const retryWithoutIdempotency: Spec = {
       idempotent_effect: false,
     },
   },
-  workload: { kind: "open", normal: 100, peak: 200 },
+  workload: { kind: "open", normal: 100, peak: 150 },
   slos: [],
   faults: { processor_crashes: 1, store_failures: 0 },
   scenarios: [],
@@ -56,7 +56,7 @@ describe("assess", () => {
   });
 
   describe("client.ts から worker.ts を通して、実物の Wasm の所見を受け取る", () => {
-    // 1 台が止まると、残りの 1 台が 4 件ずつ、1 件を 20 ミリ秒で処理する。毎秒 200 件。
+    // 1 台が止まると、残りの 1 台が 4 件ずつ、1 件を 20 ミリ秒で処理する。毎秒 200 件で、ピークの 150 件より多い。
     it("同値分割: retry あり、冪等なし → 二重書き込み禁止だけが notMet で、根拠は 6 手の反例", async () => {
       const response = await assess({ spec: retryWithoutIdempotency, seed: 1 });
       const findings = response.kind === "ok" ? response.value : [];

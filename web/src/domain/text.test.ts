@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Evidence } from "../generated/Evidence";
 import type { Finding } from "../generated/Finding";
 import type { IncidentAllowance } from "../generated/IncidentAllowance";
+import type { Unsteady } from "../generated/Unsteady";
 import type { Slo } from "../generated/Slo";
 import { batchSpec, webSpec } from "./sample";
 import {
@@ -162,6 +163,24 @@ describe("observedText", () => {
         "100% が閾値以内 (59,893 / 59,894 件)",
       ]);
     });
+    it("デシジョンテーブル: 長く続くと満たせない 4 通りの理由 → それぞれの文。小さい割合は 0 でない桁を 2 つ見せる", () => {
+      const reasons: Unsteady[] = [
+        { kind: "overloaded", rate: 800, capacity: 750 },
+        { kind: "timesOut", share: 0.06839 },
+        { kind: "timesOut", share: 0.000612 },
+        { kind: "tips", waits: 99_800.4 },
+        { kind: "slow", within: 0.73612 },
+      ];
+      expect(
+        reasons.map((reason) => observedText({ kind: "unsteady", reason })),
+      ).toEqual([
+        "負荷 800 件/秒が、処理能力 750 件/秒以上。待ち行列が伸び続ける (待ち行列の式)",
+        "長く続くと、6.8% が timeout までに終わらない (待ち行列の式)。観測の長さでは見えない",
+        "長く続くと、0.061% が timeout までに終わらない (待ち行列の式)。観測の長さでは見えない",
+        "待ち時間がいちど timeout を超えると、再送で負荷が処理能力以上になり、回復しない。期間に 99,800 件がそこまで待つ見込み (待ち行列の式)",
+        "長く続くと、閾値以内に成功するのは多くても 73.61% (待ち行列の式)。観測の長さでは見えない",
+      ]);
+    });
     it("デシジョンテーブル: 6 通りの回数の答え → それぞれの文", () => {
       const allowances: IncidentAllowance[] = [
         { kind: "baselineOverBudget", failed: 3, arrivals: 8 },
@@ -178,7 +197,7 @@ describe("observedText", () => {
       ).toEqual([
         "障害がなくても 37.5% が失敗し、予算を超える",
         "600 秒観測しても回復しない",
-        "150 秒で打ち切った。到着が多く、回復を見届けられなかった",
+        "150 秒で打ち切った。障害のあと 240 秒を見届けられず、回復したかどうかは分からない",
         "600 秒では障害の時刻に届かなかった",
         "何回でも許容できる (損失 0 件)",
         "期間に 22 回まで (1 回の損失 11,420 件、回復まで 59 秒)",
@@ -413,7 +432,7 @@ describe("estimateText", () => {
     });
     it("デシジョンテーブル: 上限がない、分からない → それぞれの理由", () => {
       expect(estimateText({ kind: "unbounded" })).toBe(
-        "頻度を入れた障害のあと、失敗が収まらない。見込みの失敗に上限がない",
+        "障害のない場面か、頻度を入れた障害のあとで、失敗が収まらない。見込みの失敗に上限がない",
       );
       expect(estimateText({ kind: "unknown" })).toBe(
         "頻度を入れた障害について、1 回の影響が分からない。その障害だけを起こす場面と、障害のない場面が要る",

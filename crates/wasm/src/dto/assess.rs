@@ -149,6 +149,10 @@ pub enum Observed {
         /// `Sweep` の障害ごとに 1 つ、場面に書いた順。完了がいちばん遅くなった組の、障害の時刻。
         worst_fault_times: Vec<f64>,
     },
+    /// 観測では失敗が見えなくても、この場面の構成が長く続くと、要求を満たせない。待ち行列の式で分かる。
+    Unsteady {
+        reason: Unsteady,
+    },
     /// 2 回以上書き込まれた Item の数。判定には使わない。
     Duplicates {
         count: u32,
@@ -157,6 +161,21 @@ pub enum Observed {
     Lost {
         count: u32,
     },
+}
+
+/// 場面の障害のあとに残る構成が、長く続いたときに、要求を満たせない理由。止まった処理役は戻らない。
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Unsteady {
+    /// 1 秒に到着する `rate` 件が、1 秒に処理できる `capacity` 件以上である。待ち行列が伸び続ける。
+    Overloaded { rate: f64, capacity: f64 },
+    /// 再送のない構成で、到着した Item のうち `share` が、timeout までに終わらない。
+    TimesOut { share: f64 },
+    /// 全 Item が上限まで再送されると、負荷が処理能力以上になる。待ち時間がいちど timeout を超えると、回復しない。
+    /// SLO の期間に、そこまで待つ Item が `waits` 件ある見込みである。
+    Tips { waits: f64 },
+    /// 到着した Item のうち、閾値以内に成功するのは、多くても `within` である。
+    Slow { within: f64 },
 }
 
 /// この場面の障害を、SLO の期間に何回まで許容できるか。

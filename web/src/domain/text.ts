@@ -14,6 +14,7 @@ import type { Requirement } from "../generated/Requirement";
 import type { SceneVerdict } from "../generated/SceneVerdict";
 import type { Spec } from "../generated/Spec";
 import type { TimedFault } from "../generated/TimedFault";
+import type { Unsteady } from "../generated/Unsteady";
 import type { Verdict } from "../generated/Verdict";
 import { clock, count, decimal, percent, share } from "./number";
 
@@ -193,7 +194,7 @@ export function estimateText(estimate: Estimate): string {
       return `期限に間に合う確率は ${decimal(onTime * 100, 2)}% 以上 (目標 ${decimal(objective * 100, 4)}%)。実行のあいだに障害が起きる見込みは ${decimal(faults, 4)} 回。2 回以上起きる実行は、間に合わないものとして数える`;
     }
     case "unbounded":
-      return "頻度を入れた障害のあと、失敗が収まらない。見込みの失敗に上限がない";
+      return "障害のない場面か、頻度を入れた障害のあとで、失敗が収まらない。見込みの失敗に上限がない";
     case "unknown":
       return "頻度を入れた障害について、1 回の影響が分からない。その障害だけを起こす場面と、障害のない場面が要る";
   }
@@ -221,13 +222,32 @@ function allowanceText(allowance: IncidentAllowance): string {
     case "doesNotRecover":
       return `${count(allowance.observed_seconds)} 秒観測しても回復しない`;
     case "cutShort":
-      return `${count(allowance.observed_seconds)} 秒で打ち切った。到着が多く、回復を見届けられなかった`;
+      return `${count(allowance.observed_seconds)} 秒で打ち切った。障害のあと 240 秒を見届けられず、回復したかどうかは分からない`;
     case "faultNotReached":
       return `${count(allowance.observed_seconds)} 秒では障害の時刻に届かなかった`;
     case "unlimited":
       return "何回でも許容できる (損失 0 件)";
     case "atMost":
       return `期間に ${count(allowance.times)} 回まで (1 回の損失 ${count(allowance.lost)} 件、回復まで ${decimal(allowance.recovered_after, 1)} 秒)`;
+  }
+}
+
+/** 割合を、0 でない桁が 2 つ見えるパーセントにする。0.0006 は `0.06%`、0.068 は `6.8%`。 */
+function smallPercent(ratio: number): string {
+  return `${String(Number((ratio * 100).toPrecision(2)))}%`;
+}
+
+/** 観測では見えなくても、構成が長く続くと満たせない理由。待ち行列の式の答えである。 */
+function unsteadyText(reason: Unsteady): string {
+  switch (reason.kind) {
+    case "overloaded":
+      return `負荷 ${decimal(reason.rate, 3)} 件/秒が、処理能力 ${decimal(reason.capacity, 3)} 件/秒以上。待ち行列が伸び続ける (待ち行列の式)`;
+    case "timesOut":
+      return `長く続くと、${smallPercent(reason.share)} が timeout までに終わらない (待ち行列の式)。観測の長さでは見えない`;
+    case "tips":
+      return `待ち時間がいちど timeout を超えると、再送で負荷が処理能力以上になり、回復しない。期間に ${count(reason.waits)} 件がそこまで待つ見込み (待ち行列の式)`;
+    case "slow":
+      return `長く続くと、閾値以内に成功するのは多くても ${percent(reason.within)} (待ち行列の式)。観測の長さでは見えない`;
   }
 }
 
@@ -241,6 +261,8 @@ export function observedText(observed: Observed): string {
       return `${share(observed.succeeded, observed.arrivals)} が閾値以内 (${count(observed.succeeded)} / ${count(observed.arrivals)} 件)`;
     case "incident":
       return allowanceText(observed.allowance);
+    case "unsteady":
+      return unsteadyText(observed.reason);
     case "duplicates":
       return `重複 ${count(observed.count)} 件`;
     case "lost":

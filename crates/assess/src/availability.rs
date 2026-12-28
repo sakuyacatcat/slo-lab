@@ -4,9 +4,10 @@ use slo_sim::{Incident, Recovery, Simulated};
 use crate::capacity;
 use crate::finding::{
     Assumption, AssumptionKind, Basis, Estimate, Evidence, Finding, IncidentAllowance, NonEmpty,
-    Observed, Quantity, Requirement, Tested, Verdict,
+    Observed, Quantity, Requirement, Tested, Unsteady, Verdict,
 };
 use crate::measured::scenes;
+use crate::steady::Queue;
 
 /// エラーバジェット。失敗してよい割合と、SLO の期間に到着する件数。
 #[derive(Clone, Copy)]
@@ -67,11 +68,23 @@ pub(crate) fn finding(
         ]);
     }
 
+    // 場面の障害のあとに残る構成が、長く続くと満たせないなら、その理由 (ADR-0052)。
+    let unsteady = |scenario: &Scenario| {
+        Queue::after(spec, scenario).and_then(|queue| queue.availability(ratio, window.get()))
+    };
     let (observed, verdict) = scenes(
         spec.scenarios()
             .iter()
             .zip(simulated)
-            .map(|(scenario, run)| observe(run, budget(scenario.load())))
+            .map(|(scenario, run)| {
+                match (observe(run, budget(scenario.load())), unsteady(scenario)) {
+                    // 観測が満たさないと言っていれば、観測を見せる。
+                    ((_, verdict), Some(unsteady)) if verdict != Verdict::NotMet => {
+                        (Observed::Unsteady(unsteady), Verdict::NotMet)
+                    }
+                    (observed, _) => observed,
+                }
+            })
             .map(|(observed, verdict)| (observed, Some(verdict))),
     );
     let at_most = observed.iter().any(|evidence| {
@@ -95,6 +108,7 @@ pub(crate) fn finding(
                         .iter()
                         .zip(simulated)
                         .filter(move |(scenario, _)| scenario.load() == load)
+                        .map(|(scenario, run)| (scenario, run, unsteady(scenario)))
                 };
                 runs().next().map(|_| measure(runs(), rates, window))
             };
@@ -219,22 +233,33 @@ struct Measured {
     worst: Loss,
 }
 
+/// 場面と、その実行と、場面の障害のあとに残る構成が長く続くと満たせない理由。
+type Run<'a> = (&'a Scenario, &'a Simulated, Option<Unsteady>);
+
 /// 1 つの負荷の場面から、見積もりの材料を読む (ADR-0046)。`runs` は、その負荷の場面と実行。
 ///
 /// 障害がなくても失敗する割合は、場面のうち、いちばん大きいものを使う。
 /// 障害 1 回の損失は、その障害だけを 1 回起こす場面から読む。そのような場面がいくつかあれば、いちばん悪いものを使う。
 /// 頻度が 0 の障害は、数えない。場面も要らない。
 fn measure<'a>(
-    runs: impl Iterator<Item = (&'a Scenario, &'a Simulated)> + Clone,
+    runs: impl Iterator<Item = Run<'a>> + Clone,
     rates: FaultsPerYear,
     window: Seconds,
 ) -> Measured {
     let baseline = runs
         .clone()
-        .filter_map(|(_, run)| baseline_ratio(run))
+        .filter_map(|(_, run, _)| baseline_ratio(run))
         .fold(0.0, f64::max);
     let mut incidents = 0.0;
-    let mut worst = Loss::Items(0);
+    // 障害のない場面の構成が、長く続くと満たせないなら、失敗に上限がない (ADR-0052)。
+    let mut worst = if runs
+        .clone()
+        .any(|(scenario, _, unsteady)| scenario.faults().is_empty() && unsteady.is_some())
+    {
+        Loss::Unbounded
+    } else {
+        Loss::Items(0)
+    };
     for fault in [Fault::ProcessorCrash, Fault::StoreFailure] {
         let times = rates.of(fault).within(window);
         if times > 0.0 {
@@ -314,9 +339,11 @@ fn baseline_ratio(run: &Simulated) -> Option<f64> {
 }
 
 /// `fault` だけを 1 回起こす場面のうち、いちばん悪い損失。そのような場面がなければ、分からない。
-fn loss_of<'a>(runs: impl Iterator<Item = (&'a Scenario, &'a Simulated)>, fault: Fault) -> Loss {
-    runs.filter(|(scenario, _)| matches!(scenario.faults(), [only] if only.fault() == fault))
-        .map(|(_, run)| match run {
+fn loss_of<'a>(runs: impl Iterator<Item = Run<'a>>, fault: Fault) -> Loss {
+    runs.filter(|(scenario, _, _)| matches!(scenario.faults(), [only] if only.fault() == fault))
+        .map(|(_, run, unsteady)| match run {
+            // 障害のあとに残る構成が、長く続くと満たせない。失敗は収まらない。
+            _ if unsteady.is_some() => Loss::Unbounded,
             Simulated::Open {
                 counts,
                 incident: Some(incident),

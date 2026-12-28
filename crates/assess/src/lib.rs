@@ -4,6 +4,7 @@ mod availability;
 mod capacity;
 mod finding;
 mod measured;
+mod steady;
 mod structure;
 
 use slo_check::{CheckOutcomes, StateLimit};
@@ -12,7 +13,7 @@ use slo_sim::{RunLimit, Simulated};
 
 pub use finding::{
     Assumption, AssumptionKind, Basis, Estimate, Evidence, Finding, IncidentAllowance, NonEmpty,
-    Observed, Quantity, Requirement, Tested, Verdict,
+    Observed, Quantity, Requirement, Tested, Unsteady, Verdict,
 };
 
 /// 検査器とシミュレーターを止める上限。
@@ -69,10 +70,13 @@ pub fn findings(spec: &Spec, checked: &CheckOutcomes, simulated: &[Simulated]) -
                 window,
                 simulated,
             )),
-            Slo::Latency { objective, .. } => {
+            Slo::Latency {
+                threshold,
+                objective,
+            } => {
                 let index = latency_slos;
                 latency_slos += 1;
-                measured::latency(requirement, objective, index, spec.scenarios(), simulated)
+                measured::latency(spec, requirement, threshold, objective, index, simulated)
             }
             Slo::Completion { deadline, on_time } => {
                 measured::completion(spec, requirement, deadline, on_time, simulated)

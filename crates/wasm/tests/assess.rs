@@ -145,6 +145,63 @@ mod assess {
             assert_pinned("short-visibility-timeout", spec);
         }
 
+        /// 240 秒の観測では失敗が見えない構成を、待ち行列の式が「満たさない」と答える (ADR-0052)。理由は 4 通りある。
+        /// どれも、障害のない場面が 1 つで、処理時間は指数分布である。
+        fn queue(replicas: u32, mean: f64, rate: f64, timeout: f64, attempts: u32) -> Spec {
+            use slo_wasm::dto::{Redelivery, ServiceTime};
+
+            let mut spec = scenes(spec("default-web"), &[0]);
+            spec.stage.pool.replicas = Number::Integer(replicas);
+            spec.stage.pool.concurrency = Number::Integer(1);
+            spec.stage.pool.service = ServiceTime::Exponential { mean };
+            spec.stage.delivery.max_attempts = Number::Integer(attempts);
+            spec.stage.delivery.redelivery = Redelivery::ClientRetry { timeout };
+            spec.workload = Workload::Open {
+                normal: rate,
+                peak: rate,
+            };
+            spec.faults.processor_crashes = Number::Integer(0);
+            spec
+        }
+
+        /// 3 台が 1 件を平均 1 秒で処理し、毎秒 2.955 件が届く。再送はしない。client は 60 秒待つ。
+        /// 目標は、99% が成功することと、95% が 30 秒以内に成功すること。240 秒の観測では、1 件も失敗しない。
+        /// Availability は「timeout までに終わらない割合」、Latency は「閾値以内に成功する割合の上限」で答える。
+        #[test]
+        fn 同値分割_利用率が_98_5_パーセントで再送のない構成_なら_同じバイト列() {
+            use slo_wasm::dto::Slo;
+
+            let mut spec = queue(3, 1.0, 2.955, 60.0, 1);
+            spec.slos = vec![
+                Slo::Availability {
+                    objective: 0.99,
+                    window: 2_592_000.0,
+                },
+                Slo::Latency {
+                    threshold: 30.0,
+                    objective: 0.95,
+                },
+            ];
+            assert_pinned("near-saturation", spec);
+        }
+
+        /// 10 台が 1 件を平均 0.02 秒で処理し、毎秒 495 件が届く。2 回まで送る。全部が再送されると、毎秒 990 件で、処理能力の 500 件を超える。
+        /// seed 1 の 240 秒の観測では、1 件も失敗しない。「待ち時間がいちど timeout を超えると、回復しない」で答える。
+        #[test]
+        fn 同値分割_再送が処理能力を超える構成_なら_同じバイト列() {
+            assert_pinned("retries-over-capacity", queue(10, 0.02, 495.0, 1.0, 2));
+        }
+
+        /// 15 台が毎秒 750 件を処理し、毎秒 800 件が届く。client は 30 秒待つので、240 秒の観測では、1 件も失敗しない。
+        /// 「負荷が処理能力以上」で答える。処理能力の所見も、満たさない。
+        #[test]
+        fn 同値分割_負荷が処理能力を超えて_client_が長く待つ構成_なら_同じバイト列() {
+            assert_pinned(
+                "overloaded-patient-clients",
+                queue(15, 0.02, 800.0, 30.0, 2),
+            );
+        }
+
         /// 同じ表の、ピーク 500 req/s の行。処理能力の 450 req/s を超えている。
         #[test]
         fn 同値分割_構想メモの_web_でピークが毎秒500件_なら_同じバイト列() {

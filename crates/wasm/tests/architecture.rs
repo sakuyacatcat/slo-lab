@@ -85,7 +85,8 @@ mod workspace_edges {
         Row {
             name: "slo-assess",
             internal: &["slo-model", "slo-check", "slo-sim"],
-            external: &[],
+            // 待ち行列の式の指数関数 (ADR-0052)。
+            external: &["libm"],
             external_in_tests: &["proptest"],
         },
         Row {

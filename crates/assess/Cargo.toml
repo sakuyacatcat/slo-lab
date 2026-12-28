@@ -8,6 +8,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+libm = { version = "0.2.16", default-features = false }
 slo-check = { path = "../check" }
 slo-model = { path = "../model" }
 slo-sim = { path = "../sim" }

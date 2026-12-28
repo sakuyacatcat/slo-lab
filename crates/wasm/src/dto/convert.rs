@@ -13,8 +13,8 @@ use super::{
     Completion, Counts, Delivery, Estimate, Evidence, Fault, FaultBounds, FaultTime, FaultsPerYear,
     Finding, Incident, IncidentAllowance, Load, Number, Observed, Pool, Quantity, Recovery,
     Redelivery, Replication, Requirement, Scenario, SceneVerdict, ServiceTime, Simulated, Slo,
-    Spec, SpecError, Stage, Store, StoreNodes, Tested, TimedFault, ValueType, Verdict, Violation,
-    Within, Workload,
+    Spec, SpecError, Stage, Store, StoreNodes, Tested, TimedFault, Unsteady, ValueType, Verdict,
+    Violation, Within, Workload,
 };
 
 impl From<f64> for Number {
@@ -815,8 +815,24 @@ impl From<assess::Observed> for Observed {
                     .map(model::Seconds::get)
                     .collect(),
             },
+            assess::Observed::Unsteady(reason) => Observed::Unsteady {
+                reason: reason.into(),
+            },
             assess::Observed::Duplicates(count) => Observed::Duplicates { count },
             assess::Observed::Lost(count) => Observed::Lost { count },
+        }
+    }
+}
+
+impl From<assess::Unsteady> for Unsteady {
+    fn from(reason: assess::Unsteady) -> Unsteady {
+        match reason {
+            assess::Unsteady::Overloaded { rate, capacity } => {
+                Unsteady::Overloaded { rate, capacity }
+            }
+            assess::Unsteady::TimesOut { share } => Unsteady::TimesOut { share },
+            assess::Unsteady::Tips { waits } => Unsteady::Tips { waits },
+            assess::Unsteady::Slow { within } => Unsteady::Slow { within },
         }
     }
 }

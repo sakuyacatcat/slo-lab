@@ -89,15 +89,17 @@ fn until_recovery(
     let counts = run.counts();
     let recovery = match (stop, watch.quiet) {
         _ if f64::from(observed_seconds) <= last_fault => Recovery::FaultNotReached,
-        // 到着の件数の上限で止まった。見届ける長さに足りないので、回復したとも、しないとも言えない (ADR-0038)。
-        (Stop::Arrivals, _) => Recovery::CutShort,
-        (Stop::Recovered | Stop::Seconds, Some(quiet)) if quiet.long_enough() => {
-            Recovery::Recovered {
-                after: quiet.after,
-                extra_failures: quiet.extra_failures,
-            }
+        (Stop::Recovered, Some(quiet)) => Recovery::Recovered {
+            after: quiet.after,
+            extra_failures: quiet.extra_failures,
+        },
+        // 最後の障害のあと `MIN_SECONDS` を見届けて、それでも失敗が収まらない。
+        (Stop::Seconds, _) if f64::from(observed_seconds) >= last_fault + MIN_SECONDS => {
+            Recovery::DoesNotRecover
         }
-        (Stop::Recovered | Stop::Seconds, _) => Recovery::DoesNotRecover,
+        // 見届ける長さに足りない。到着の件数の上限で止まったか、障害が遅くて秒数の上限が先に来た。
+        // 直後に 30 秒静かでも、回復したとは言わない。失敗が続いていても、回復しないとは言わない (ADR-0038、ADR-0053)。
+        _ => Recovery::CutShort,
     };
     Simulated::Open {
         observed_seconds,
