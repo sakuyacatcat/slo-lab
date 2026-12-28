@@ -36,6 +36,7 @@ impl From<BatchInput> for template::BatchWords {
             max_attempts: input.max_attempts.into(),
             idempotent_write: input.idempotent_write,
             ack_before_write: input.ack_before_write,
+            varying_service: input.varying_service,
         }
     }
 }
@@ -53,6 +54,7 @@ impl From<template::BatchWords> for BatchInput {
             max_attempts: words.max_attempts.into(),
             idempotent_write: words.idempotent_write,
             ack_before_write: words.ack_before_write,
+            varying_service: words.varying_service,
         }
     }
 }

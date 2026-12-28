@@ -30,4 +30,7 @@ pub struct BatchInput {
     /// この項目のない入力は `false` として読む。項目を足す前に渡された URL を、そのまま開けるようにする。
     #[serde(default)]
     pub ack_before_write: bool,
+    /// Item の処理時間が、指数分布でばらつく。この項目のない入力は `false` として読む。
+    #[serde(default)]
+    pub varying_service: bool,
 }

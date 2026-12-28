@@ -29,6 +29,7 @@ const draft: WebDraft = {
   db: "sync",
   idempotent: true,
   ackAfterWrite: true,
+  serviceVaries: true,
 };
 
 const specFrom = (changed: Partial<WebDraft>): Spec | undefined => {
@@ -40,6 +41,24 @@ describe("draftOf", () => {
   describe("Web テンプレートの Spec を、利用者の単位の入力欄にする", () => {
     it("同値分割: 見本の Spec → ミリ秒、パーセント、日に直した欄", () => {
       expect(draftOf(webSpec)).toEqual({ kind: "ok", value: draft });
+    });
+    it("同値分割: 処理時間が 25 ms で一定の Spec → 欄は 25 で、「ばらつく」が切", () => {
+      const result = draftOf({
+        ...webSpec,
+        stage: {
+          ...webSpec.stage,
+          pool: {
+            ...webSpec.stage.pool,
+            service: { kind: "fixed", time: 0.025 },
+          },
+        },
+      });
+      expect(
+        result.kind === "ok" && [
+          result.value.processingMs,
+          result.value.serviceVaries,
+        ],
+      ).toEqual(["25", false]);
     });
     it("同値分割: response を先に返す Spec → 「書き込んでから返す」が切", () => {
       const result = draftOf({
@@ -88,7 +107,7 @@ describe("draftOf", () => {
     });
   });
   describe("Web テンプレートが作らない形の Spec を断る", () => {
-    it("デシジョンテーブル: 負荷、再送、処理時間、SLO の並びのどれかが違う 6 通り → notWebTemplate", () => {
+    it("デシジョンテーブル: 負荷、再送、SLO の並びのどれかが違う 5 通り → notWebTemplate", () => {
       const { stage, slos } = webSpec;
       const [availability, latency] = slos;
       const others: Spec[] = [
@@ -101,13 +120,6 @@ describe("draftOf", () => {
               ...stage.delivery,
               redelivery: { kind: "visibility", timeout: 1 },
             },
-          },
-        },
-        {
-          ...webSpec,
-          stage: {
-            ...stage,
-            pool: { ...stage.pool, service: { kind: "fixed", time: 0.02 } },
           },
         },
         { ...webSpec, slos: [] },
@@ -137,6 +149,7 @@ describe("fieldsInUse", () => {
               "db",
               "idempotent",
               "ackAfterWrite",
+              "serviceVaries",
               ...unused,
             ].includes(field),
         );
@@ -200,6 +213,12 @@ describe("specOf", () => {
       expect(spec?.faults).toBe(webSpec.faults);
       expect(spec?.stage.delivery.ack).toBe(webSpec.stage.delivery.ack);
       expect(spec?.workload).toEqual({ kind: "open", normal: 10, peak: 20 });
+    });
+    it("デシジョンテーブル: 処理時間 25 ms で、ばらつく、一定 → 平均 0.025 秒の exponential、0.025 秒の fixed", () => {
+      const service = (serviceVaries: boolean) =>
+        specFrom({ processingMs: "25", serviceVaries })?.stage.pool.service;
+      expect(service(true)).toEqual({ kind: "exponential", mean: 0.025 });
+      expect(service(false)).toEqual({ kind: "fixed", time: 0.025 });
     });
     it("デシジョンテーブル: response を先に返す、あとに返す → beforeEffect、元の Spec の書き込む時点の afterEffect", () => {
       expect(specFrom({ ackAfterWrite: false })?.stage.delivery.ack).toEqual({
@@ -295,6 +314,9 @@ describe("specOf", () => {
 
 describe("fieldAt", () => {
   describe("エンジンが返す誤りの場所を、入力欄に結び付ける", () => {
+    it("同値分割: 一定の処理時間の場所 → 処理時間の欄", () => {
+      expect(fieldAt("stage.pool.service.time")).toBe("processingMs");
+    });
     it("デシジョンテーブル: 入力欄のある 13 の場所 → それぞれの欄", () => {
       expect(
         [

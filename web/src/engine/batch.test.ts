@@ -32,8 +32,8 @@ describe("batchSpec", () => {
         expect(`${batchSpecInWasm(files[path] ?? "")}\n`).toBe(output);
       },
     );
-    it("同値分割: fixtures/batch の入力の数 → 6 つ", () => {
-      expect(inputs).toHaveLength(6);
+    it("同値分割: fixtures/batch の入力の数 → 7 つ", () => {
+      expect(inputs).toHaveLength(7);
     });
   });
   describe("client.ts から worker.ts を通して、読んだ入力と作った構成を返す", () => {

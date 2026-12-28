@@ -43,6 +43,8 @@ pub struct BatchInput {
     pub idempotent_write: bool,
     /// Storage に書き込む前に、Queue に ack を返す。返したあとで Worker が止まると、書き込みが失われる。
     pub ack_before_write: bool,
+    /// Item の処理時間が、指数分布でばらつく。`false` は、どの Item も同じ時間で終わる。
+    pub varying_service: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -93,7 +95,11 @@ pub fn batch(input: BatchInput) -> Result<Spec, BatchError> {
             pool: raw::Pool {
                 replicas: input.workers.get().into(),
                 concurrency: 1.0,
-                service: raw::ServiceTime::Fixed(service),
+                service: if input.varying_service {
+                    raw::ServiceTime::Exponential { mean: service }
+                } else {
+                    raw::ServiceTime::Fixed(service)
+                },
             },
             store: raw::Store {
                 nodes: raw::StoreNodes::Standby {
@@ -146,6 +152,7 @@ pub struct BatchWords {
     pub max_attempts: f64,
     pub idempotent_write: bool,
     pub ack_before_write: bool,
+    pub varying_service: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -194,6 +201,7 @@ pub fn default_batch() -> BatchWords {
         max_attempts: 5.0,
         idempotent_write: true,
         ack_before_write: false,
+        varying_service: false,
     }
 }
 
@@ -261,6 +269,7 @@ pub fn batch_from_words(words: &BatchWords) -> Result<Spec, BatchWordsError> {
         max_attempts,
         idempotent_write: words.idempotent_write,
         ack_before_write: words.ack_before_write,
+        varying_service: words.varying_service,
     };
     batch(input).map_err(|error| match error {
         BatchError::NoWorkers => {

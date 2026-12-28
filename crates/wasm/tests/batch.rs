@@ -68,6 +68,7 @@ mod batch_spec {
             "max_attempts": 3,
             "idempotent_write": true,
             "ack_before_write": false,
+            "varying_service": false,
         })
     }
 
@@ -125,15 +126,31 @@ mod batch_spec {
 
         /// 項目を足す前に渡された URL には、この項目がない。そのまま開けるようにする。
         #[test]
-        fn 同値分割_ack_の順番の項目がない入力_なら_あとで返すとして読み応答の入力には項目を書く() {
-            let mut old = input();
-            old.as_object_mut()
-                .expect("入力は object")
-                .remove("ack_before_write");
-            let response = response(&old);
-            assert_eq!(response["kind"], "ok");
-            assert_eq!(response["value"]["input"]["ack_before_write"], false);
-            assert_eq!(response["value"]["input"], input());
+        fn デシジョンテーブル_ack_の順番か処理時間のばらつきの項目がない入力_なら_既定の値として読み応答の入力には項目を書く()
+         {
+            for field in ["ack_before_write", "varying_service"] {
+                let mut old = input();
+                old.as_object_mut().expect("入力は object").remove(field);
+                let response = response(&old);
+                assert_eq!(response["kind"], "ok", "{field}");
+                assert_eq!(response["value"]["input"][field], false, "{field}");
+                assert_eq!(response["value"]["input"], input(), "{field}");
+            }
+        }
+
+        /// 10 件を 2 台で 5 件ごと、毎秒 1 件。Item 1 つは 5 秒である。
+        #[test]
+        fn デシジョンテーブル_処理時間がばらつく_一定_なら_平均5秒の_exponential_と5秒の_fixed() {
+            let varying = response(&with("varying_service", json!(true)));
+            assert_eq!(
+                varying["value"]["spec"]["stage"]["pool"]["service"],
+                json!({ "kind": "exponential", "mean": 5.0 })
+            );
+            let steady = response(&with("varying_service", json!(false)));
+            assert_eq!(
+                steady["value"]["spec"]["stage"]["pool"]["service"],
+                json!({ "kind": "fixed", "time": 5.0 })
+            );
         }
 
         #[test]
@@ -157,7 +174,8 @@ mod batch_spec {
                 "exceeds-share",
                 "too-many-items",
                 "ack-before-write",
-                "without-ack-field",
+                "varying-service",
+                "without-new-fields",
             ] {
                 let input = read(&format!("batch/{name}/input.json"));
                 let output = slo_wasm::batch_spec(&input);
@@ -263,7 +281,7 @@ mod batch_spec {
                 checkpoint_interval in option::of(number()),
                 (records_per_second, start, deadline) in (finite(), finite(), finite()),
                 visibility_timeout in option::of(finite()),
-                (idempotent_write, ack_before_write) in any::<(bool, bool)>(),
+                (idempotent_write, ack_before_write, varying_service) in any::<(bool, bool, bool)>(),
             ) {
                 let input = BatchInput {
                     records,
@@ -276,6 +294,7 @@ mod batch_spec {
                     max_attempts,
                     idempotent_write,
                     ack_before_write,
+                    varying_service,
                 };
                 let json = serde_json::to_string(&input).expect("input is JSON");
                 prop_assert_eq!(serde_json::from_str::<BatchInput>(&json).ok(), Some(input));

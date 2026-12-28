@@ -153,11 +153,7 @@ function Figure({
 function WebDiagram({ spec }: { readonly spec: Spec }) {
   const { delivery, pool, store } = spec.stage;
   const { workload } = spec;
-  if (
-    workload.kind !== "open" ||
-    delivery.redelivery.kind !== "clientRetry" ||
-    pool.service.kind !== "exponential"
-  ) {
+  if (workload.kind !== "open" || delivery.redelivery.kind !== "clientRetry") {
     return null;
   }
   const { nodes } = store;
@@ -191,7 +187,9 @@ function WebDiagram({ spec }: { readonly spec: Spec }) {
         lines={[
           `App × ${count(pool.replicas)}`,
           `同時 ${count(pool.concurrency)} 件`,
-          `1 件 ${decimal(pool.service.mean * 1000, 3)} ms`,
+          pool.service.kind === "exponential"
+            ? `平均 ${decimal(pool.service.mean * 1000, 3)} ms`
+            : `1 件 ${decimal(pool.service.time * 1000, 3)} ms`,
         ]}
       />
       <Flow from={260} to={308}>
@@ -228,8 +226,7 @@ function BatchDiagram({ spec }: { readonly spec: Spec }) {
   const { workload } = spec;
   if (
     workload.kind !== "backlog" ||
-    delivery.redelivery.kind !== "visibility" ||
-    pool.service.kind !== "fixed"
+    delivery.redelivery.kind !== "visibility"
   ) {
     return null;
   }
@@ -266,7 +263,9 @@ function BatchDiagram({ spec }: { readonly spec: Spec }) {
         lines={[
           `Worker × ${count(pool.replicas)}`,
           `同時 ${count(pool.concurrency)} Item`,
-          `1 Item ${decimal(pool.service.time, 1)} 秒`,
+          pool.service.kind === "exponential"
+            ? `平均 ${decimal(pool.service.mean, 1)} 秒`
+            : `1 Item ${decimal(pool.service.time, 1)} 秒`,
         ]}
       />
       <Flow from={212} to={300}>

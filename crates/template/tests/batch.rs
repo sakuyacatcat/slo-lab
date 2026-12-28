@@ -38,6 +38,7 @@ mod batch {
             max_attempts: Attempts::try_new(5).unwrap(),
             idempotent_write: true,
             ack_before_write: false,
+            varying_service: false,
         }
     }
 
@@ -149,6 +150,27 @@ mod batch {
                 slo_model::AckOrder::AfterEffect { effect_at } if effect_at.get() == 0.0
             ));
             assert_eq!(ack(true), slo_model::AckOrder::BeforeEffect);
+        }
+
+        /// 100 万件を 3 台、1,000 件ごと、毎秒 25 件。Item 1 つは 40 秒である。
+        #[test]
+        fn デシジョンテーブル_処理時間が一定_ばらつく_なら_40秒の_fixed_と平均40秒の_exponential() {
+            let service = |varying_service| {
+                let spec = batch(BatchInput {
+                    varying_service,
+                    ..input()
+                })
+                .expect("規則を満たす");
+                spec.stage().pool().service()
+            };
+            assert!(matches!(
+                service(false),
+                slo_model::ServiceTime::Fixed(time) if time.get() == 40.0
+            ));
+            assert!(matches!(
+                service(true),
+                slo_model::ServiceTime::Exponential { mean } if mean.get() == 40.0
+            ));
         }
 
         #[test]
@@ -330,6 +352,7 @@ mod default_batch {
                 max_attempts: Attempts::try_new(5).unwrap(),
                 idempotent_write: true,
                 ack_before_write: false,
+                varying_service: false,
             });
             assert_eq!(batch_from_words(&default_batch()).ok(), typed.ok());
             assert!(batch_from_words(&default_batch()).is_ok());
@@ -371,6 +394,7 @@ mod batch_from_words {
                 max_attempts: 11.0,
                 idempotent_write: false,
                 ack_before_write: false,
+                varying_service: false,
             };
             assert_eq!(
                 batch_from_words(&all_wrong),

@@ -179,6 +179,29 @@ test.describe("main", () => {
     });
   });
 
+  test.describe("処理時間をばらつかせると、長引いた Item に再配信が起きる", () => {
+    test("同値分割: 「ばらつく」を入れる → 構成図が平均の時間になり、構造の要求を開くと、timeout の仮定が破れた回数が出る", async ({
+      page,
+    }) => {
+      await openBatch(page);
+      await expect(diagram(page)).toContainText("1 Item 33.3 秒");
+      await page.getByText("ばらつく (指数分布)").click();
+      await expect(diagram(page)).toContainText("平均 33.3 秒", {
+        timeout: 20_000,
+      });
+      await settled(page);
+      const structure = requirement(page, "受理した仕事を障害で失わない構造");
+      await expand(page, "受理した仕事を障害で失わない構造");
+      // 再配信までの時間は 120 秒。処理が平均 33.3 秒でばらつくと、120 秒を超える Item が出る。
+      await expect(structure).toContainText(
+        /timeout は、配信が失われたときだけ起きる。「全量 1,000 件、障害なし」で \d+ 回破れた。/,
+      );
+      await expect(page).toHaveURL(/%22varying_service%22%3Atrue/);
+      // 判定は変わらない。検査器は、時間を読まない。
+      await expect(page.getByText(/判定が変わった/)).toHaveCount(0);
+    });
+  });
+
   test.describe("画面の URL を渡すと、同じ入力と同じ所見を開ける", () => {
     test("同値分割: Worker を 4 台にして checkpoint を外した画面の URL を、別のページで開く → 同じ入力欄と、同じ判定", async ({
       page,

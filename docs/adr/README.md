@@ -46,3 +46,4 @@
 | [0040](0040-index-by-number-for-speed.md) | kernel は Item と attempt を番号で直接引き、予定表はヒープで持つ | 採用 |
 | [0041](0041-compare-with-a-pinned-baseline.md) | 構成の比較は、基準を固定して、いまの構成と比べる | 採用 |
 | [0042](0042-ack-order-on-the-screen.md) | ack の順番を、画面から切り替えられるようにする | 採用 |
+| [0043](0043-service-time-distribution-on-the-screen.md) | 処理時間がばらつくかどうかを、画面から切り替えられるようにする | 採用 |

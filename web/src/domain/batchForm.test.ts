@@ -26,7 +26,13 @@ describe("batchDraftOf", () => {
         ownTimeout: false,
         idempotent: true,
         ackAfterWrite: true,
+        serviceVaries: false,
       });
+    });
+    it("同値分割: 処理時間がばらつく入力 → 「ばらつく」が入", () => {
+      expect(
+        batchDraftOf({ ...batchInput, varying_service: true }).serviceVaries,
+      ).toBe(true);
     });
     it("同値分割: ack を先に返す入力 → 「書き込んでから ack を返す」が切", () => {
       expect(
@@ -101,6 +107,12 @@ describe("batchInputOf", () => {
       ).toEqual({
         kind: "ok",
         value: { ...batchInput, visibility_timeout: 300.5 },
+      });
+    });
+    it("同値分割: 「ばらつく」を入れる → 処理時間がばらつく入力", () => {
+      expect(batchInputOf({ ...defaults, serviceVaries: true })).toEqual({
+        kind: "ok",
+        value: { ...batchInput, varying_service: true },
       });
     });
     it("同値分割: 「書き込んでから ack を返す」を外す → ack を先に返す入力", () => {
