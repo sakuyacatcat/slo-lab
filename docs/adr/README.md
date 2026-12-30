@@ -65,3 +65,4 @@
 | [0059](0059-limits-and-misread-inputs.md) | 障害の回数の上限と SLO の数に上限を置き、書いたとおりに読めない入力を断る | 採用 |
 | [0060](0060-stacked-sweeps-cover-the-extended-run.md) | 重ねた `Sweep` は、前の障害で延びた実行の終わりまでを試す | 採用 |
 | [0061](0061-lower-bounds-for-fixed-service-and-retries.md) | 式でちょうどは決まらない構成は、失敗の割合の下限で「満たさない」と答える | 採用 |
+| [0062](0062-rust-for-types-and-determinism-not-speed.md) | エンジンを Rust で書く理由は、速度ではなく、型と、機械によらない計算結果である | 採用 |

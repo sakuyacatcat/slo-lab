@@ -9,6 +9,7 @@ SLO を起点に、システムの構成を設計して検証する道具であ�
 | [docs/concept.md](docs/concept.md) | 構想メモの原文 |
 | [docs/design.md](docs/design.md) | モデルの設計 |
 | [docs/plan.md](docs/plan.md) | 実装の順番と、どこまで終わったか |
+| [docs/technology.md](docs/technology.md) | 選んだ技術と、その理由のまとめ。Rust と TypeScript の分担、Wasm と Worker の役割 |
 | [docs/adr/](docs/adr/README.md) | 道具と構造の判断。1 件 1 ファイル |
 
 ## いまの状態
